@@ -2,7 +2,28 @@ import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
 import type { Game, Side } from "../game/Game";
 import { TUNING, comboMultiplier } from "../config/tuning";
-import { CHARACTERS, profile } from "../state/profile";
+import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/profile";
+import { THEMES } from "../game/themes";
+import { titleFor } from "../state/titles";
+import type { Grant } from "../platform/iap";
+
+export interface TitleOptions {
+  muted: boolean;
+  onToggleMute: () => boolean;
+  onStart: () => void;
+  onDaily: () => void;
+  onRank: () => void;
+  onSelect: (id: string) => void;
+  onBuy: (id: string) => void;
+  onSelectTheme: (id: string) => void;
+  onBuyTheme: (id: string) => void;
+  /** 인앱 결제 가격 표시(판매 상품이 없으면 null) */
+  price: (kind: Grant["kind"], id?: string) => string | null;
+  onIap: (kind: Grant["kind"], id?: string) => Promise<void>;
+  itemAdReady: () => boolean;
+  onItemAd: () => Promise<void>;
+  onItemBuy: () => void;
+}
 
 /** DOM 오버레이: HUD·안내·타이틀/게임 오버/결과 화면 */
 
@@ -163,8 +184,16 @@ export class Ui {
     return el;
   }
 
-  title(opts: { muted: boolean; onToggleMute: () => boolean; onStart: () => void; onRank: () => void; onSelect: (id: string) => void; onBuy: (id: string) => void }) {
-    let idx = Math.max(0, CHARACTERS.findIndex((c) => c.id === profile.selected));
+  private titleRender: (() => void) | null = null;
+
+  /** 타이틀이 열려 있으면 다시 그린다(결제·광고 보상 뒤) */
+  refreshTitle() {
+    this.titleRender?.();
+  }
+
+  title(opts: TitleOptions) {
+    let ci = Math.max(0, CHARACTERS.findIndex((c) => c.id === profile.selected));
+    let ti = Math.max(0, THEMES.findIndex((t) => t.id === profile.selectedTheme));
     const el = this.open(
       h(`
       <div class="screen">
@@ -178,47 +207,115 @@ export class Ui {
             <div class="char-info"><b data-name></b><span data-desc></span></div>
             <button class="icon-btn" data-next aria-label="다음 캐릭터">${chevronRight}</button>
           </div>
-          <button class="btn" data-start></button>
+          <div class="btn-row lock-row" data-char-lock>
+            <button class="btn gold" data-char-buy></button>
+            <button class="btn secondary" data-char-iap></button>
+          </div>
+          <div class="chars">
+            <button class="icon-btn" data-tprev aria-label="이전 줄">${chevronLeft}</button>
+            <div class="char-info"><b data-tname></b><span data-tdesc></span></div>
+            <button class="icon-btn" data-tnext aria-label="다음 줄">${chevronRight}</button>
+          </div>
+          <div class="btn-row lock-row" data-theme-lock>
+            <button class="btn gold" data-theme-buy></button>
+            <button class="btn secondary" data-theme-iap></button>
+          </div>
+          <div class="item-row">
+            <span class="item-name">📞 전화 받는 척 <b data-items></b></span>
+            <button class="btn sm secondary" data-item-ad>광고 보고 +1</button>
+            <button class="btn sm secondary" data-item-buy></button>
+          </div>
+          <button class="btn" data-start>시작하기</button>
           <div class="btn-row">
+            <button class="btn secondary" data-daily>오늘의 줄</button>
             <button class="btn secondary" data-rank>랭킹 보기</button>
           </div>
           <p style="margin-top:12px" data-best></p>
+          <button class="link-btn" data-adfree></button>
         </div>
       </div>`),
     );
-    const name = el.querySelector("[data-name]")!;
-    const desc = el.querySelector("[data-desc]")!;
-    const start = el.querySelector("[data-start]") as HTMLButtonElement;
+    const $ = <T extends HTMLElement = HTMLElement>(q: string) => el.querySelector(q) as T;
+    const start = $<HTMLButtonElement>("[data-start]");
     const render = () => {
-      const c = CHARACTERS[idx];
+      if (!el.isConnected) return;
+      const c = CHARACTERS[ci];
       const owned = profile.unlocked.includes(c.id);
-      name.textContent = c.name;
-      desc.textContent = owned ? c.desc : `${c.price}코인으로 해금`;
-      start.textContent = owned ? "시작하기" : `${c.price}코인으로 해금하기`;
-      start.disabled = !owned && profile.coins < c.price;
-      start.classList.toggle("gold", !owned);
-      el.querySelector("[data-coins]")!.textContent = `🪙 ${fmt(profile.coins)}`;
-      el.querySelector("[data-best]")!.textContent = profile.bestScore > 0 ? `최고 기록 ${fmt(profile.bestScore)}점 · ${fmt(profile.bestCount)}명` : "첫 새치기에 도전해 보세요";
+      $("[data-name]").textContent = c.name;
+      $("[data-desc]").textContent = c.ability;
+      $("[data-char-lock]").style.display = owned ? "none" : "";
+      const cb = $<HTMLButtonElement>("[data-char-buy]");
+      cb.textContent = `${fmt(c.price)}코인 해금`;
+      cb.disabled = profile.coins < c.price;
+      const cIap = opts.price("character", c.id);
+      $("[data-char-iap]").style.display = cIap ? "" : "none";
+      $("[data-char-iap]").textContent = cIap ? `${cIap} 결제` : "";
+
+      const t = THEMES[ti];
+      const tOwned = profile.unlockedThemes.includes(t.id);
+      $("[data-tname]").textContent = `${t.name} 줄`;
+      $("[data-tdesc]").textContent = tOwned ? "이 줄부터 시작해요" : "잠긴 줄이에요";
+      $("[data-theme-lock]").style.display = tOwned ? "none" : "";
+      const tb = $<HTMLButtonElement>("[data-theme-buy]");
+      tb.textContent = `${fmt(t.price)}코인 해금`;
+      tb.disabled = profile.coins < t.price;
+      const tIap = opts.price("theme", t.id);
+      $("[data-theme-iap]").style.display = tIap ? "" : "none";
+      $("[data-theme-iap]").textContent = tIap ? `${tIap} 결제` : "";
+
+      $("[data-items]").textContent = `${profile.phoneItems}/${PHONE_ITEM_MAX}`;
+      const full = profile.phoneItems >= PHONE_ITEM_MAX;
+      const ad = $<HTMLButtonElement>("[data-item-ad]");
+      ad.style.display = opts.itemAdReady() ? "" : "none";
+      ad.disabled = full;
+      const ib = $<HTMLButtonElement>("[data-item-buy]");
+      ib.textContent = `${PHONE_ITEM_PRICE}코인`;
+      ib.disabled = full || profile.coins < PHONE_ITEM_PRICE;
+
+      start.style.display = owned && tOwned ? "" : "none";
+      $("[data-coins]").textContent = `${fmt(profile.coins)}코인`;
+      const ttl = titleFor(profile.bestCount).name;
+      $("[data-best]").textContent = profile.bestScore > 0 ? `${ttl} · 최고 ${fmt(profile.bestScore)}점 · ${fmt(profile.bestCount)}명` : "첫 새치기에 도전해 보세요";
+      const adfree = opts.price("adFree");
+      const af = $("[data-adfree]");
+      af.style.display = adfree && !profile.adFree ? "" : "none";
+      af.textContent = adfree ? `전면 광고 없애기 · ${adfree}` : "";
       if (owned) opts.onSelect(c.id);
+      if (tOwned) opts.onSelectTheme(t.id);
     };
-    el.querySelector("[data-prev]")!.addEventListener("click", () => {
-      idx = (idx + CHARACTERS.length - 1) % CHARACTERS.length;
+    this.titleRender = render;
+    const step = (d: number) => () => {
+      ci = (ci + CHARACTERS.length + d) % CHARACTERS.length;
+      render();
+    };
+    const tstep = (d: number) => () => {
+      ti = (ti + THEMES.length + d) % THEMES.length;
+      render();
+    };
+    $("[data-prev]").addEventListener("click", step(-1));
+    $("[data-next]").addEventListener("click", step(1));
+    $("[data-tprev]").addEventListener("click", tstep(-1));
+    $("[data-tnext]").addEventListener("click", tstep(1));
+    $("[data-char-buy]").addEventListener("click", () => {
+      opts.onBuy(CHARACTERS[ci].id);
       render();
     });
-    el.querySelector("[data-next]")!.addEventListener("click", () => {
-      idx = (idx + 1) % CHARACTERS.length;
+    $("[data-theme-buy]").addEventListener("click", () => {
+      opts.onBuyTheme(THEMES[ti].id);
       render();
     });
-    start.addEventListener("click", () => {
-      const c = CHARACTERS[idx];
-      if (profile.unlocked.includes(c.id)) opts.onStart();
-      else {
-        opts.onBuy(c.id);
-        render();
-      }
+    $("[data-char-iap]").addEventListener("click", () => void opts.onIap("character", CHARACTERS[ci].id));
+    $("[data-theme-iap]").addEventListener("click", () => void opts.onIap("theme", THEMES[ti].id));
+    $("[data-adfree]").addEventListener("click", () => void opts.onIap("adFree"));
+    $("[data-item-ad]").addEventListener("click", () => void opts.onItemAd());
+    $("[data-item-buy]").addEventListener("click", () => {
+      opts.onItemBuy();
+      render();
     });
-    el.querySelector("[data-rank]")!.addEventListener("click", opts.onRank);
-    const mute = el.querySelector("[data-mute]") as HTMLButtonElement;
+    start.addEventListener("click", opts.onStart);
+    $("[data-daily]").addEventListener("click", opts.onDaily);
+    $("[data-rank]").addEventListener("click", opts.onRank);
+    const mute = $<HTMLButtonElement>("[data-mute]");
     const drawMute = (m: boolean) => {
       mute.innerHTML = m ? SPEAKER_OFF : SPEAKER_ON;
       mute.setAttribute("aria-label", m ? "소리 켜기" : "소리 끄기");
@@ -255,7 +352,11 @@ export class Ui {
     coins: number;
     summary: string;
     perfects: number;
+    title: string;
+    nextTitle: string;
+    daily: string;
     onRetry: () => void;
+    onShare: () => void;
     onRank: () => void;
     onHome: () => void;
   }) {
@@ -265,31 +366,77 @@ export class Ui {
         <div class="spacer"></div>
         <div class="card">
           <h2 data-theme></h2>
+          <div class="title-line"><span class="title-badge" data-title></span>${opts.best ? '<span class="new-best">최고 기록!</span>' : ""}</div>
+          <p data-next></p>
           <div class="stats">
             <div class="stat"><b data-score></b><span>점수</span></div>
             <div class="stat"><b data-count></b><span>새치기한 사람</span></div>
             <div class="stat"><b data-perf></b><span>Perfect</span></div>
             <div class="stat"><b data-coins></b><span>받은 코인</span></div>
           </div>
-          ${opts.best ? '<p><span class="new-best">최고 기록!</span></p>' : ""}
           <div class="summary" data-sum></div>
+          <p style="margin-top:8px" data-daily></p>
           <button class="btn" data-retry>다시 하기</button>
           <div class="btn-row">
-            <button class="btn secondary" data-rank>랭킹 보기</button>
+            <button class="btn secondary" data-share>공유하기</button>
+            <button class="btn secondary" data-rank>랭킹</button>
             <button class="btn secondary" data-home>처음으로</button>
           </div>
         </div>
       </div>`),
     );
     el.querySelector("[data-theme]")!.textContent = opts.themeName;
+    el.querySelector("[data-title]")!.textContent = opts.title;
+    el.querySelector("[data-next]")!.textContent = opts.nextTitle;
     el.querySelector("[data-score]")!.textContent = fmt(opts.score);
     el.querySelector("[data-count]")!.textContent = `${fmt(opts.count)}명`;
     el.querySelector("[data-perf]")!.textContent = `${opts.perfects}회`;
     el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins)}`;
     el.querySelector("[data-sum]")!.textContent = opts.summary;
+    const d = el.querySelector("[data-daily]") as HTMLElement;
+    d.textContent = opts.daily;
+    if (!opts.daily) d.remove();
     el.querySelector("[data-retry]")!.addEventListener("click", opts.onRetry, { once: true });
+    el.querySelector("[data-share]")!.addEventListener("click", opts.onShare);
     el.querySelector("[data-rank]")!.addEventListener("click", opts.onRank);
     el.querySelector("[data-home]")!.addEventListener("click", opts.onHome, { once: true });
+  }
+
+  /** 공유 카드 시트(결과 화면 위) */
+  shareSheet(opts: { image: string; viral: string | null; canSave: boolean; onViral: () => void; onMessage: () => void; onSave: () => void }) {
+    const el = h(`
+      <div class="sheet-wrap">
+        <div class="sheet">
+          <img class="share-img" alt="공유 카드 미리보기" />
+          ${opts.viral ? '<button class="btn gold" data-viral></button>' : ""}
+          <div class="btn-row">
+            <button class="btn secondary" data-msg>메시지로 공유</button>
+            ${opts.canSave ? '<button class="btn secondary" data-save>이미지 저장</button>' : ""}
+          </div>
+          <button class="btn secondary" data-close>닫기</button>
+        </div>
+      </div>`);
+    (el.querySelector(".share-img") as HTMLImageElement).src = opts.image;
+    const v = el.querySelector("[data-viral]");
+    if (v) {
+      v.textContent = opts.viral!;
+      v.addEventListener("click", opts.onViral);
+    }
+    el.querySelector("[data-msg]")!.addEventListener("click", opts.onMessage);
+    el.querySelector("[data-save]")?.addEventListener("click", opts.onSave);
+    const close = () => el.remove();
+    el.querySelector("[data-close]")!.addEventListener("click", close);
+    el.addEventListener("click", (e) => {
+      if (e.target === el) close();
+    });
+    this.root.append(el);
+  }
+
+  toast(text: string, ms = 2000) {
+    const el = h(`<div class="toast" role="status"></div>`);
+    el.textContent = text;
+    this.root.append(el);
+    setTimeout(() => el.remove(), ms);
   }
 
   arrival(title: string, goods: string, next: string) {

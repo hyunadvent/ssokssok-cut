@@ -4,9 +4,33 @@ import { Game, type GameEvent, type Side } from "./game/Game";
 import { TUNING } from "./config/tuning";
 import { World } from "./render/World";
 import { Ui } from "./ui/Ui";
-import { CHARACTERS, loadProfile, profile, saveProfile } from "./state/profile";
+import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfile, profile, saveProfile, themeOrder } from "./state/profile";
+import { THEMES } from "./game/themes";
+import { nextTitle, titleFor } from "./state/titles";
+import { rollDaily, today, type DailyInfo } from "./state/daily";
 import { isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
-import { AD_IDS, haptic, initPlatform, isAdReady, openLeaderboard, preloadAd, showAd, submitScore, track } from "./platform/sdk";
+import {
+  AD_IDS,
+  PROMOTIONS,
+  canSaveImage,
+  grantPromotion,
+  haptic,
+  initPlatform,
+  isAdReady,
+  isViralAvailable,
+  onAdReady,
+  openLeaderboard,
+  openViral,
+  preloadAd,
+  saveImage,
+  shareMessage,
+  showAd,
+  submitScore,
+  track,
+} from "./platform/sdk";
+import { loadProducts, onGranted, productFor, purchase, recoverPendingOrders, restorePurchases } from "./platform/iap";
+import { drawShareCard } from "./ui/shareCard";
+import { fmt } from "./ui/Ui";
 
 /** 전면 광고: N판마다 1회(리텐션을 보며 조정) */
 const INTERSTITIAL_EVERY = 3;
@@ -23,9 +47,16 @@ let paused = false;
 let timeScale = 1;
 let slowT = 0;
 let heartT = 0;
+/** 일반 / 오늘의 줄 */
+let mode: "normal" | "daily" = "normal";
+let dailyInfo: DailyInfo | null = null;
 
 function newGame() {
-  game = new Game();
+  const base = { ...abilityOptions(profile.selected), phonePardon: profile.phoneItems > 0 };
+  game =
+    mode === "daily" && dailyInfo
+      ? new Game({ ...base, seed: dailyInfo.seed, themeOrder: dailyInfo.themeOrder })
+      : new Game({ ...base, themeOrder: themeOrder() });
   world.setPlayerSkin(profile.selected);
   world.attach(game);
   game.on(onGameEvent);
@@ -89,6 +120,22 @@ function onGameEvent(e: GameEvent) {
       setTimeout(() => showGameOver(), 900);
       break;
     }
+    case "pardon": {
+      haptic("success");
+      sfx.combo();
+      const p = world.project(e.by.slot, 2.7);
+      if (e.kind === "panda") {
+        ui.bubble("귀여우니까 봐줄게요…", p.x, p.y, 1400);
+        ui.floatText("판다라서 봐줬어요!", ps.x, ps.y - 0.12, "perfect");
+      } else {
+        profile.phoneItems = Math.max(0, profile.phoneItems - 1);
+        void saveProfile();
+        ui.bubble("아, 통화 중이시구나…", p.x, p.y, 1400);
+        ui.floatText("📞 전화 받는 척!", ps.x, ps.y - 0.12, "perfect");
+      }
+      track("pardon", { kind: e.kind, count: game.count });
+      break;
+    }
     case "arrival":
       haptic("confetti");
       sfx.arrival();
@@ -136,22 +183,28 @@ window.addEventListener("keydown", (ev) => {
 
 function showTitle() {
   screen = "title";
+  mode = "normal";
   newGame();
   ui.showHud(false);
   ui.showTutorial(false);
   ui.hideBanner();
+  preloadAd(AD_IDS.rewardedItem);
   ui.title({
     muted: isMuted(),
     onToggleMute: () => {
       setMuted(!isMuted());
       return isMuted();
     },
-    onStart: startPlay,
+    onStart: () => {
+      mode = "normal";
+      startPlay();
+    },
+    onDaily: () => void startDaily(),
     onRank: () => void openLeaderboard(),
     onSelect: (id) => {
       if (profile.selected !== id) {
         profile.selected = id;
-        saveProfile();
+        void saveProfile();
         world.setPlayerSkin(id);
       }
     },
@@ -161,23 +214,87 @@ function showTitle() {
       profile.coins -= c.price;
       profile.unlocked.push(id);
       profile.selected = id;
-      saveProfile();
+      void saveProfile();
       world.setPlayerSkin(id);
       haptic("success");
-      track("character_unlock", { id });
+      track("character_unlock", { id, via: "coin" });
+    },
+    onSelectTheme: (id) => {
+      if (profile.selectedTheme !== id) {
+        profile.selectedTheme = id;
+        void saveProfile();
+        newGame(); // 타이틀 뒤 배경도 고른 줄로
+      }
+    },
+    onBuyTheme: (id) => {
+      const t = THEMES.find((x) => x.id === id);
+      if (!t || profile.unlockedThemes.includes(id) || profile.coins < t.price) return;
+      profile.coins -= t.price;
+      profile.unlockedThemes.push(id);
+      void saveProfile();
+      haptic("success");
+      track("theme_unlock", { id, via: "coin" });
+    },
+    price: (kind, id) => productFor(kind, id)?.displayAmount ?? null,
+    onIap: async (kind, id) => {
+      const p = productFor(kind, id);
+      if (!p) return;
+      pauseForAd(true); // 결제 화면 동안 게임·소리 정지
+      const ok = await purchase(p.sku);
+      pauseForAd(false);
+      if (ok) {
+        haptic("success");
+        ui.toast(kind === "adFree" ? "이제 전면 광고가 나오지 않아요" : "해금됐어요");
+        track("iap_purchase", { sku: p.sku });
+      }
+      ui.refreshTitle();
+    },
+    itemAdReady: () => isAdReady(AD_IDS.rewardedItem),
+    onItemAd: async () => {
+      if (profile.phoneItems >= PHONE_ITEM_MAX) return;
+      pauseForAd(true);
+      const r = await showAd(AD_IDS.rewardedItem);
+      pauseForAd(false);
+      if (r.rewarded) {
+        profile.phoneItems = Math.min(PHONE_ITEM_MAX, profile.phoneItems + 1);
+        void saveProfile();
+        haptic("success");
+        ui.toast("전화 받는 척 1개를 받았어요. 들켜도 한 번 넘어가요");
+        track("item_ad", { items: profile.phoneItems });
+      }
+      ui.refreshTitle();
+    },
+    onItemBuy: () => {
+      if (profile.phoneItems >= PHONE_ITEM_MAX || profile.coins < PHONE_ITEM_PRICE) return;
+      profile.coins -= PHONE_ITEM_PRICE;
+      profile.phoneItems += 1;
+      void saveProfile();
+      haptic("success");
+      track("item_buy", { items: profile.phoneItems });
     },
   });
 }
 
+async function startDaily() {
+  dailyInfo = await today();
+  rollDaily(dailyInfo.date);
+  mode = "daily";
+  startPlay();
+}
+
 function startPlay() {
   ui.closeScreen();
-  if (game.phase !== "ready") newGame();
+  newGame();
   screen = "play";
   lastMult = 1;
   ui.showHud(true);
   ui.showTutorial(profile.runs < 3);
   preloadAd(AD_IDS.rewardedContinue);
-  track("game_start", { character: profile.selected });
+  if (mode === "daily") {
+    ui.showBanner(`오늘의 줄 · ${game.theme.name}`, "오늘은 모두 같은 줄에서 시작해요");
+    setTimeout(() => ui.hideBanner(), 1600);
+  }
+  track("game_start", { character: profile.selected, mode, items: profile.phoneItems });
 }
 
 function showGameOver() {
@@ -227,36 +344,97 @@ async function showResult() {
   const score = Math.floor(game.score);
   const coins = game.count * TUNING.coinPerCut;
   const best = score > profile.bestScore;
+  const prevTitle = titleFor(profile.bestCount).name;
   profile.coins += coins;
   profile.runs += 1;
   if (best) profile.bestScore = score;
   profile.bestCount = Math.max(profile.bestCount, game.count);
-  saveProfile();
+  let dailyText = "";
+  if (mode === "daily" && dailyInfo) {
+    rollDaily(dailyInfo.date);
+    const d = profile.daily;
+    d.plays += 1;
+    d.best = Math.max(d.best, score);
+    d.bestCount = Math.max(d.bestCount, game.count);
+    dailyText = `오늘의 줄 최고 ${fmt(d.best)}점 · 오늘 ${d.plays}번째 도전`;
+  }
+  void saveProfile();
+
+  const ttl = titleFor(profile.bestCount).name;
+  if (ttl !== prevTitle) setTimeout(() => ui.toast(`새 칭호를 얻었어요: ${ttl}`), 300);
+  const nt = nextTitle(profile.bestCount);
 
   if (score > 0 && game.isScorePlausible()) void submitScore(score);
-  track("game_over", { reason: game.overReason ?? "", count: game.count, score, perfects: game.perfects, theme: game.theme.id });
+  track("game_over", { reason: game.overReason ?? "", count: game.count, score, perfects: game.perfects, theme: game.theme.id, mode });
 
+  // 오늘의 줄 첫 플레이: 토스 포인트(1인 1회, 프로모션 코드가 설정된 경우만)
+  if (mode === "daily" && !profile.dailyPromoDone && game.count > 0) {
+    void grantPromotion(PROMOTIONS.dailyFirstPlay).then((r) => {
+      if (r === "granted" || r === "already") {
+        profile.dailyPromoDone = true;
+        void saveProfile();
+      }
+      if (r === "granted") ui.toast(`오늘의 줄 첫 도전 보상으로 토스 포인트 ${PROMOTIONS.dailyFirstPlay.amount}원을 받았어요`, 2600);
+    });
+  }
+
+  const summary = summaryText();
   ui.result({
-    themeName: game.theme.name,
+    themeName: mode === "daily" ? `오늘의 줄 · ${game.theme.name}` : game.theme.name,
     count: game.count,
     score,
     best,
     coins,
-    summary: summaryText(),
+    summary,
     perfects: game.perfects,
+    title: ttl,
+    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 최고 기록 ${nt.left}명 남았어요` : "최고 칭호를 얻었어요",
+    daily: dailyText,
     onRetry: async () => {
-      if (profile.runs % INTERSTITIAL_EVERY === 0 && isAdReady(AD_IDS.interstitial)) {
+      if (!profile.adFree && profile.runs % INTERSTITIAL_EVERY === 0 && isAdReady(AD_IDS.interstitial)) {
         pauseForAd(true);
         await showAd(AD_IDS.interstitial);
         pauseForAd(false);
       }
-      newGame();
       startPlay();
     },
+    onShare: () => openShare(score, ttl, summary),
     onRank: () => void openLeaderboard(),
     onHome: showTitle,
   });
-  if ((profile.runs + 1) % INTERSTITIAL_EVERY === 0) preloadAd(AD_IDS.interstitial);
+  if (!profile.adFree && (profile.runs + 1) % INTERSTITIAL_EVERY === 0) preloadAd(AD_IDS.interstitial);
+}
+
+function openShare(score: number, title: string, summary: string) {
+  const image = drawShareCard({ theme: game.theme, count: game.count, score, title, summary, crowd: game.crowd, daily: mode === "daily" });
+  const text = `[쏙쏙 새치기] ${summary}. 칭호는 ‘${title}’! 나보다 많이 새치기할 수 있어?`;
+  track("share_open", { count: game.count });
+  ui.shareSheet({
+    image,
+    viral: isViralAvailable() ? "친구에게 공유하고 코인 받기" : null,
+    canSave: canSaveImage(),
+    onViral: async () => {
+      let got = 0;
+      await openViral((amount) => {
+        // 콘솔 공유 리워드의 보상 단위를 코인으로 설정해 둔다
+        got += amount;
+        profile.coins += amount;
+        void saveProfile();
+      });
+      if (got > 0) {
+        haptic("success");
+        ui.toast(`공유 보상으로 ${fmt(got)}코인을 받았어요`);
+        track("share_reward", { coins: got });
+      }
+    },
+    onMessage: async () => {
+      if (await shareMessage(text)) track("share_message", {});
+    },
+    onSave: async () => {
+      const ok = await saveImage(image, `ssokssok-${Date.now()}.png`);
+      ui.toast(ok ? "공유 카드를 저장했어요" : "이 기기에서는 저장할 수 없어요");
+    },
+  });
 }
 
 // ───────── 루프 ─────────
@@ -306,11 +484,23 @@ function frame(now: number) {
 
 if (import.meta.env.DEV) Object.assign(window, { __dbg: { world, get game() { return game; } } });
 
+onAdReady((id) => {
+  if (id === AD_IDS.rewardedItem && screen === "title") ui.refreshTitle();
+});
+onGranted(() => {
+  if (screen === "title") ui.refreshTitle();
+});
+
 async function boot() {
   resize();
   await Promise.all([initPlatform(), loadProfile()]);
   showTitle();
   requestAnimationFrame(frame);
+  // 결제: 미결 주문 복구 → 완료 주문 복원 → 판매 상품 목록
+  await recoverPendingOrders();
+  await restorePurchases();
+  await loadProducts();
+  if (screen === "title") ui.refreshTitle();
 }
 
 void boot();

@@ -277,15 +277,52 @@ export class World {
         a.rotation.z = side * -0.35;
         a.userData.baseZ = -i * 2.2;
         this.props.add(a);
-        if (theme.id === "idol" && i % 2 === 0) {
-          // 응원 포스터
-          const poster = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.1), toon(theme.accent, 0x331133));
-          poster.position.set(side * 2.68, 2.1, -i * 2.2);
-          poster.rotation.y = -side * Math.PI / 2;
-          poster.userData.baseZ = -i * 2.2;
-          this.props.add(poster);
-        }
+        if (i % 2 === 0) this.addDecor(theme, side, -i * 2.2, i);
       }
+    }
+  }
+
+  /** 테마별 양옆 장식(포스터·풍선·세일 현수막·화장실 표지판) */
+  private addDecor(theme: Theme, side: number, z: number, i: number) {
+    const add = (m: THREE.Object3D) => {
+      m.userData.baseZ = z;
+      this.props.add(m);
+    };
+    switch (theme.decor) {
+      case "poster": {
+        const poster = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.1), toon(theme.accent, 0x331133));
+        poster.position.set(side * 2.68, 2.1, z);
+        poster.rotation.y = (-side * Math.PI) / 2;
+        add(poster);
+        break;
+      }
+      case "balloon": {
+        const g = new THREE.Group();
+        const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.9, 4), toon(0x555555));
+        stick.position.y = 0.45;
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), toon(theme.propColors[i % theme.propColors.length], 0x222222));
+        ball.position.y = 1.0;
+        ball.scale.y = 1.15;
+        g.add(stick, ball);
+        g.position.set(side * 2.5, 1.6, z + 0.5);
+        add(g);
+        break;
+      }
+      case "sale": {
+        const banner = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.45), toon(theme.accent, 0x440000));
+        banner.position.set(side * 2.68, 2.3, z);
+        banner.rotation.y = (-side * Math.PI) / 2;
+        add(banner);
+        break;
+      }
+      case "sign": {
+        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.5), toon(theme.accent, 0x001133));
+        sign.position.set(side * 2.66, 2.2, z);
+        add(sign);
+        break;
+      }
+      default:
+        break;
     }
   }
 

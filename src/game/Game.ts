@@ -63,14 +63,24 @@ export type GameEvent =
   | { type: "rushEnd" }
   | { type: "arrival"; theme: Theme; next: Theme }
   | { type: "newLine"; theme: Theme }
-  | { type: "revive" };
+  | { type: "revive" }
+  | { type: "pardon"; kind: PardonKind; side: Side; by: Person };
+
+/** 들켜도 넘어가는 면죄부: 판다 능력(한 판 1회) 또는 '전화 받는 척' 아이템 */
+export type PardonKind = "panda" | "phone";
 
 export interface GameOptions {
   seed?: number;
   /** 눈치 바 차는 시간 배율(고양이 옷 능력: 1.1). 1차 출시는 1. */
   nunchiSlow?: number;
-  /** 황금 티켓 지속 시간 추가(초록 근육맨: +2). 1차 출시는 0. */
+  /** 황금 티켓 지속 시간 추가(초록 근육맨: +2) */
   rushBonusSec?: number;
+  /** 판다 능력: 한 판에 1회 들켜도 봐줌 */
+  pandaPardon?: boolean;
+  /** '전화 받는 척' 아이템을 이번 판에 들고 들어왔는지(쓰면 사라진다) */
+  phonePardon?: boolean;
+  /** 줄 순서(THEMES 인덱스). 비우면 전체 테마를 순서대로 */
+  themeOrder?: number[];
 }
 
 const LINE_AHEAD = 22; // 플레이어 앞으로 생성해 두는 인원(화면엔 10~12명 + 안개 너머)
@@ -114,6 +124,10 @@ export class Game {
   overBy: Person | null = null;
   overLine = "";
 
+  /** 남은 면죄부(판다 → 전화 받는 척 순서로 쓴다) */
+  pardons: PardonKind[] = [];
+  pardonsUsed: PardonKind[] = [];
+
   private moveT = 0; // 이동 연출 잔여 시간(입력 버퍼 기준)
   private buffered: Side | null = null;
   private spawnT = 0;
@@ -121,13 +135,28 @@ export class Game {
   private listeners: ((e: GameEvent) => void)[] = [];
 
   constructor(opts: GameOptions = {}) {
-    this.opts = { seed: opts.seed ?? (Math.random() * 2 ** 32) >>> 0, nunchiSlow: opts.nunchiSlow ?? 1, rushBonusSec: opts.rushBonusSec ?? 0 };
+    const order = opts.themeOrder?.filter((i) => i >= 0 && i < THEMES.length) ?? [];
+    this.opts = {
+      seed: opts.seed ?? (Math.random() * 2 ** 32) >>> 0,
+      nunchiSlow: opts.nunchiSlow ?? 1,
+      rushBonusSec: opts.rushBonusSec ?? 0,
+      pandaPardon: opts.pandaPardon ?? false,
+      phonePardon: opts.phonePardon ?? false,
+      themeOrder: order.length ? order : THEMES.map((_, i) => i),
+    };
+    if (this.opts.pandaPardon) this.pardons.push("panda");
+    if (this.opts.phonePardon) this.pardons.push("phone");
     this.rng = new Rng(this.opts.seed);
     this.buildLine();
   }
 
   get theme(): Theme {
-    return THEMES[this.themeIndex % THEMES.length];
+    return this.themeAt(this.themeIndex);
+  }
+
+  private themeAt(i: number): Theme {
+    const o = this.opts.themeOrder;
+    return THEMES[o[i % o.length]];
   }
 
   on(fn: (e: GameEvent) => void): () => void {
@@ -290,6 +319,19 @@ export class Game {
     const gaze = judge ? Game.judgeGaze(judge) : "front";
     // 미결 사항(제안안 채택): 스마트폰 보는 사람은 양쪽 다 안전
     const caught = (gaze === "left" || gaze === "right") && gaze === side;
+    if (caught && judge && this.pardons.length) {
+      // 면죄부: 판정자는 못 본 척(폰을 보기 시작) 하고, 플레이어는 제자리에 남는다
+      const kind = this.pardons.shift()!;
+      this.pardonsUsed.push(kind);
+      judge.gaze = "phone";
+      judge.phone = true;
+      judge.nextGaze = null;
+      this.perfectStreak = 0;
+      this.mult = 1;
+      this.moveT = TUNING.moveSec;
+      this.emit({ type: "pardon", kind, side, by: judge });
+      return;
+    }
     if (caught && judge) {
       this.gameOver("caught", judge, this.rng.pick(this.theme.protests));
       this.emit({ type: "caught", side, by: judge, line: this.overLine });
@@ -387,7 +429,7 @@ export class Game {
     this.buffered = null;
     this.linesCleared++;
     const theme = this.theme;
-    const next = THEMES[(this.themeIndex + 1) % THEMES.length];
+    const next = this.themeAt(this.themeIndex + 1);
     this.emit({ type: "arrival", theme, next });
   }
 
