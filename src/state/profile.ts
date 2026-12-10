@@ -23,6 +23,8 @@ export interface Profile {
   daily: { date: string; best: number; bestCount: number; plays: number };
   /** 오늘의 줄 첫 플레이 토스 포인트를 받았는지 */
   dailyPromoDone: boolean;
+  /** 게임 방법 안내를 본 적 있는지(첫 게임 시작 전에 한 번 띄운다) */
+  seenRules?: boolean;
 }
 
 export interface CharacterDef {
@@ -71,6 +73,7 @@ const DEFAULT: Profile = {
   grantedOrders: [],
   daily: { date: "", best: 0, bestCount: 0, plays: 0 },
   dailyPromoDone: false,
+  seenRules: false,
 };
 
 export let profile: Profile = clone(DEFAULT);

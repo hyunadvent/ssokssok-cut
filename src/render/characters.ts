@@ -72,6 +72,22 @@ const shadowTex = (() => {
 })();
 const SHADOW_MAT = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false });
 
+/** 휴대폰 화면 불빛(머리에 가려도 번져 보이게 깊이 검사 없이 그린다) */
+const PHONE_GLOW = (() => {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d")!;
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 31);
+  g.addColorStop(0, "rgba(200,245,255,0.95)");
+  g.addColorStop(0.35, "rgba(140,225,255,0.5)");
+  g.addColorStop(1, "rgba(140,225,255,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending });
+})();
+
 // ───────── 기본 지오메트리 ─────────
 
 const HEAD_R = 0.34;
@@ -612,14 +628,20 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   for (const a of [armL, armR]) attach(body, ap, armColors, outline, a);
   body.add(armL, armR);
 
-  // 휴대폰(오른손)
+  // 휴대폰(오른손). 팔을 앞으로 들면 화면이 위를 향해 카메라에서 보이고, 화면 불빛이 머리 너머로 번진다
   const phone = new THREE.Mesh(G.phone, toon(0x3a3a48));
-  phone.position.set(0, -0.22, -0.05);
-  phone.rotation.x = -0.4;
-  const screen = new THREE.Mesh(G.screen, basic(0x9fe6ff));
+  phone.position.set(0, -0.24, -0.03);
+  phone.rotation.x = -0.25;
+  phone.scale.setScalar(1.45);
+  const screen = new THREE.Mesh(G.screen, basic(0xbff3ff));
   screen.position.z = -0.014;
   screen.rotation.y = Math.PI;
   phone.add(screen);
+  const glow = new THREE.Sprite(PHONE_GLOW);
+  glow.position.set(0, 0, -0.03);
+  glow.scale.setScalar(0.24);
+  glow.renderOrder = 5;
+  phone.add(glow);
   phone.visible = false;
   armR.add(phone);
 

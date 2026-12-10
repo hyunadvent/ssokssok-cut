@@ -118,6 +118,17 @@ function onGameEvent(e: GameEvent) {
       setTimeout(() => showGameOver(), 900);
       break;
     }
+    case "closed": {
+      haptic("error");
+      sfx.caught();
+      ui.deadline(null);
+      ui.showBanner("마감!", "10초 안에 새치기하지 못했어요");
+      setTimeout(() => {
+        ui.hideBanner();
+        showGameOver();
+      }, 1300);
+      break;
+    }
     case "nunchiOver": {
       haptic("error");
       sfx.caught();
@@ -158,8 +169,10 @@ function onGameEvent(e: GameEvent) {
 
 // ───────── 입력: 화면 좌/우 절반 전체가 터치 영역 ─────────
 
+let rulesOpen = false;
+
 function tap(side: Side) {
-  if (screen !== "play" || paused || countT > 0) return; // 카운트다운 중 입력은 무시
+  if (screen !== "play" || paused || countT > 0 || rulesOpen) return; // 카운트다운·안내 중 입력은 무시
   ui.flashHint(side);
   game.tap(side);
 }
@@ -301,6 +314,17 @@ function startPlay() {
     setTimeout(() => ui.hideBanner(), 1600);
   }
   track("game_start", { character: profile.selected, mode, items: profile.phoneItems });
+  if (!profile.seenRules) {
+    // 첫 게임: 규칙을 먼저 보여 주고, 확인하면 카운트다운
+    rulesOpen = true;
+    ui.rulesSheet(() => {
+      rulesOpen = false;
+      profile.seenRules = true;
+      void saveProfile();
+      if (screen === "play") startCountdown();
+    });
+    return;
+  }
   startCountdown();
 }
 
@@ -336,7 +360,7 @@ function showGameOver() {
   ui.showTutorial(false);
   const canContinue = !game.revived && isAdReady(AD_IDS.rewardedContinue);
   ui.gameOver({
-    title: game.overReason === "caught" ? "들켰어요!" : "따라잡혔어요!",
+    title: game.overReason === "caught" ? "들켰어요!" : game.overReason === "closed" ? "줄이 마감됐어요!" : "따라잡혔어요!",
     line: game.overLine,
     canContinue,
     onContinue: async () => {
@@ -499,6 +523,10 @@ function frame(now: number) {
     game.update(sdt);
     world.update(sdt);
     if (screen === "play" || screen === "over") ui.update(game);
+    ui.tapGuide(screen === "play" && countT <= 0 ? world.tapGuide() : null);
+    // 첫 새치기 전 마지막 5초는 마감 카운트를 띄운다
+    const left = screen === "play" ? game.firstMoveLeft : null;
+    ui.deadline(left !== null && left <= 5 ? Math.ceil(left) : null);
     // 눈치 바가 60%를 넘으면 심장 박동이 점점 빨라진다
     const danger = screen === "play" && game.phase === "playing" && game.nunchiActive ? game.nunchi : 0;
     ui.setDanger(Math.max(0, (danger - 0.55) / 0.45));

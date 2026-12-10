@@ -13,7 +13,7 @@ import { THEMES, PERSONAS, type Theme } from "./themes";
 export type Side = "left" | "right";
 export type Gaze = "left" | "right" | "phone" | "front";
 export type Phase = "ready" | "playing" | "rush" | "arrival" | "over";
-export type OverReason = "caught" | "nunchi";
+export type OverReason = "caught" | "nunchi" | "closed";
 
 export interface Look {
   hair: number; // 0..5
@@ -58,6 +58,8 @@ export type GameEvent =
   | { type: "tapIgnored"; side: Side }
   | { type: "caught"; side: Side; by: Person; line: string }
   | { type: "nunchiOver"; line: string }
+  /** 시작하고 firstMoveSec 안에 한 번도 새치기하지 않아 줄이 마감됨 */
+  | { type: "closed"; line: string }
   | { type: "rushStart"; duration: number }
   | { type: "rushBlast"; person: Person; side: Side; fromSlot: number; toSlot: number }
   | { type: "rushEnd" }
@@ -121,6 +123,13 @@ export class Game {
   revived = false;
 
   overReason: OverReason | null = null;
+  /** 첫 새치기 전 경과 시간(마감 판정) */
+  idleT = 0;
+
+  /** 첫 새치기 전이면 마감까지 남은 초, 아니면 null */
+  get firstMoveLeft(): number | null {
+    return this.count === 0 && this.phase === "playing" ? Math.max(0, TUNING.firstMoveSec - this.idleT) : null;
+  }
   overBy: Person | null = null;
   overLine = "";
 
@@ -320,20 +329,18 @@ export class Game {
     const gaze = judge ? Game.judgeGaze(judge) : "front";
     // 미결 사항(제안안 채택): 스마트폰 보는 사람은 양쪽 다 안전
     const caught = (gaze === "left" || gaze === "right") && gaze === side;
+    let pardoned = false;
     if (caught && judge && this.pardons.length) {
-      // 면죄부: 판정자는 못 본 척(폰을 보기 시작) 하고, 플레이어는 제자리에 남는다
+      // 면죄부: 판정자는 못 본 척(폰을 보기 시작) 하고, 플레이어는 그대로 틈에 들어간다(눈치 게이지도 초기화)
       const kind = this.pardons.shift()!;
       this.pardonsUsed.push(kind);
       judge.gaze = "phone";
       judge.phone = true;
       judge.nextGaze = null;
       this.perfectStreak = 0;
-      this.mult = 1;
-      this.moveT = TUNING.moveSec;
+      pardoned = true;
       this.emit({ type: "pardon", kind, side, by: judge });
-      return;
-    }
-    if (caught && judge) {
+    } else if (caught && judge) {
       this.gameOver("caught", judge, this.rng.pick(this.theme.protests));
       this.emit({ type: "caught", side, by: judge, line: this.overLine });
       return;
@@ -353,7 +360,7 @@ export class Game {
     const n = Math.max(1, passed.length);
 
     // 틈이 생긴 직후(기본 0.3초 이내)에 들어가면 Perfect
-    const perfect = target.age <= diff("perfectSec", this.count);
+    const perfect = !pardoned && target.age <= diff("perfectSec", this.count);
     if (perfect) {
       this.perfectStreak++;
       this.perfects++;
@@ -469,6 +476,7 @@ export class Game {
       this.overBy.nextGaze = null;
     }
     this.nunchi = 0;
+    this.idleT = 0; // 마감으로 끝났다면 이어하기 후 다시 10초를 준다
     this.crowd = Math.floor(this.crowd / 2);
     this.overReason = null;
     this.overBy = null;
@@ -539,6 +547,16 @@ export class Game {
       if (this.gaps.length < Math.max(1, maxGaps)) this.trySpawnGap();
       const [a, b] = TUNING.gapSpawnDelaySec;
       this.spawnT = this.rng.range(a, b);
+    }
+
+    // 마감: 시작하고 일정 시간 안에 첫 새치기를 못 하면 끝
+    if (this.count === 0) {
+      this.idleT += dt;
+      if (this.idleT >= TUNING.firstMoveSec) {
+        this.gameOver("closed", null, "여기까지만 받을게요~ 다음에 또 오세요!");
+        this.emit({ type: "closed", line: this.overLine });
+        return;
+      }
     }
 
     // 눈치 바

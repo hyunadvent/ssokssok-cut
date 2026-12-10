@@ -13,6 +13,7 @@
   },
   "nunchiFillFloorSec": 1.2,
   "telegraphSec": 0.25,
+  "firstMoveSec": 10,
   "moveSec": 0.15,
   "gapOpenSec": 0.25,
   "gapFillSec": 0.35,

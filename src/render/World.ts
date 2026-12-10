@@ -85,6 +85,16 @@ export class World {
   private caughtFromX = 0;
   private caughtMoveT = 1;
   private exclaim: THREE.Sprite;
+  /** 처음 세 틈: 틈 뒷사람(판정자) 머리 위에 보는 쪽을 알려 주는 표시 */
+  private hintGapIds = new Set<number>();
+  private hintCount = 0;
+  private hintSprites = new Map<number, THREE.Sprite>();
+  private hintMats = {
+    left: World.hintMat("left"),
+    right: World.hintMat("right"),
+    phone: World.hintMat("phone"),
+  };
+  static readonly HINT_GAPS = 3;
   private hemi = new THREE.HemisphereLight(0xfff6ee, 0xc7b3c9, 1.55);
   private sun = new THREE.DirectionalLight(0xfff0dc, 1.55);
   private fill = new THREE.DirectionalLight(0xe6efff, 0.55);
@@ -135,6 +145,138 @@ export class World {
     this.scene.add(this.exclaim);
   }
 
+  /** 시선 표시 텍스처: 보는 쪽 화살표(좌·우) 또는 휴대폰(안전) */
+  private static hintMat(kind: "left" | "right" | "phone"): THREE.SpriteMaterial {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 128;
+    const x = c.getContext("2d")!;
+    const pill = (fill: string) => {
+      x.fillStyle = "rgba(42,29,34,0.9)";
+      x.beginPath();
+      x.roundRect(6, 10, 244, 108, 54);
+      x.fill();
+      x.fillStyle = fill;
+      x.beginPath();
+      x.roundRect(14, 18, 228, 92, 46);
+      x.fill();
+    };
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.font = "700 34px 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+    if (kind === "phone") {
+      pill("#4cd964");
+      x.fillStyle = "#2a2a36";
+      x.beginPath();
+      x.roundRect(40, 34, 34, 60, 8);
+      x.fill();
+      x.fillStyle = "#bff0ff";
+      x.fillRect(46, 42, 22, 40);
+      x.fillStyle = "#ffffff";
+      x.fillText("어디든 OK", 158, 66);
+    } else {
+      pill("#ffffff");
+      const d = kind === "left" ? -1 : 1;
+      // 굵은 화살표(보는 쪽)
+      x.save();
+      x.translate(128, 64);
+      x.scale(d, 1);
+      x.fillStyle = "#ff8a3d";
+      x.beginPath();
+      x.moveTo(98, 0);
+      x.lineTo(52, -38);
+      x.lineTo(52, -16);
+      x.lineTo(-30, -16);
+      x.lineTo(-30, 16);
+      x.lineTo(52, 16);
+      x.lineTo(52, 38);
+      x.closePath();
+      x.fill();
+      // 눈(보는 중)
+      x.fillStyle = "#ffffff";
+      x.beginPath();
+      x.ellipse(-68, 0, 26, 18, 0, 0, Math.PI * 2);
+      x.fill();
+      x.strokeStyle = "#2a1d22";
+      x.lineWidth = 5;
+      x.stroke();
+      x.fillStyle = "#2a1d22";
+      x.beginPath();
+      x.arc(-60, 0, 10, 0, Math.PI * 2);
+      x.fill();
+      x.restore();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
+  }
+
+  /**
+   * 튜토리얼 안내: 바로 다음 틈에 시선 표시가 떠 있으면 눌러야 할 쪽을 돌려준다.
+   * 판정자가 보는 쪽의 반대편, 휴대폰을 보면 양쪽 다. 표시가 없으면 null.
+   */
+  tapGuide(): Side | "both" | null {
+    const g = this.game;
+    if (!g || g.phase !== "playing" || this.caughtSide) return null;
+    const target = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
+    if (!target) return null;
+    const sp = this.hintSprites.get(target.id);
+    if (!sp || !sp.visible) return null;
+    const judge = g.persons.get(target.slot - 1);
+    if (!judge || judge.nextGaze) return null; // 곧 고개를 돌릴 때는 섣불리 알려 주지 않는다
+    if (judge.gaze === "phone") return "both";
+    if (judge.gaze === "left") return "right";
+    if (judge.gaze === "right") return "left";
+    return null;
+  }
+
+  private dropHint(id: number, sp: THREE.Sprite) {
+    this.scene.remove(sp);
+    for (const m of Object.values(sp.userData.mats as Record<string, THREE.Material>)) m.dispose();
+    this.hintSprites.delete(id);
+  }
+
+  /** 시선 표시: 처음 세 틈만, 틈 뒷사람 머리 위에 보는 쪽을 띄운다 */
+  private syncHints() {
+    const g = this.game;
+    for (const [id, sp] of this.hintSprites) {
+      const gap = g.gaps.find((x) => x.id === id);
+      const judge = gap ? g.persons.get(gap.slot - 1) : undefined;
+      const v = judge ? this.views.get(judge.id) : undefined;
+      if (!gap || !judge || !v || g.phase !== "playing" || this.caughtSide) {
+        if (!gap) {
+          this.dropHint(id, sp);
+        } else sp.visible = false;
+        continue;
+      }
+      const kind = judge.gaze === "left" || judge.gaze === "right" ? judge.gaze : judge.gaze === "phone" ? "phone" : null;
+      if (!kind) {
+        sp.visible = false;
+        continue;
+      }
+      sp.visible = true;
+      sp.material = (sp.userData.mats as Record<string, THREE.SpriteMaterial>)[kind];
+      const dx = kind === "left" ? -0.22 : kind === "right" ? 0.22 : 0;
+      const bob = Math.sin(this.time * 6) * 0.03;
+      sp.position.set(v.rig.root.position.x + dx, 1.72 + bob, v.z);
+      // 고개를 돌리려는 중이면 깜빡여 곧 바뀐다는 걸 알린다
+      sp.material.opacity = judge.nextGaze ? 0.45 + 0.55 * Math.abs(Math.sin(this.time * 14)) : 1;
+    }
+    for (const id of this.hintGapIds) {
+      if (this.hintSprites.has(id)) continue;
+      // 틈마다 재질을 따로 둬서 한 표시의 깜빡임이 다른 표시에 번지지 않게 한다
+      const mats = { left: this.hintMats.left.clone(), right: this.hintMats.right.clone(), phone: this.hintMats.phone.clone() };
+      const sp = new THREE.Sprite(mats.left);
+      sp.userData.mats = mats;
+      sp.scale.set(0.78, 0.39, 1);
+      sp.renderOrder = 26;
+      sp.visible = false;
+      this.scene.add(sp);
+      this.hintSprites.set(id, sp);
+      this.hintGapIds.delete(id);
+    }
+  }
+
   /** 앞에 틈이 없을 때 터치: 살짝 비켰다 돌아오는 헛걸음 */
   nudge(side: Side) {
     this.nudgeSide = side;
@@ -171,6 +313,9 @@ export class World {
     this.gapMarkers.clear();
     for (const m of this.ticketMeshes.values()) this.scene.remove(m);
     this.ticketMeshes.clear();
+    for (const [id, sp] of this.hintSprites) this.dropHint(id, sp);
+    this.hintGapIds.clear();
+    this.hintCount = 0;
 
     this.game = game;
     if (this.player) this.release(this.player);
@@ -191,6 +336,12 @@ export class World {
 
   private onEvent(e: GameEvent) {
     switch (e.type) {
+      case "gapSpawn":
+        if (this.hintCount < World.HINT_GAPS) {
+          this.hintCount++;
+          this.hintGapIds.add(e.gap.id);
+        }
+        break;
       case "cut": {
         this.startMove(e.side, e.toSlot, TUNING.moveSec);
         for (const per of e.passed) this.dropView(per.id); // 제친 사람은 추격 군중으로 합류
@@ -511,6 +662,7 @@ export class World {
 
     this.syncPersons(dt);
     this.syncGaps();
+    this.syncHints();
     this.syncCrowd(dt);
     this.updateFlyers(dt);
     this.updateSparkles(dt);
@@ -588,10 +740,14 @@ export class World {
     if (!walking) rig.armL.rotation.set(0, 0, -ARM_REST); // 붙잡기 자세 등을 되돌린다
     rig.armL.rotation.z = -ARM_REST;
     if (per.gaze === "phone") {
-      // 휴대폰을 얼굴 앞 옆으로 들고 내려다본다(위에서도 화면 불빛이 보인다)
-      pitch = 0.5;
-      yaw = 0.25;
-      rig.armR.rotation.set(1.2, 0, 0.5);
+      // 휴대폰을 몸 옆 앞으로 들고 고개를 푹 숙여 들여다본다. 엄지로 화면을 넘기듯 손이 까딱인다
+      // 폰은 머리 오른쪽 옆까지 들어 올려, 뒤·위에서 보는 카메라에 화면이 보이게 한다
+      pitch = 0.55;
+      yaw = -0.55;
+      const scroll = Math.max(0, Math.sin(v.bob * 3.1 + per.id)) ** 6 * 0.12;
+      rig.armR.rotation.set(1.9 + scroll, 0, 0.72);
+      rig.armL.rotation.set(0.9, 0, 0.5); // 왼손은 배 앞에 가볍게
+      tilt = Math.sin(v.bob * 1.3 + per.id) * 0.04;
     } else {
       if (!walking) rig.armR.rotation.x = 0;
       rig.armR.rotation.z = ARM_REST;

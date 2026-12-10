@@ -36,6 +36,15 @@ const h = (html: string): HTMLElement => {
 const SPEAKER_ON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>`;
 const SPEAKER_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>`;
 
+/** 게임 방법 아이콘(currentColor 대신 의미 색을 직접 쓴다) */
+const RULE_ICONS = {
+  gap: `<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="13" fill="none" stroke="#3fb8f0" stroke-width="6"/></svg>`,
+  look: `<svg viewBox="0 0 40 40"><circle cx="20" cy="21" r="14" fill="#ffe0cc" stroke="#4a3236" stroke-width="2.5"/><ellipse cx="27" cy="19" rx="3" ry="4" fill="#2a1d22"/><circle cx="35" cy="23" r="3" fill="#ffd0b5" stroke="#4a3236" stroke-width="2"/><path d="M6 12 q14 -12 28 -2" fill="none" stroke="#4a3236" stroke-width="5" stroke-linecap="round"/></svg>`,
+  tap: `<svg viewBox="0 0 40 40" fill="none" stroke="#3182f6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10 L6 20 L15 30"/><path d="M25 10 L34 20 L25 30" stroke="#c9ced6"/></svg>`,
+  phone: `<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="none" stroke="#4cd964" stroke-width="5"/><rect x="15" y="11" width="10" height="18" rx="2.5" fill="#3a3a48"/><rect x="17" y="14" width="6" height="11" rx="1" fill="#9fe6ff"/></svg>`,
+  bar: `<svg viewBox="0 0 40 40"><rect x="4" y="15" width="32" height="10" rx="5" fill="#eef0f3"/><rect x="4" y="15" width="22" height="10" rx="5" fill="#ff9f43"/></svg>`,
+};
+
 export const fmt = (n: number) => Math.floor(n).toLocaleString("ko-KR");
 
 export class Ui {
@@ -86,6 +95,53 @@ export class Ui {
   showHud(on: boolean) {
     this.hud.style.display = on ? "" : "none";
     this.hintL.style.display = this.hintR.style.display = on ? "" : "none";
+  }
+
+  private deadlineEl: HTMLElement | null = null;
+  private deadlineN: number | null = null;
+
+  /** 마감 카운트(첫 새치기 전 마지막 몇 초). null이면 숨긴다 */
+  deadline(n: number | null) {
+    if (n === this.deadlineN) return;
+    this.deadlineN = n;
+    if (n === null) {
+      this.deadlineEl?.remove();
+      this.deadlineEl = null;
+      return;
+    }
+    if (!this.deadlineEl) {
+      this.deadlineEl = h(`<div class="deadline" role="status" aria-live="polite"></div>`);
+      this.root.append(this.deadlineEl);
+    }
+    this.deadlineEl.textContent = `${n}초 뒤 줄 마감! 얼른 새치기하세요`;
+    this.deadlineEl.classList.remove("tick");
+    void this.deadlineEl.offsetWidth;
+    this.deadlineEl.classList.add("tick");
+  }
+
+  private guideState: Side | "both" | null = null;
+  private guideL: HTMLElement | null = null;
+  private guideR: HTMLElement | null = null;
+
+  /** 튜토리얼: 눌러야 할 쪽을 밝히고 "여기를 눌러요"를 띄운다(null이면 끈다) */
+  tapGuide(g: Side | "both" | null) {
+    if (g === this.guideState) return;
+    this.guideState = g;
+    if (!this.guideL) {
+      const mk = (side: Side) =>
+        h(`<div class="tap-guide ${side === "left" ? "l" : "r"}" aria-hidden="true"><div class="tap-glow"></div><div class="tap-label">여기를 눌러요</div><div class="tap-ring"></div></div>`);
+      this.guideL = mk("left");
+      this.guideR = mk("right");
+      this.root.append(this.guideL, this.guideR);
+    }
+    const onL = g === "left" || g === "both";
+    const onR = g === "right" || g === "both";
+    this.guideL.classList.toggle("on", onL);
+    this.guideR!.classList.toggle("on", onR);
+    this.hintL.classList.toggle("guide", onL);
+    this.hintR.classList.toggle("guide", onR);
+    this.hintL.classList.toggle("nope", g !== null && !onL);
+    this.hintR.classList.toggle("nope", g !== null && !onR);
   }
 
   flashHint(side: Side) {
@@ -172,7 +228,7 @@ export class Ui {
     this.tutorial?.remove();
     this.tutorial = null;
     if (!on) return;
-    this.tutorial = h(`<div class="tutorial">틈 뒷사람이 <b>보는 방향의 반대쪽</b>을 눌러 쏙 끼어드세요.<br/>코가 향한 쪽이 그 사람이 보는 쪽이에요. 초록 고리는 어느 쪽이든 안전해요.</div>`);
+    this.tutorial = h(`<div class="tutorial">틈 뒷사람이 <b>보는 쪽의 반대편</b>을 눌러 쏙 끼어드세요.<br/>화살표가 그 사람이 보는 쪽이에요. 초록 고리는 어느 쪽이든 안전해요.</div>`);
     this.root.append(this.tutorial);
   }
 
@@ -237,6 +293,7 @@ export class Ui {
             <button class="btn secondary" data-rank>랭킹 보기</button>
           </div>
           <p style="margin-top:12px" data-best></p>
+          <button class="link-btn" data-rules>게임 방법 보기</button>
           <button class="link-btn" data-adfree></button>
         </div>
       </div>`),
@@ -313,6 +370,7 @@ export class Ui {
     $("[data-char-iap]").addEventListener("click", () => void opts.onIap("character", CHARACTERS[ci].id));
     $("[data-theme-iap]").addEventListener("click", () => void opts.onIap("theme", THEMES[ti].id));
     $("[data-adfree]").addEventListener("click", () => void opts.onIap("adFree"));
+    $("[data-rules]").addEventListener("click", () => this.rulesSheet(() => {}, "닫기"));
     $("[data-item-ad]").addEventListener("click", () => void opts.onItemAd());
     $("[data-item-buy]").addEventListener("click", () => {
       opts.onItemBuy();
@@ -435,6 +493,36 @@ export class Ui {
     el.addEventListener("click", (e) => {
       if (e.target === el) close();
     });
+    this.root.append(el);
+  }
+
+  /** 게임 방법 안내(첫 게임 시작 전·타이틀의 '게임 방법') */
+  rulesSheet(onDone: () => void, cta = "알겠어요, 시작할게요") {
+    const el = h(`
+      <div class="sheet-wrap">
+        <div class="sheet rules">
+          <h2 class="rules-title">이렇게 새치기해요</h2>
+          <ol class="rules-list">
+            <li><span class="rule-ico">${RULE_ICONS.gap}</span><div><b>앞줄에 틈이 생겨요</b><p>파란 고리가 뜬 자리가 비었어요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.look}</span><div><b>틈 바로 뒷사람을 보세요</b><p>코와 눈이 향한 쪽이 그 사람이 보는 쪽이에요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.tap}</span><div><b>보는 쪽의 반대편을 누르세요</b><p>화면 왼쪽·오른쪽을 눌러 그쪽으로 쏙 끼어들어요. 보는 쪽으로 가면 들켜서 끝나요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>초록 고리는 어느 쪽이든 안전해요</b><p>틈 뒷사람이 휴대폰을 보고 있어서 못 봐요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.bar}</span><div><b>눈치 바가 차기 전에 또 새치기하세요</b><p>첫 새치기 뒤로 눈치 바가 차요. 가득 차면 뒷사람들에게 붙잡혀요.</p></div></li>
+          </ol>
+          <p class="rules-note">처음 세 틈은 화살표로 보는 방향을 알려 드려요.</p>
+          <button class="btn" data-ok></button>
+        </div>
+      </div>`);
+    const ok = el.querySelector("[data-ok]") as HTMLButtonElement;
+    ok.textContent = cta;
+    ok.addEventListener(
+      "click",
+      () => {
+        el.remove();
+        onDone();
+      },
+      { once: true },
+    );
     this.root.append(el);
   }
 
