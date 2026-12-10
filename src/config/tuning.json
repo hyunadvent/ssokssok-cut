@@ -1,0 +1,29 @@
+{
+  "$comment": "GDD '난이도 곡선과 조정 파라미터' 표. 키 포인트(새치기 누적 인원) 사이는 선형 보간한다. 빌드 없이 조정하려면 이 파일만 고친다.",
+  "difficultyKeys": [0, 20, 50, 100, 150],
+  "difficulty": {
+    "nunchiFillSec":      [3.0, 3.0, 2.0, 2.0, 1.2],
+    "gazeChangeMinSec":   [4.0, 4.0, 2.0, 2.0, 1.0],
+    "gazeChangeMaxSec":   [6.0, 6.0, 3.0, 3.0, 2.0],
+    "maxGaps":            [1, 1, 2, 2, 3],
+    "gapHoldSec":         [2.0, 2.0, 1.5, 1.5, 1.0],
+    "phoneRatio":         [0.3, 0.3, 0.2, 0.2, 0.1],
+    "ticketEvery":        [0, 0, 40, 40, 30],
+    "perfectSec":         [0.3, 0.3, 0.3, 0.3, 0.25]
+  },
+  "nunchiFillFloorSec": 1.2,
+  "telegraphSec": 0.25,
+  "moveSec": 0.15,
+  "gapOpenSec": 0.25,
+  "gapFillSec": 0.35,
+  "gapSpawnDelaySec": [0.35, 0.9],
+  "gapSlotRange": [2, 4],
+  "comboSteps": [
+    { "streak": 6, "mult": 2.0 },
+    { "streak": 3, "mult": 1.5 }
+  ],
+  "ticketRushSec": 5.0,
+  "arrivalCount": 50,
+  "maxCutsPerSec": 8,
+  "coinPerCut": 1
+}

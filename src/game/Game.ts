@@ -1,0 +1,542 @@
+import { TUNING, diff, diffStep, nunchiFillSec, comboMultiplier } from "../config/tuning";
+import { Rng } from "./rng";
+import { THEMES, PERSONAS, type Theme } from "./themes";
+
+/**
+ * 쏙쏙 새치기 게임 규칙(렌더링과 분리된 순수 로직).
+ *
+ * 좌표: 줄은 정수 슬롯으로 표현한다. 플레이어는 슬롯 `playerSlot`에 있고,
+ * 앞사람들은 그보다 큰 슬롯에 선다. 슬롯 하나가 비면 그게 "틈"이다.
+ * 틈 g의 판정자는 바로 뒤 슬롯(g-1)에 선 사람이다.
+ */
+
+export type Side = "left" | "right";
+export type Gaze = "left" | "right" | "phone" | "front";
+export type Phase = "ready" | "playing" | "rush" | "arrival" | "over";
+export type OverReason = "caught" | "nunchi";
+
+export interface Look {
+  hair: number; // 0..5
+  top: number; // 0..5
+  bottom: number; // 0..3
+  skin: number; // 0..4
+  hairColor: number; // 0..5
+  topColor: number; // 0..9 (테마 팔레트 인덱스)
+  bottomColor: number; // 0..7
+  height: number; // 0.92..1.08 배율
+}
+
+export interface Person {
+  id: number;
+  slot: number;
+  gaze: Gaze;
+  /** 예고 동작 중이면 바뀔 방향, 아니면 null */
+  nextGaze: Gaze | null;
+  telegraphT: number;
+  changeT: number;
+  /** 'front'(틈 메우러 걸어감) 상태가 끝나는 시간 */
+  walkT: number;
+  phone: boolean;
+  look: Look;
+  persona: string;
+  waitedMin: number;
+}
+
+export interface Gap {
+  id: number;
+  slot: number;
+  /** 생성 후 경과 */
+  age: number;
+  golden: boolean;
+}
+
+export type GameEvent =
+  | { type: "start" }
+  | { type: "gapSpawn"; gap: Gap }
+  | { type: "gapFill"; gapId: number; filler: Person | null }
+  | { type: "cut"; side: Side; passed: Person[]; fromSlot: number; toSlot: number; perfect: boolean; mult: number; gained: number; golden: boolean }
+  | { type: "tapIgnored"; side: Side }
+  | { type: "caught"; side: Side; by: Person; line: string }
+  | { type: "nunchiOver"; line: string }
+  | { type: "rushStart"; duration: number }
+  | { type: "rushBlast"; person: Person; side: Side; fromSlot: number; toSlot: number }
+  | { type: "rushEnd" }
+  | { type: "arrival"; theme: Theme; next: Theme }
+  | { type: "newLine"; theme: Theme }
+  | { type: "revive" };
+
+export interface GameOptions {
+  seed?: number;
+  /** 눈치 바 차는 시간 배율(고양이 옷 능력: 1.1). 1차 출시는 1. */
+  nunchiSlow?: number;
+  /** 황금 티켓 지속 시간 추가(초록 근육맨: +2). 1차 출시는 0. */
+  rushBonusSec?: number;
+}
+
+const LINE_AHEAD = 22; // 플레이어 앞으로 생성해 두는 인원(화면엔 10~12명 + 안개 너머)
+
+export class Game {
+  phase: Phase = "ready";
+  rng: Rng;
+  readonly opts: Required<GameOptions>;
+
+  playerSlot = 0;
+  persons = new Map<number, Person>(); // slot -> person
+  gaps: Gap[] = [];
+
+  /** 누적 새치기 인원(난이도·결과 기준) */
+  count = 0;
+  /** 이번 줄에서 새치기한 인원(줄 도착 기준) */
+  lineCount = 0;
+  score = 0;
+  perfectStreak = 0;
+  mult = 1;
+  maxStreak = 0;
+  perfects = 0;
+
+  nunchi = 0; // 0..1
+  nunchiActive = false;
+  crowd = 0; // 뒤에 따라붙은 화난 사람 수(이번 줄)
+
+  themeIndex = 0;
+  linesCleared = 0;
+
+  rushT = 0;
+  rushCount = 0;
+  sinceTicket = 0;
+  ticketPending = false;
+
+  playTime = 0;
+  arrivalT = 0;
+  revived = false;
+
+  overReason: OverReason | null = null;
+  overBy: Person | null = null;
+  overLine = "";
+
+  private moveT = 0; // 이동 연출 잔여 시간(입력 버퍼 기준)
+  private buffered: Side | null = null;
+  private spawnT = 0;
+  private nextId = 1;
+  private listeners: ((e: GameEvent) => void)[] = [];
+
+  constructor(opts: GameOptions = {}) {
+    this.opts = { seed: opts.seed ?? (Math.random() * 2 ** 32) >>> 0, nunchiSlow: opts.nunchiSlow ?? 1, rushBonusSec: opts.rushBonusSec ?? 0 };
+    this.rng = new Rng(this.opts.seed);
+    this.buildLine();
+  }
+
+  get theme(): Theme {
+    return THEMES[this.themeIndex % THEMES.length];
+  }
+
+  on(fn: (e: GameEvent) => void): () => void {
+    this.listeners.push(fn);
+    return () => (this.listeners = this.listeners.filter((f) => f !== fn));
+  }
+  private emit(e: GameEvent) {
+    for (const fn of this.listeners) fn(e);
+  }
+
+  start() {
+    if (this.phase !== "ready") return;
+    this.phase = "playing";
+    this.spawnT = 0.8;
+    this.emit({ type: "start" });
+  }
+
+  // ───────────────────────── 줄 생성 ─────────────────────────
+
+  private buildLine() {
+    this.persons.clear();
+    this.gaps = [];
+    this.fillAhead();
+  }
+
+  private fillAhead() {
+    const p = this.playerSlot;
+    for (let s = p + 1; s <= p + LINE_AHEAD; s++) {
+      if (!this.persons.has(s) && !this.gapAt(s)) this.persons.set(s, this.makePerson(s));
+    }
+  }
+
+  private makePerson(slot: number): Person {
+    const r = this.rng;
+    const behind = this.persons.get(slot - 1);
+    let look: Look;
+    // 조합 규칙: 바로 옆 사람과 머리모양·상의색이 둘 다 같지 않게
+    do {
+      look = {
+        hair: r.int(0, 5),
+        top: r.int(0, 5),
+        bottom: r.int(0, 3),
+        skin: r.int(0, 4),
+        hairColor: r.int(0, 5),
+        topColor: r.int(0, 9),
+        bottomColor: r.int(0, 7),
+        height: r.range(0.92, 1.08),
+      };
+    } while (behind && behind.look.hair === look.hair && behind.look.topColor === look.topColor);
+    const phone = r.chance(diff("phoneRatio", this.count));
+    return {
+      id: this.nextId++,
+      slot,
+      gaze: phone ? "phone" : r.chance(0.5) ? "left" : "right",
+      nextGaze: null,
+      telegraphT: 0,
+      changeT: this.gazeInterval(),
+      walkT: 0,
+      phone,
+      look,
+      persona: r.pick(PERSONAS),
+      waitedMin: r.pick([10, 20, 30, 40, 60, 90, 120]),
+    };
+  }
+
+  private gazeInterval(): number {
+    return this.rng.range(diff("gazeChangeMinSec", this.count), diff("gazeChangeMaxSec", this.count));
+  }
+
+  gapAt(slot: number): Gap | undefined {
+    return this.gaps.find((g) => g.slot === slot);
+  }
+
+  /** 슬롯 범위 [from, to)의 사람·틈을 delta만큼 이동 */
+  private shiftRange(from: number, to: number, delta: number) {
+    const moved: Person[] = [];
+    for (const [s, per] of this.persons) if (s >= from && s < to) moved.push(per);
+    for (const per of moved) this.persons.delete(per.slot);
+    for (const per of moved) {
+      per.slot += delta;
+      this.persons.set(per.slot, per);
+    }
+    for (const g of this.gaps) if (g.slot >= from && g.slot < to) g.slot += delta;
+  }
+
+  // ───────────────────────── 틈 ─────────────────────────
+
+  private trySpawnGap() {
+    const p = this.playerSlot;
+    const [lo, hi] = TUNING.gapSlotRange;
+    const candidates: number[] = [];
+    // 여러 틈이면 기존 틈보다 앞쪽에도 생기게 범위를 넓힌다
+    const far = this.gaps.length ? Math.max(...this.gaps.map((g) => g.slot)) + 3 : p + hi;
+    for (let s = p + lo; s <= Math.max(p + hi, far); s++) {
+      const here = this.persons.get(s);
+      const judge = this.persons.get(s - 1);
+      if (!here || !judge) continue;
+      if (judge.walkT > 0 || judge.nextGaze) continue; // 판정자가 걷거나 고개 돌리는 중이면 피함
+      if (this.gapAt(s + 1) || this.gapAt(s - 1)) continue;
+      candidates.push(s);
+    }
+    if (!candidates.length) return;
+    // 가까운 쪽 가중
+    candidates.sort((a, b) => a - b);
+    const s = candidates[Math.min(candidates.length - 1, Math.floor(this.rng.next() ** 1.6 * candidates.length))];
+
+    // 줄이 앞으로 당겨지면서 틈이 생긴다: s 이상을 한 칸 앞으로
+    this.shiftRange(s, Number.POSITIVE_INFINITY, 1);
+    const golden = this.ticketPending;
+    if (golden) this.ticketPending = false;
+    const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden };
+    this.gaps.push(gap);
+    this.fillAhead();
+    this.emit({ type: "gapSpawn", gap });
+  }
+
+  private fillGap(gap: Gap) {
+    // 틈 뒷사람(과 그 뒤 꼬리 전체, 플레이어 포함)이 한 칸 앞으로 걸어 들어온다
+    const filler = this.persons.get(gap.slot - 1) ?? null;
+    this.gaps = this.gaps.filter((g) => g !== gap);
+    this.shiftRange(this.playerSlot + 1, gap.slot, 1);
+    this.playerSlot += 1;
+    if (filler) {
+      filler.walkT = TUNING.gapFillSec;
+      filler.nextGaze = null;
+      if (!filler.phone) filler.gaze = "front";
+    }
+    // 같이 걸은 사람들의 예고 동작은 취소(판정 혼선 방지)
+    this.fillAhead();
+    this.emit({ type: "gapFill", gapId: gap.id, filler });
+  }
+
+  // ───────────────────────── 입력 ─────────────────────────
+
+  tap(side: Side) {
+    if (this.phase === "ready") this.start();
+    if (this.phase === "rush") return this.rushTap(side);
+    if (this.phase !== "playing") return;
+    if (this.moveT > 0) {
+      this.buffered = side; // 입력 버퍼 1회
+      return;
+    }
+    this.doMove(side);
+  }
+
+  /** 판정에 쓰는 시선(예고 동작 중이면 아직 이전 방향) */
+  static judgeGaze(per: Person): Gaze {
+    return per.gaze;
+  }
+
+  private doMove(side: Side) {
+    const p = this.playerSlot;
+    const target = this.gaps.filter((g) => g.slot > p).sort((a, b) => a.slot - b.slot)[0];
+    if (!target) {
+      // 미결 사항(제안안 채택): 앞에 틈이 없으면 입력 무시
+      this.emit({ type: "tapIgnored", side });
+      return;
+    }
+    const judge = this.persons.get(target.slot - 1);
+    const gaze = judge ? Game.judgeGaze(judge) : "front";
+    // 미결 사항(제안안 채택): 스마트폰 보는 사람은 양쪽 다 안전
+    const caught = (gaze === "left" || gaze === "right") && gaze === side;
+    if (caught && judge) {
+      this.gameOver("caught", judge, this.rng.pick(this.theme.protests));
+      this.emit({ type: "caught", side, by: judge, line: this.overLine });
+      return;
+    }
+
+    // 성공: 플레이어와 틈 사이 사람들을 제치고 틈으로
+    const passed: Person[] = [];
+    for (let s = p + 1; s < target.slot; s++) {
+      const per = this.persons.get(s);
+      if (per) {
+        passed.push(per);
+        this.persons.delete(s);
+      }
+    }
+    // 사이에 낀 다른 틈(있을 수 없지만 방어)
+    this.gaps = this.gaps.filter((g) => g !== target && g.slot > target.slot);
+    const n = Math.max(1, passed.length);
+
+    // 틈이 생긴 직후(기본 0.3초 이내)에 들어가면 Perfect
+    const perfect = target.age <= diff("perfectSec", this.count);
+    if (perfect) {
+      this.perfectStreak++;
+      this.perfects++;
+      this.maxStreak = Math.max(this.maxStreak, this.perfectStreak);
+    } else {
+      this.perfectStreak = 0;
+    }
+    this.mult = comboMultiplier(this.perfectStreak);
+    const gained = n * this.mult;
+    this.score += gained;
+    this.count += n;
+    this.lineCount += n;
+    this.crowd += n;
+    this.sinceTicket += n;
+
+    const ticketEvery = diffStep("ticketEvery", this.count);
+    if (ticketEvery > 0 && this.sinceTicket >= ticketEvery && !this.ticketPending && !this.gaps.some((g) => g.golden)) {
+      this.ticketPending = true;
+      this.sinceTicket = 0;
+    }
+
+    const fromSlot = p;
+    this.playerSlot = target.slot;
+    this.nunchi = 0;
+    this.nunchiActive = true;
+    this.moveT = TUNING.moveSec;
+    this.fillAhead();
+    this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden });
+
+    if (this.lineCount >= TUNING.arrivalCount) {
+      this.startArrival();
+    } else if (target.golden) {
+      this.startRush();
+    }
+  }
+
+  // ───────────────────────── 황금 티켓 질주 ─────────────────────────
+
+  private startRush() {
+    this.phase = "rush";
+    this.rushT = TUNING.ticketRushSec + this.opts.rushBonusSec;
+    this.buffered = null;
+    this.emit({ type: "rushStart", duration: this.rushT });
+  }
+
+  private rushTap(side: Side) {
+    // 미결 사항: 연타 1회당 1명 전진으로 구현
+    const p = this.playerSlot;
+    let q = p + 1;
+    while (!this.persons.has(q) && q < p + LINE_AHEAD) q++;
+    const per = this.persons.get(q);
+    if (!per) return;
+    this.persons.delete(q);
+    // 질주로 지나친 틈은 사라진다
+    this.gaps = this.gaps.filter((g) => g.slot > q);
+    this.playerSlot = q;
+    this.count += 1;
+    this.lineCount += 1;
+    this.rushCount += 1;
+    this.score += 1;
+    this.fillAhead();
+    this.emit({ type: "rushBlast", person: per, side, fromSlot: p, toSlot: q });
+    if (this.lineCount >= TUNING.arrivalCount) {
+      this.emit({ type: "rushEnd" });
+      this.startArrival();
+    }
+  }
+
+  // ───────────────────────── 줄 도착 ─────────────────────────
+
+  private startArrival() {
+    this.phase = "arrival";
+    this.arrivalT = 2.8;
+    this.buffered = null;
+    this.linesCleared++;
+    const theme = this.theme;
+    const next = THEMES[(this.themeIndex + 1) % THEMES.length];
+    this.emit({ type: "arrival", theme, next });
+  }
+
+  private nextLine() {
+    this.themeIndex++;
+    this.lineCount = 0;
+    this.crowd = 0;
+    this.nunchi = 0;
+    this.nunchiActive = false; // 새 줄에서도 첫 새치기 전에는 작동하지 않음
+    this.perfectStreak = 0;
+    this.mult = 1;
+    this.buildLine();
+    this.phase = "playing";
+    this.spawnT = 1.0;
+    this.emit({ type: "newLine", theme: this.theme });
+  }
+
+  // ───────────────────────── 게임 오버 / 이어하기 ─────────────────────────
+
+  private gameOver(reason: OverReason, by: Person | null, line: string) {
+    this.phase = "over";
+    this.overReason = reason;
+    this.overBy = by;
+    this.overLine = line;
+    this.buffered = null;
+  }
+
+  /** 리워드 광고 이어하기(한 판에 1회) */
+  revive(): boolean {
+    if (this.phase !== "over" || this.revived) return false;
+    this.revived = true;
+    if (this.overBy) {
+      // 들킨 상대는 일단 폰을 보게 해서 바로 다시 들키지 않게
+      this.overBy.gaze = "phone";
+      this.overBy.phone = true;
+      this.overBy.nextGaze = null;
+    }
+    this.nunchi = 0;
+    this.crowd = Math.floor(this.crowd / 2);
+    this.overReason = null;
+    this.overBy = null;
+    this.phase = "playing";
+    this.spawnT = 0.6;
+    this.emit({ type: "revive" });
+    return true;
+  }
+
+  /** 시간 대비 과도한 기록은 리더보드에 제출하지 않는다(서버 검증이 없으므로) */
+  isScorePlausible(): boolean {
+    const normal = this.count - this.rushCount;
+    if (this.playTime < 1) return this.count <= 3;
+    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= (this.linesCleared + 1) * 200;
+  }
+
+  // ───────────────────────── 매 프레임 ─────────────────────────
+
+  update(dt: number) {
+    if (this.phase === "ready" || this.phase === "over") {
+      this.updatePersons(dt, true);
+      return;
+    }
+    this.playTime += dt;
+
+    if (this.phase === "arrival") {
+      this.arrivalT -= dt;
+      if (this.arrivalT <= 0) this.nextLine();
+      return;
+    }
+
+    this.updatePersons(dt, false);
+
+    if (this.phase === "rush") {
+      this.rushT -= dt;
+      if (this.rushT <= 0) {
+        this.phase = "playing";
+        this.nunchi = 0;
+        this.spawnT = 0.4;
+        this.emit({ type: "rushEnd" });
+      }
+      return;
+    }
+
+    // 입력 버퍼
+    if (this.moveT > 0) {
+      this.moveT -= dt;
+      if (this.moveT <= 0 && this.buffered) {
+        const b = this.buffered;
+        this.buffered = null;
+        this.doMove(b);
+        if (this.phase !== "playing") return;
+      }
+    }
+
+    // 틈 수명
+    const hold = diff("gapHoldSec", this.count);
+    for (const g of [...this.gaps]) {
+      g.age += dt;
+      if (g.age >= TUNING.gapOpenSec + hold) this.fillGap(g);
+    }
+
+    // 틈 생성
+    this.spawnT -= dt;
+    const maxF = diff("maxGaps", this.count);
+    const maxGaps = Math.floor(maxF) + (this.rng.next() < maxF - Math.floor(maxF) ? 1 : 0);
+    if (this.spawnT <= 0) {
+      if (this.gaps.length < Math.max(1, maxGaps)) this.trySpawnGap();
+      const [a, b] = TUNING.gapSpawnDelaySec;
+      this.spawnT = this.rng.range(a, b);
+    }
+
+    // 눈치 바
+    if (this.nunchiActive) {
+      this.nunchi += dt / nunchiFillSec(this.count, this.opts.nunchiSlow);
+      if (this.nunchi >= 1) {
+        this.nunchi = 1;
+        this.gameOver("nunchi", this.persons.get(this.playerSlot - 1) ?? null, "왜 새치기해요?");
+        this.emit({ type: "nunchiOver", line: this.overLine });
+      }
+    }
+  }
+
+  private updatePersons(dt: number, idleOnly: boolean) {
+    const tele = TUNING.telegraphSec;
+    for (const per of this.persons.values()) {
+      if (per.walkT > 0) {
+        per.walkT -= dt;
+        if (per.walkT <= 0 && !per.phone) {
+          // 메운 뒤에는 다시 왼쪽 또는 오른쪽을 본다
+          per.gaze = this.rng.chance(0.5) ? "left" : "right";
+          per.changeT = this.gazeInterval();
+        }
+        continue;
+      }
+      if (per.phone || idleOnly) continue;
+      if (per.nextGaze) {
+        per.telegraphT -= dt;
+        if (per.telegraphT <= 0) {
+          // 예고 동작이 끝난 시점부터 새 방향으로 판정
+          per.gaze = per.nextGaze;
+          per.nextGaze = null;
+          per.changeT = this.gazeInterval();
+        }
+        continue;
+      }
+      per.changeT -= dt;
+      if (per.changeT <= 0) {
+        per.nextGaze = per.gaze === "left" ? "right" : "left";
+        per.telegraphT = tele;
+      }
+    }
+  }
+}

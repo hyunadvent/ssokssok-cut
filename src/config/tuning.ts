@@ -1,0 +1,38 @@
+import raw from "./tuning.json";
+
+export type Tuning = typeof raw;
+export const TUNING: Tuning = raw;
+
+type DiffKey = keyof Tuning["difficulty"];
+
+/** 누적 새치기 인원(count)에 맞는 난이도 값. 키 포인트 사이는 선형 보간. */
+export function diff(key: DiffKey, count: number): number {
+  const keys = TUNING.difficultyKeys;
+  const vals = TUNING.difficulty[key];
+  if (count <= keys[0]) return vals[0];
+  for (let i = 1; i < keys.length; i++) {
+    if (count <= keys[i]) {
+      const t = (count - keys[i - 1]) / (keys[i] - keys[i - 1]);
+      return vals[i - 1] + (vals[i] - vals[i - 1]) * t;
+    }
+  }
+  return vals[vals.length - 1];
+}
+
+/** 구간 값(보간하지 않음). 황금 티켓처럼 "없음 → 40명당 1회"로 끊기는 값에 쓴다. */
+export function diffStep(key: DiffKey, count: number): number {
+  const keys = TUNING.difficultyKeys;
+  const vals = TUNING.difficulty[key];
+  let v = vals[0];
+  for (let i = 0; i < keys.length; i++) if (count >= keys[i]) v = vals[i];
+  return v;
+}
+
+export function nunchiFillSec(count: number, slowFactor = 1): number {
+  return Math.max(TUNING.nunchiFillFloorSec, diff("nunchiFillSec", count)) * slowFactor;
+}
+
+export function comboMultiplier(streak: number): number {
+  for (const step of TUNING.comboSteps) if (streak >= step.streak) return step.mult;
+  return 1;
+}
