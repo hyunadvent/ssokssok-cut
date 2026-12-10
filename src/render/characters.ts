@@ -55,6 +55,7 @@ function basic(color: number, opacity = 1): THREE.MeshBasicMaterial {
 export const OUTLINE = new THREE.MeshBasicMaterial({ color: 0x4a3236, side: THREE.BackSide });
 export const OUTLINE_PLAYER = new THREE.MeshBasicMaterial({ color: 0x2a1c20, side: THREE.BackSide });
 const EYE_MAT = new THREE.MeshBasicMaterial({ color: 0x2a1d22 });
+const SCREEN_MAT = new THREE.MeshBasicMaterial({ color: 0x9fe8ff });
 
 const shadowTex = (() => {
   const c = document.createElement("canvas");
@@ -78,8 +79,8 @@ const PHONE_GLOW = (() => {
   c.width = c.height = 64;
   const x = c.getContext("2d")!;
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 31);
-  g.addColorStop(0, "rgba(200,245,255,0.95)");
-  g.addColorStop(0.35, "rgba(140,225,255,0.5)");
+  g.addColorStop(0, "rgba(200,245,255,0.55)");
+  g.addColorStop(0.4, "rgba(140,225,255,0.22)");
   g.addColorStop(1, "rgba(140,225,255,0)");
   x.fillStyle = g;
   x.fillRect(0, 0, 64, 64);
@@ -97,6 +98,8 @@ const G = {
   head: new THREE.SphereGeometry(HEAD_R, 24, 16),
   ball: new THREE.SphereGeometry(1, 12, 8),
   smallBall: new THREE.SphereGeometry(1, 8, 6),
+  /** 윤기 조각용 아주 낮은 폴리곤 타원 */
+  shineBall: new THREE.SphereGeometry(1, 6, 4),
   arc: new THREE.TorusGeometry(0.04, 0.012, 6, 14, Math.PI),
   brow: new THREE.CapsuleGeometry(0.013, 0.055, 2, 6),
   torso: lathe([
@@ -149,23 +152,25 @@ const G = {
   capDome: new THREE.SphereGeometry(0.373, 26, 10, 0, Math.PI * 2, 0, Math.PI * 0.46),
   capBrim: new THREE.CylinderGeometry(0.22, 0.22, 0.026, 20, 1, false, 0, Math.PI),
   tie: new THREE.TorusGeometry(0.055, 0.022, 6, 12),
-  /** 윤기 띠: 뒤쪽 반구 위를 감싸는 얇은 띠 */
-  shine: new THREE.SphereGeometry(0.364, 16, 3, 0.95, Math.PI - 1.9, Math.PI * 0.21, Math.PI * 0.055),
   ahoge: new THREE.TorusGeometry(0.075, 0.016, 6, 12, Math.PI * 1.15),
   cone: new THREE.ConeGeometry(0.1, 0.18, 14),
   headband: new THREE.TorusGeometry(0.35, 0.03, 6, 28),
   phone: new THREE.BoxGeometry(0.11, 0.18, 0.025),
-  screen: new THREE.PlaneGeometry(0.09, 0.15),
+  screenBox: new THREE.BoxGeometry(0.09, 0.15, 0.029),
   shadow: new THREE.PlaneGeometry(0.8, 0.8),
+  /** 고양이 꼬리: 엉덩이에서 뒤로 나와 옆으로 휘며 올라간다(뒤에서 보는 카메라에 잘 보이게) */
   tail: (() => {
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, 0.05, 0.16),
-      new THREE.Vector3(0.05, 0.22, 0.24),
-      new THREE.Vector3(0.12, 0.34, 0.18),
+      new THREE.Vector3(0.03, 0.02, 0.14),
+      new THREE.Vector3(0.14, 0.16, 0.25),
+      new THREE.Vector3(0.27, 0.36, 0.22),
+      new THREE.Vector3(0.3, 0.5, 0.12),
     ]);
-    return new THREE.TubeGeometry(curve, 16, 0.04, 8, false);
+    return new THREE.TubeGeometry(curve, 20, 0.052, 8, false);
   })(),
+  /** 고양이 후드 뒤 줄무늬(머리 뒤를 감싸는 짧은 호) */
+  stripe: new THREE.TorusGeometry(0.362, 0.022, 4, 10, 0.75),
 };
 const backCache = new Map<number, THREE.SphereGeometry>();
 /** 뒤통수를 덮는 머리카락 껍질(+z 반구에서 양옆으로 조금 더). theta가 클수록 아래까지 내려온다 */
@@ -258,6 +263,9 @@ export interface CharacterRig {
   topMesh: THREE.Mesh;
   head: THREE.Mesh;
   face: Face;
+  /** 외곽선·그림자(멀리 있으면 꺼서 드로우콜을 줄인다) */
+  detail: THREE.Object3D[];
+  detailOn: boolean;
   state: { blinkT: number; blink: number; expr: Expression; exprT: number; seed: number };
 }
 
@@ -333,12 +341,57 @@ function bangs(p: Parts, n: number) {
   }
 }
 
+/**
+ * 머리카락 윤기: 뒤통수 위쪽을 따라 가운데가 굵고 양끝이 가늘어지는 하이라이트 조각들.
+ * 뒤에서 내려다보는 카메라에 머리가 동그랗게 반짝여 보인다
+ */
+function shine(p: Parts, r: number, y: number) {
+  // 하나로 이어진 굵고 부드러운 아치(⌒). 위·뒤에서 내려다보면 같은 높이 띠는 ⌣로 보이므로 양끝을 크게 내린다
+  p.add("shine", shineArc(r, y), [0, 0, 0], [0, 0, 0], 1);
+}
+
+const shineCache = new Map<string, THREE.BufferGeometry>();
+/** 뒤통수 표면을 따라가는 납작한 띠. 가운데가 넓고 양끝이 가늘어진다 */
+function shineArc(r: number, y: number): THREE.BufferGeometry {
+  const key = `${r}:${y}`;
+  let g = shineCache.get(key);
+  if (g) return g;
+  const N = 18;
+  const span = 0.5;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * 2 - 1; // -1..1
+    const yaw = Math.PI + t * span;
+    const a = Math.abs(t);
+    const yc = y - a * a * 0.07;
+    const half = 0.02 * Math.cos(a * Math.PI * 0.5) + 0.003; // 띠 반폭(높이 방향)
+    for (const dy of [half, -half]) {
+      const yy = yc + dy;
+      const h = Math.sqrt(Math.max(0, r * r - yy * yy)) + 0.004;
+      pos.push(Math.sin(yaw) * h, yy, -Math.cos(yaw) * h); // yaw=π → 뒤통수(+z, 얼굴은 -z)
+      uv.push(i / N, dy > 0 ? 1 : 0);
+    }
+    if (i < N) {
+      const k = i * 2;
+      idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+    }
+  }
+  g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  shineCache.set(key, g);
+  return g;
+}
+
 /** 머리 파츠(모양 키별 캐시) */
 function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
   return cached(`head:${style}`, (p) => {
     p.add("skin", G.head, [0, 0, 0], [0, 0, 0], 1, 1.085);
-    // 머리카락 윤기: 뒤통수 위쪽의 밝은 고리(뒤에서 내려다보는 카메라에 잘 보인다)
-    if (style !== "cap") p.add("shine", G.shine, [0, 0.0, 0], [0, 0, 0], 1);
+    if (style !== "cap" && style !== "cat" && style !== "panda") shine(p, 0.362, 0.23);
     // 코: 작고 동그랗게(옆을 볼 때 실루엣이 살짝 튀어나와 방향이 읽힌다)
     const nose = onHead(0, -0.07, HEAD_R - 0.005);
     p.add("skin", G.ball, nose.pos, [0, 0, 0], 0.036);
@@ -399,6 +452,11 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
         p.add("hair", G.hairTop, [0, 0, 0], [0, 0, 0], 1.03);
         p.add("hair", hairBack(Math.PI * 0.76), [0, 0, 0], [0, 0, 0], 1.04);
         if (style === "cat") {
+          // 뒤통수 호랑무늬 세 줄
+          for (const [y, sc] of [[0.2, 0.86], [0.08, 0.99], [-0.05, 1.0]] as const) {
+            const rr = Math.sqrt(Math.max(0, 0.375 * 0.375 - y * y)) / 0.362;
+            p.add("acc", G.stripe, [0, y, 0], [Math.PI / 2, 0, Math.PI / 2 - 0.375], [rr * sc + 0.03, rr * sc + 0.03, 1]);
+          }
           for (const s of [-1, 1]) {
             p.add("hair", G.cone, [s * 0.2, 0.33, 0.02], [0, 0, -s * 0.35], [1, 1, 0.75], 1.12);
             p.add("blush", G.cone, [s * 0.2, 0.325, -0.035], [0, 0, -s * 0.35], [0.55, 0.6, 0.2]);
@@ -424,7 +482,10 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
         p.add("hair", hairBack(Math.PI * 0.55));
         bangs(p, 4);
         p.add("acc", G.headband, [0, 0.12, 0], [Math.PI / 2 + 0.05, 0, 0], [1, 1, 1.2]);
-        p.add("acc", G.ball, [0.12, 0.2, 0.31], [0, 0, 0.6], [0.05, 0.1, 0.03]);
+        // 머리띠 매듭(오른쪽 뒤)과 옆으로 휘날리는 리본 두 가닥
+        p.add("acc", G.ball, [0.24, 0.13, 0.27], [0, 0, 0], [0.05, 0.05, 0.04], 1.15);
+        p.add("acc", G.brow, [0.33, 0.08, 0.31], [0.3, 0, 1.0], [2.0, 2.0, 1.0], 1.15);
+        p.add("acc", G.brow, [0.31, 0.01, 0.29], [0.3, 0, 0.55], [2.0, 2.2, 1.0], 1.15);
         break;
     }
   });
@@ -463,15 +524,27 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
     if (muscle) {
       // 민소매 위로 드러난 어깨 + 배 근육선
       for (const s of [-1, 1]) p.add("skin", G.ball, [s * 0.22, 0.5, 0], [0, 0, 0], [0.1, 0.09, 0.1]);
-      p.add("acc2", G.brow, [0, 0.3, -0.29], [0, 0, Math.PI / 2], [0.8, 1.2, 0.6]);
+      p.add("dark", G.brow, [0, 0.3, -0.29], [0, 0, Math.PI / 2], [0.8, 1.2, 0.6]);
     }
     if (extra === "cat" || extra === "panda") {
       // 배 무늬
       p.add("white", G.ball, [0, 0.32, -0.205], [0, 0, 0], [0.15, 0.16, 0.06]);
     }
     if (extra === "cat") {
-      p.add("top", G.tail, [0, 0.24, 0.2], [0, 0, 0], 1);
-      p.add("white", G.ball, [0.12, 0.58, 0.38], [0, 0, 0], 0.05);
+      p.add("top", G.tail, [0, 0.2, 0.18], [0, 0, 0], 1, 0);
+      p.add("line", G.tail, [0, 0.2, 0.18], [0, 0, 0], [1.08, 1.02, 1.08]);
+      p.add("white", G.ball, [0.3, 0.71, 0.3], [0, 0, 0], 0.062, 1.15);
+      // 등 줄무늬
+      for (const y of [0.42, 0.3]) p.add("acc", G.band, [0, y, 0.012], [Math.PI / 2, 0, 0], [y > 0.4 ? 0.88 : 1.0, 0.75, 0.9]);
+    }
+    if (extra === "panda") {
+      // 판다 어깨띠(등까지 이어지는 검은 무늬) + 동그란 꼬리
+      p.add("acc", G.band, [0, 0.47, 0], [Math.PI / 2 + 0.08, 0, 0], [0.92, 0.92, 2.2]);
+      p.add("white", G.ball, [0, 0.2, 0.235], [0, 0, 0], 0.065, 1.15);
+    }
+    if (muscle) {
+      // 등 가운데 골(넓은 등판이 읽히게)
+      p.add("acc2", G.brow, [0, 0.33, 0.272], [0.25, 0, 0], [0.6, 1.6, 0.4]);
     }
   });
 }
@@ -579,6 +652,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     acc:
       extra === "panda"
         ? 0x2b2b35
+        : extra === "cat"
+          ? 0xd9741c
         : muscle
           ? 0xff5a5a
           : style === "cap"
@@ -589,11 +664,11 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     white: extra === "cat" ? 0xfff3e0 : 0xffffff,
     dark: 0x2a1d22,
     blush: blushC,
-    shine: new THREE.Color(hairC).lerp(new THREE.Color(0xffffff), 0.22).getHex(),
+    shine: new THREE.Color(hairC).offsetHSL(0, 0.04, 0.12).getHex(),
   };
   if (!player && look.top === 2) colors.acc2 = topC === 0xffffff ? 0xdddddd : 0xffffff;
   if (!player && look.top === 4) colors.acc2 = 0xfffaf0;
-  if (muscle) colors.acc2 = 0x3f8a2e;
+  if (muscle) colors.acc2 = 0x7a40c0;
   if (extra === "panda") colors.leg = 0x2b2b35;
   if (extra === "cat") colors.leg = topC;
 
@@ -629,17 +704,19 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   body.add(armL, armR);
 
   // 휴대폰(오른손). 팔을 앞으로 들면 화면이 위를 향해 카메라에서 보이고, 화면 불빛이 머리 너머로 번진다
-  const phone = new THREE.Mesh(G.phone, toon(0x3a3a48));
-  phone.position.set(0, -0.24, -0.03);
+  const phone = new THREE.Mesh(G.phone, toon(0x23232e));
+  phone.position.set(0, -0.25, -0.03);
   phone.rotation.x = -0.25;
-  phone.scale.setScalar(1.45);
-  const screen = new THREE.Mesh(G.screen, basic(0xbff3ff));
-  screen.position.z = -0.014;
-  screen.rotation.y = Math.PI;
+  phone.scale.setScalar(1.5);
+  const phoneLine = new THREE.Mesh(G.phone, outline);
+  phoneLine.scale.set(1.22, 1.14, 1.6);
+  phone.add(phoneLine);
+  // 화면은 본체를 앞뒤로 뚫고 나온 얇은 판 하나(양면): 뒤에서 보는 카메라에도, 들여다보는 얼굴 쪽에도 밝게 보인다
+  const screen = new THREE.Mesh(G.screenBox, SCREEN_MAT);
   phone.add(screen);
   const glow = new THREE.Sprite(PHONE_GLOW);
-  glow.position.set(0, 0, -0.03);
-  glow.scale.setScalar(0.24);
+  glow.position.set(0, 0, 0.03);
+  glow.scale.setScalar(0.16);
   glow.renderOrder = 5;
   phone.add(glow);
   phone.visible = false;
@@ -691,10 +768,23 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     topMesh,
     head,
     face: { eyes, happy, brows, mouth, mouthO },
+    detail: [],
+    detailOn: true,
     state: { blinkT: 1 + (seed % 37) / 10, blink: 0, expr: "normal", exprT: 0, seed },
   };
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && (m.material === outline || m === shadow)) rig.detail.push(m);
+  });
   if (opts.angry) setExpression(rig, "angry");
   return rig;
+}
+
+/** 멀리 있는 사람은 외곽선·그림자를 끈다(안개에 묻혀 거의 안 보이는 부분이라 드로우콜만 아낀다) */
+export function setDetail(rig: CharacterRig, on: boolean) {
+  if (rig.detailOn === on) return;
+  rig.detailOn = on;
+  for (const o of rig.detail) o.visible = on;
 }
 
 /** 표정 바꾸기. sec를 주면 그 시간 뒤 원래(normal)로 돌아온다 */

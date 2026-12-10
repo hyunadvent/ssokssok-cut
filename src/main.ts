@@ -29,7 +29,7 @@ import {
   track,
 } from "./platform/sdk";
 import { loadProducts, onGranted, productFor, purchase, recoverPendingOrders, restorePurchases } from "./platform/iap";
-import { drawShareCard } from "./ui/shareCard";
+import { SHARE_SCENE_H, drawShareCard } from "./ui/shareCard";
 import { fmt } from "./ui/Ui";
 
 /** 전면 광고: N판마다 1회(리텐션을 보며 조정) */
@@ -73,22 +73,25 @@ function onGameEvent(e: GameEvent) {
   const ps = world.playerScreen();
   switch (e.type) {
     case "cut": {
+      // 문구는 착지한 플레이어 머리 위에 띄운다. 카메라가 따라온 뒤의 화면 좌표라 앞사람·눈치 바를 가리지 않는다
+      const land = world.restScreen(1.75);
       ui.showTutorial(false); // 안내는 첫 새치기에 성공할 때까지 남긴다
       haptic(e.perfect ? "success" : "tickMedium");
       const streak = game.perfectStreak;
       sfx.cut(streak);
-      if (e.perfect) {
+      const comboUp = e.perfect && TUNING.comboSteps.some((c) => c.streak === streak);
+      if (comboUp) {
+        // 배율이 오르는 순간: Perfect 문구 대신 콤보 팝 하나로 크게(같은 자리에 겹쳐 쌓이지 않게)
         sfx.perfect(streak);
-        ui.floatText(e.mult > 1 ? `Perfect! ×${e.mult}` : "Perfect!", ps.x, ps.y - 0.12, "perfect");
-      } else {
-        ui.floatText(`+${Math.floor(e.gained)}`, ps.x, ps.y - 0.1);
-      }
-      // 배율이 오르는 순간을 크게 알린다
-      if (e.perfect && TUNING.comboSteps.some((c) => c.streak === streak)) {
         sfx.combo();
-        ui.comboPop(`${streak}연속 Perfect! ×${e.mult}`);
+        ui.comboPop(`${streak}연속 Perfect! ×${e.mult}`, land.x, land.y - 0.02);
+      } else if (e.perfect) {
+        sfx.perfect(streak);
+        ui.floatText(e.mult > 1 ? `Perfect! ×${e.mult}` : "Perfect!", land.x, land.y, "perfect");
+      } else {
+        ui.floatText(`+${Math.floor(e.gained)}`, land.x, land.y);
       }
-      if (!e.perfect && lastMult > 1) ui.floatText("콤보 끊김", ps.x, ps.y - 0.2, "broken");
+      if (!e.perfect && lastMult > 1) ui.floatText("콤보 끊김", land.x, land.y - 0.06, "broken");
       lastMult = e.mult;
       break;
     }
@@ -100,6 +103,7 @@ function onGameEvent(e: GameEvent) {
       haptic("confetti");
       sfx.rushStart();
       ui.showBanner("황금 티켓! 질주 모드", "좌우를 마구 연타하세요!", true, true);
+      ui.speedLines(true);
       break;
     case "rushBlast":
       haptic("tap");
@@ -107,6 +111,7 @@ function onGameEvent(e: GameEvent) {
       break;
     case "rushEnd":
       ui.hideBanner();
+      ui.speedLines(false);
       break;
     case "caught": {
       haptic("error");
@@ -153,19 +158,17 @@ function onGameEvent(e: GameEvent) {
       track("pardon", { kind: e.kind, count: game.count });
       break;
     }
-    case "arrival":
+    case "themeChange":
+      // 멈추지 않고 바로 다음 테마 줄로 이어진다. 안내는 화면 위쪽에 잠깐만 띄운다
       haptic("confetti");
       sfx.arrival();
-      ui.hideBanner();
-      ui.arrival(e.theme.arrivalTitle, e.theme.arrivalGoods, e.next.name);
-      track("line_arrival", { theme: e.theme.id, count: game.count });
-      break;
-    case "newLine":
-      ui.showBanner(e.theme.name, "새 줄이 시작됐어요");
-      setTimeout(() => ui.hideBanner(), 1400);
+      ui.arrival(e.prev.arrivalTitle, e.prev.arrivalGoods, e.timeChanged ? `${e.theme.name} · ${TIME_LABEL[e.time]}` : e.theme.name);
+      track("line_arrival", { theme: e.prev.id, count: game.count });
       break;
   }
 }
+
+const TIME_LABEL = { day: "다시 아침이에요", dusk: "노을 지는 저녁", night: "밤이 됐어요" } as const;
 
 // ───────── 입력: 화면 좌/우 절반 전체가 터치 영역 ─────────
 
@@ -200,10 +203,26 @@ window.addEventListener("keydown", (ev) => {
 
 // ───────── 화면 흐름 ─────────
 
+/** 타이틀·결과: 패널 위 빈 곳을 재서 플레이어가 그 안에 서 있게 카메라를 맞춘다 */
+function frameShowcase() {
+  const vh = window.innerHeight;
+  const card = document.querySelector<HTMLElement>("#ui .screen .card");
+  if (!card || !vh) return;
+  const above = document.querySelector<HTMLElement>("#ui .screen .tagline");
+  const top = above ? above.getBoundingClientRect().bottom + 6 : Math.max(24, vh * 0.05);
+  const bottom = card.getBoundingClientRect().top - 2;
+  if (bottom - top < 80) {
+    world.setShowcaseFrame(Math.max(0, (bottom - 120) / vh), bottom / vh); // 빈 곳이 좁으면 카드 위로 머리만이라도
+    return;
+  }
+  world.setShowcaseFrame(top / vh, bottom / vh);
+}
+
 function showTitle() {
   screen = "title";
   mode = "normal";
   newGame();
+  world.showcase("title");
   ui.showHud(false);
   ui.showTutorial(false);
   ui.hideBanner();
@@ -227,6 +246,7 @@ function showTitle() {
         world.setPlayerSkin(id);
       }
     },
+    onPreview: (id) => world.setPlayerSkin(id),
     onBuy: (id) => {
       const c = CHARACTERS.find((x) => x.id === id);
       if (!c || profile.unlocked.includes(id) || profile.coins < c.price) return;
@@ -268,6 +288,7 @@ function showTitle() {
       }
       ui.refreshTitle();
     },
+    onLayout: frameShowcase,
     itemAdReady: () => isAdReady(AD_IDS.rewardedItem),
     onItemAd: async () => {
       if (profile.phoneItems >= PHONE_ITEM_MAX) return;
@@ -304,14 +325,17 @@ async function startDaily() {
 function startPlay() {
   ui.closeScreen();
   newGame();
+  world.showcase(null);
   screen = "play";
   lastMult = 1;
+  ui.speedLines(false);
   ui.showHud(true);
   ui.showTutorial(profile.runs < 3);
   preloadAd(AD_IDS.rewardedContinue);
   if (mode === "daily") {
-    ui.showBanner(`오늘의 줄 · ${game.theme.name}`, "오늘은 모두 같은 줄에서 시작해요");
-    setTimeout(() => ui.hideBanner(), 1600);
+    // 카운트다운 숫자와 겹치지 않게 HUD 바로 아래에 띄운다
+    ui.showBanner(`오늘의 줄 · ${game.theme.name}`, "오늘은 모두 같은 줄에서 시작해요", false, false, true);
+    setTimeout(() => ui.hideBanner(), 2600);
   }
   track("game_start", { character: profile.selected, mode, items: profile.phoneItems });
   if (!profile.seenRules) {
@@ -391,6 +415,9 @@ function summaryText(): string {
   if (game.overReason === "caught" && game.overBy) {
     return `${theme} 줄에서 ${n}명 새치기, ${game.overBy.waitedMin}분 기다린 ${game.overBy.persona}에게 들킴`;
   }
+  if (game.overReason === "closed") {
+    return n > 0 ? `${theme} 줄에서 ${n}명 새치기, 머뭇거리다 줄이 마감됨` : `${theme} 줄 앞에서 머뭇거리다 줄이 마감돼서 못 들어감`;
+  }
   return `${theme} 줄에서 ${n}명 새치기, 화난 사람 ${Math.max(1, game.crowd)}명에게 따라잡힘`;
 }
 
@@ -400,7 +427,8 @@ async function showResult() {
   ui.hideBanner();
   const score = Math.floor(game.score);
   const coins = game.count * TUNING.coinPerCut;
-  const best = score > profile.bestScore;
+  const prevBest = profile.bestScore;
+  const best = score > prevBest;
   const prevTitle = titleFor(profile.bestCount).name;
   profile.coins += coins;
   profile.runs += 1;
@@ -436,11 +464,13 @@ async function showResult() {
   }
 
   const summary = summaryText();
+  world.showcase(best && score > 0 ? "win" : "lose");
   ui.result({
     themeName: mode === "daily" ? `오늘의 줄 · ${game.theme.name}` : game.theme.name,
     count: game.count,
     score,
     best,
+    prevBest,
     coins,
     summary,
     perfects: game.perfects,
@@ -459,11 +489,13 @@ async function showResult() {
     onRank: () => void openLeaderboard(),
     onHome: showTitle,
   });
+  frameShowcase();
   if (!profile.adFree && (profile.runs + 1) % INTERSTITIAL_EVERY === 0) preloadAd(AD_IDS.interstitial);
 }
 
 function openShare(score: number, title: string, summary: string) {
-  const image = drawShareCard({ theme: game.theme, count: game.count, score, title, summary, crowd: game.crowd, daily: mode === "daily" });
+  const scene = world.snapshot(720, SHARE_SCENE_H);
+  const image = drawShareCard({ theme: game.theme, count: game.count, score, title, summary, crowd: game.crowd, daily: mode === "daily", scene });
   const text = `[쏙쏙 새치기] ${summary}. 칭호는 ‘${title}’! 나보다 많이 새치기할 수 있어?`;
   track("share_open", { count: game.count });
   ui.shareSheet({
@@ -500,6 +532,7 @@ function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   world.resize(w, h);
+  if (screen === "title" || screen === "result") frameShowcase();
 }
 window.addEventListener("resize", resize);
 

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Theme } from "../game/themes";
+import type { TimeOfDay } from "../game/Game";
 import { toon } from "./characters";
 
 /**
@@ -29,10 +30,15 @@ export interface SceneLight {
   sun: number;
   sunColor: number;
   fill: number;
+  /** 보조광 색(기본 차가운 흰색) */
+  fillColor?: number;
   fog: number;
   fogNear: number;
   fogFar: number;
   exposure: number;
+  /** 줄 주변만 밝히는 가로등 빛(저녁·밤에 사람을 잘 보이게) */
+  glow?: number;
+  glowColor?: number;
 }
 
 export interface Particles {
@@ -150,7 +156,7 @@ function basic(color: number, opts: { map?: THREE.Texture; transparent?: boolean
   if (!m) {
     m = new THREE.MeshBasicMaterial({
       color,
-      map: opts.map,
+      ...(opts.map ? { map: opts.map } : {}),
       transparent: opts.transparent || (opts.opacity ?? 1) < 1 || !!opts.additive,
       opacity: opts.opacity ?? 1,
       depthWrite: !opts.additive && (opts.opacity ?? 1) >= 1,
@@ -379,7 +385,8 @@ function styleFor(t: Theme): Style {
         belt: 0x3f88c5,
         night: false,
         window: "none",
-        light: { ...DAY, hemiSky: 0xf2fbff, hemiGround: 0xbfd8dc, sunColor: 0xf6fbff, fog: 0xe0f4f1 },
+        // 흰 타일이라 낮 조명을 조금 낮춰 과노출을 막는다
+        light: { ...DAY, hemi: 1.2, sun: 1.3, fill: 0.45, hemiSky: 0xeef6ff, hemiGround: 0xa9c4cc, sunColor: 0xfff6ea, fog: 0xd8eeea },
         particles: { shape: "bubble", colors: [0xbfeaff, 0xffffff], size: 0.15, fall: -0.3, sway: 0.4 },
       };
     default:
@@ -1042,10 +1049,13 @@ function balloonBunch(b: THREE.Group, x: number, z: number, colors: number[], r:
     line.position.set(bx / 2, (by + 0.2) / 2, bz / 2);
     line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     g.add(line);
-    const bal = put(g, GEO.ball, toon(colors[(k + Math.floor(r() * 5)) % colors.length], 0x111111), [bx, by, bz], [0.17, 0.2, 0.17]);
+    const bal = put(g, GEO.ball, toon(colors[(k + Math.floor(r() * 5)) % colors.length]), [bx, by, bz], [0.17, 0.2, 0.17]);
     put(bal, GEO.ballLo, basic(0xffffff, { opacity: 0.7 }), [-0.35, 0.35, 0.6], 0.22);
   }
-  b.add(g);
+  // 다발째 흔들리므로 다발 안에서만 하나로 합친다(16개 → 2개 드로우콜)
+  const merged = mergeStatic(g);
+  merged.userData.keep = true;
+  b.add(merged);
 }
 
 function cart(b: THREE.Group, x: number, z: number, st: Style) {
@@ -1383,10 +1393,103 @@ function buildGate(st: Style, t: Theme): THREE.Group {
 
 const cache = new Map<string, Scenery>();
 
-export function buildScenery(t: Theme): Scenery {
-  const hit = cache.get(t.id);
-  if (hit) return hit;
+// ───────── 시간대(낮 → 노을 → 밤) ─────────
+
+function mixHex(a: number, b: number, k: number): number {
+  const ca = new THREE.Color(a);
+  return ca.lerp(new THREE.Color(b), k).getHex();
+}
+
+/**
+ * 테마 고유 색은 살리면서 시간대 분위기를 입힌다.
+ * 밤에도 줄 선 사람이 잘 보이도록 반구광·보조광은 크게 줄이지 않고, 대신 안개·하늘을 어둡게 해 대비를 만든다.
+ */
+function timeLight(L: SceneLight, time: TimeOfDay, nativeNight: boolean): SceneLight {
+  if (nativeNight) {
+    // 원래 밤 테마(블랙프라이데이): 새벽 오픈런 → 보랏빛 저녁 → 깊은 밤으로 바깥 하늘과 조명 색만 바꾼다
+    if (time === "day") return { ...L, fog: 0x3b4378, hemiSky: 0xc4ccff, hemi: L.hemi * 1.08, sunColor: 0xdfe4ff, glow: 1.6, glowColor: 0xdfe8ff };
+    if (time === "dusk") return { ...L, fog: 0x3e2050, hemiSky: 0xe0a8e6, hemiGround: 0x5a3060, sunColor: 0xff9ad6, glow: 2.6, glowColor: 0xff9ed8 };
+    return { ...L, fog: 0x12132a, hemi: L.hemi * 0.9, glow: 3.2, glowColor: 0xfff0d0 };
+  }
+  if (time === "day") return L;
+  if (time === "dusk") {
+    // 노을: 하늘·역광만 주황으로 물들이고, 바닥·사람의 고유색은 살린다
+    return {
+      ...L,
+      hemiSky: mixHex(L.hemiSky, 0xffd2b8, 0.45),
+      hemiGround: mixHex(L.hemiGround, 0x9a7ab0, 0.35),
+      hemi: L.hemi * 0.92,
+      sun: L.sun * 0.95,
+      sunColor: 0xffa060,
+      fill: L.fill * 1.1,
+      fillColor: 0xd8ccff,
+      // 먼 쪽은 진한 노을빛 안개로 덮여 화면 위쪽이 주황·분홍으로 물든다
+      fog: mixHex(L.fog, 0xf27a5e, 0.85),
+      fogNear: L.fogNear - 4,
+      fogFar: L.fogFar - 3,
+      exposure: L.exposure,
+      glow: 2.6,
+      glowColor: 0xffc890,
+    };
+  }
+  // 밤: 바닥·벽은 어둡게(styleAt에서 색을 낮춘다), 사람은 반구광과 줄 위 조명으로 또렷하게
+  return {
+    ...L,
+    hemiSky: mixHex(L.hemiSky, 0x9aa6ff, 0.6),
+    hemiGround: mixHex(L.hemiGround, 0x3a3460, 0.75),
+    hemi: L.hemi * 0.5,
+    sun: L.sun * 0.26,
+    sunColor: 0xaab8ff,
+    fill: L.fill * 0.6,
+    fillColor: 0xbcc8ff,
+    fog: mixHex(L.fog, 0x121634, 0.95),
+    fogNear: L.fogNear - 2,
+    fogFar: L.fogFar - 1,
+    exposure: L.exposure,
+    glow: 7,
+    glowColor: 0xffe2b0,
+  };
+}
+
+/** 색을 밤빛으로 가라앉힌다(어두운 남색 쪽으로 섞기) */
+const dusky = (c: number, k: number, to = 0x23264a) => mixHex(c, to, k);
+
+function styleAt(t: Theme, time: TimeOfDay): Style {
   const st = styleFor(t);
+  const light = timeLight(st.light, time, st.night);
+  if (time === "day" || st.night) return { ...st, light };
+  if (time === "dusk") {
+    // 노을빛이 살짝 도는 바닥(색은 거의 그대로). 가로등·간판·창문은 노을부터 켜진다
+    return {
+      ...st,
+      night: true,
+      light,
+      lane: dusky(st.lane, 0.1, 0x7a4a6a),
+      side: dusky(st.side, 0.14, 0x7a4a6a),
+      sideLine: dusky(st.sideLine, 0.14, 0x7a4a6a),
+    };
+  }
+  // 밤: 바닥·벽·차양은 어둡게 가라앉히고, 간판·창문·가로등이 켜진다.
+  // 밤 전용 테마가 아니면 떠다니는 입자는 반딧불 같은 반짝이로 바꾼다
+  return {
+    ...st,
+    night: true,
+    light,
+    lane: dusky(st.lane, 0.7, 0x1f2244),
+    laneEdge: dusky(st.laneEdge, 0.45),
+    side: dusky(st.side, 0.7),
+    sideLine: dusky(st.sideLine, 0.62),
+    walls: st.walls.map((c) => dusky(c, 0.55)),
+    awnings: st.awnings.map((c) => dusky(c, 0.3)),
+    particles: st.particles ? { ...st.particles, shape: "sparkle", colors: [0xfff3a8, 0xffd36a, 0xbfe8ff], size: Math.max(0.1, st.particles.size * 0.8) } : st.particles,
+  };
+}
+
+export function buildScenery(t: Theme, time: TimeOfDay = "day"): Scenery {
+  const key = `${t.id}:${time}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const st = styleAt(t, time);
   const tex = buildTextures(st, t);
   const blocks: THREE.Group[] = [];
   for (let i = 0; i < BLOCKS; i++) {
@@ -1411,6 +1514,6 @@ export function buildScenery(t: Theme): Scenery {
     particles: p ? { tex: particleTexture(p.shape), colors: p.colors, size: p.size, fall: p.fall, sway: p.sway } : null,
     makeGate: () => buildGate(st, t),
   };
-  cache.set(t.id, sc);
+  cache.set(key, sc);
   return sc;
 }

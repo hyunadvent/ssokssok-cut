@@ -14,6 +14,8 @@ export interface TitleOptions {
   onDaily: () => void;
   onRank: () => void;
   onSelect: (id: string) => void;
+  /** 넘겨 본 캐릭터를 화면에 미리 보여 준다(잠긴 캐릭터도) */
+  onPreview: (id: string) => void;
   onBuy: (id: string) => void;
   onSelectTheme: (id: string) => void;
   onBuyTheme: (id: string) => void;
@@ -21,6 +23,8 @@ export interface TitleOptions {
   price: (kind: Grant["kind"], id?: string) => string | null;
   onIap: (kind: Grant["kind"], id?: string) => Promise<void>;
   itemAdReady: () => boolean;
+  /** 패널 높이가 바뀐 뒤(잠금·버튼 표시가 바뀌면) 호출된다 */
+  onLayout: () => void;
   onItemAd: () => Promise<void>;
   onItemBuy: () => void;
 }
@@ -62,6 +66,8 @@ export class Ui {
   private screen: HTMLElement | null = null;
   private tutorial: HTMLElement | null = null;
   private vignette: HTMLElement;
+  private scrim: HTMLElement;
+  private speed: HTMLElement;
   private lastCount = -1;
 
   constructor(root: HTMLElement) {
@@ -88,12 +94,14 @@ export class Ui {
     this.hintL = h(`<div class="touch-hint l" aria-hidden="true">${chevronLeft}</div>`);
     this.hintR = h(`<div class="touch-hint r" aria-hidden="true">${chevronRight}</div>`);
     this.vignette = h(`<div class="vignette" aria-hidden="true"></div>`);
+    this.scrim = h(`<div class="hud-scrim" aria-hidden="true"></div>`);
+    this.speed = h(`<div class="speedlines" aria-hidden="true"></div>`);
     this.showHud(false);
-    root.append(this.vignette, this.hud, this.hintL, this.hintR);
+    root.append(this.speed, this.vignette, this.scrim, this.hud, this.hintL, this.hintR);
   }
 
   showHud(on: boolean) {
-    this.hud.style.display = on ? "" : "none";
+    this.hud.style.display = this.scrim.style.display = on ? "" : "none";
     this.hintL.style.display = this.hintR.style.display = on ? "" : "none";
   }
 
@@ -113,7 +121,7 @@ export class Ui {
       this.deadlineEl = h(`<div class="deadline" role="status" aria-live="polite"></div>`);
       this.root.append(this.deadlineEl);
     }
-    this.deadlineEl.textContent = `${n}초 뒤 줄 마감! 얼른 새치기하세요`;
+    this.deadlineEl.innerHTML = `<b>${n}</b>초 뒤 마감!`;
     this.deadlineEl.classList.remove("tick");
     void this.deadlineEl.offsetWidth;
     this.deadlineEl.classList.add("tick");
@@ -156,9 +164,16 @@ export class Ui {
     this.vignette.style.animationDuration = `${0.62 - 0.32 * k}s`;
   }
 
-  comboPop(text: string) {
+  /** 질주 모드 집중선·금빛 테두리 */
+  speedLines(on: boolean) {
+    this.speed.classList.toggle("on", on);
+  }
+
+  comboPop(text: string, x = 0.5, y = 0.22) {
     const el = h(`<div class="combo-pop"></div>`);
     el.textContent = text;
+    el.style.left = `${x * 100}%`;
+    el.style.top = `${y * 100}%`;
     this.root.append(el);
     setTimeout(() => el.remove(), 900);
   }
@@ -207,9 +222,9 @@ export class Ui {
     el.style.top = `${y * 100}%`;
   }
 
-  showBanner(title: string, sub = "", gold = false, rush = false) {
+  showBanner(title: string, sub = "", gold = false, rush = false, top = false) {
     this.hideBanner();
-    this.banner = h(`<div class="banner ${gold ? "gold" : ""}"><span data-t></span><span class="sub" data-sub></span>${rush ? '<div class="rush-bar"><div></div></div>' : ""}</div>`);
+    this.banner = h(`<div class="banner ${gold ? "gold" : ""} ${top ? "top" : ""}"><span data-t></span><span class="sub" data-sub></span>${rush ? '<div class="rush-bar"><div></div></div>' : ""}</div>`);
     this.banner.querySelector("[data-t]")!.textContent = title;
     const subEl = this.banner.querySelector("[data-sub]") as HTMLElement;
     subEl.textContent = sub;
@@ -228,7 +243,7 @@ export class Ui {
     this.tutorial?.remove();
     this.tutorial = null;
     if (!on) return;
-    this.tutorial = h(`<div class="tutorial">틈 뒷사람이 <b>보는 쪽의 반대편</b>을 눌러 쏙 끼어드세요.<br/>화살표가 그 사람이 보는 쪽이에요. 초록 고리는 어느 쪽이든 안전해요.</div>`);
+    this.tutorial = h(`<div class="tutorial">틈 뒷사람이 <b>보는 쪽의 반대편</b>을 눌러 쏙 끼어드세요.<br/>화살표가 그 사람이 보는 쪽이에요. 초록으로 빛나는 자리는 어느 쪽이든 안전해요.</div>`);
     this.root.append(this.tutorial);
   }
 
@@ -292,7 +307,7 @@ export class Ui {
             <button class="btn secondary" data-daily>오늘의 줄</button>
             <button class="btn secondary" data-rank>랭킹 보기</button>
           </div>
-          <p style="margin-top:12px" data-best></p>
+          <p style="margin-top:8px" data-best></p>
           <button class="link-btn" data-rules>게임 방법 보기</button>
           <button class="link-btn" data-adfree></button>
         </div>
@@ -344,6 +359,8 @@ export class Ui {
       af.style.display = adfree && !profile.adFree ? "" : "none";
       af.textContent = adfree ? `전면 광고 없애기 · ${adfree}` : "";
       if (owned) opts.onSelect(c.id);
+      opts.onPreview(c.id);
+      opts.onLayout();
       if (tOwned) opts.onSelectTheme(t.id);
     };
     this.titleRender = render;
@@ -413,6 +430,8 @@ export class Ui {
     count: number;
     score: number;
     best: boolean;
+    /** 이번 판 전까지의 최고 점수 */
+    prevBest: number;
     coins: number;
     summary: string;
     perfects: number;
@@ -430,11 +449,15 @@ export class Ui {
         <div class="spacer"></div>
         <div class="card">
           <h2 data-theme></h2>
-          <div class="title-line"><span class="title-badge" data-title></span>${opts.best ? '<span class="new-best">최고 기록!</span>' : ""}</div>
+          <div class="title-line"><span class="title-badge" data-title></span></div>
+          <div class="result-score ${opts.best ? "best" : ""}">
+            ${opts.best && opts.score > 0 ? '<span class="new-best">신기록!</span>' : ""}
+            <b data-score></b>
+            <span data-best></span>
+          </div>
           <p data-next></p>
-          <div class="stats">
-            <div class="stat"><b data-score></b><span>점수</span></div>
-            <div class="stat"><b data-count></b><span>새치기한 사람</span></div>
+          <div class="stats three">
+            <div class="stat"><b data-count></b><span>새치기</span></div>
             <div class="stat"><b data-perf></b><span>Perfect</span></div>
             <div class="stat"><b data-coins></b><span>받은 코인</span></div>
           </div>
@@ -452,7 +475,13 @@ export class Ui {
     el.querySelector("[data-theme]")!.textContent = opts.themeName;
     el.querySelector("[data-title]")!.textContent = opts.title;
     el.querySelector("[data-next]")!.textContent = opts.nextTitle;
-    el.querySelector("[data-score]")!.textContent = fmt(opts.score);
+    el.querySelector("[data-score]")!.textContent = `${fmt(opts.score)}점`;
+    el.querySelector("[data-best]")!.textContent =
+      opts.best && opts.prevBest > 0
+        ? `이전 최고 ${fmt(opts.prevBest)}점보다 ${fmt(opts.score - opts.prevBest)}점 더!`
+        : opts.best
+          ? "첫 기록이에요"
+          : `최고 기록 ${fmt(opts.prevBest)}점`;
     el.querySelector("[data-count]")!.textContent = `${fmt(opts.count)}명`;
     el.querySelector("[data-perf]")!.textContent = `${opts.perfects}회`;
     el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins)}`;
@@ -503,10 +532,10 @@ export class Ui {
         <div class="sheet rules">
           <h2 class="rules-title">이렇게 새치기해요</h2>
           <ol class="rules-list">
-            <li><span class="rule-ico">${RULE_ICONS.gap}</span><div><b>앞줄에 틈이 생겨요</b><p>파란 고리가 뜬 자리가 비었어요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.gap}</span><div><b>앞줄에 틈이 생겨요</b><p>바닥이 파랗게 빛나는 자리가 비었어요.</p></div></li>
             <li><span class="rule-ico">${RULE_ICONS.look}</span><div><b>틈 바로 뒷사람을 보세요</b><p>코와 눈이 향한 쪽이 그 사람이 보는 쪽이에요.</p></div></li>
             <li><span class="rule-ico">${RULE_ICONS.tap}</span><div><b>보는 쪽의 반대편을 누르세요</b><p>화면 왼쪽·오른쪽을 눌러 그쪽으로 쏙 끼어들어요. 보는 쪽으로 가면 들켜서 끝나요.</p></div></li>
-            <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>초록 고리는 어느 쪽이든 안전해요</b><p>틈 뒷사람이 휴대폰을 보고 있어서 못 봐요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>초록으로 빛나면 어느 쪽이든 안전해요</b><p>틈 뒷사람이 휴대폰을 보고 있어서 못 봐요.</p></div></li>
             <li><span class="rule-ico">${RULE_ICONS.bar}</span><div><b>눈치 바가 차기 전에 또 새치기하세요</b><p>첫 새치기 뒤로 눈치 바가 차요. 가득 차면 뒷사람들에게 붙잡혀요.</p></div></li>
           </ol>
           <p class="rules-note">처음 세 틈은 화살표로 보는 방향을 알려 드려요.</p>
@@ -542,12 +571,16 @@ export class Ui {
     setTimeout(() => el.remove(), ms);
   }
 
+  /** 줄 도착 안내. 게임은 멈추지 않으므로 틈을 가리지 않게 화면 위쪽에 잠깐만 띄운다 */
   arrival(title: string, goods: string, next: string) {
+    this.root.querySelector(".arrival")?.remove();
+    const flash = h(`<div class="theme-flash"></div>`);
     const el = h(`<div class="arrival"><h1></h1><div class="goods"><span data-g></span><span class="sub" data-n></span></div></div>`);
     el.querySelector("h1")!.textContent = title;
     el.querySelector("[data-g]")!.textContent = `🎁 ${goods}`;
-    el.querySelector("[data-n]")!.textContent = `다음 줄: ${next}`;
-    this.root.append(el);
-    setTimeout(() => el.remove(), 2700);
+    el.querySelector("[data-n]")!.textContent = `이어서 ${next}`;
+    this.root.append(flash, el);
+    setTimeout(() => flash.remove(), 700);
+    setTimeout(() => el.remove(), 2200);
   }
 }

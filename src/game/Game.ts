@@ -1,4 +1,4 @@
-import { TUNING, diff, diffStep, nunchiFillSec, comboMultiplier } from "../config/tuning";
+import { TUNING, diff, nunchiFillSec, comboMultiplier } from "../config/tuning";
 import { Rng } from "./rng";
 import { THEMES, PERSONAS, type Theme } from "./themes";
 
@@ -12,7 +12,11 @@ import { THEMES, PERSONAS, type Theme } from "./themes";
 
 export type Side = "left" | "right";
 export type Gaze = "left" | "right" | "phone" | "front";
-export type Phase = "ready" | "playing" | "rush" | "arrival" | "over";
+/** 시간대: 테마를 한 바퀴 돌 때마다 낮 → 노을 지는 저녁 → 밤 → 다시 낮 */
+export type TimeOfDay = "day" | "dusk" | "night";
+const TIMES: TimeOfDay[] = ["day", "dusk", "night"];
+
+export type Phase = "ready" | "playing" | "rush" | "over";
 export type OverReason = "caught" | "nunchi" | "closed";
 
 export interface Look {
@@ -63,8 +67,8 @@ export type GameEvent =
   | { type: "rushStart"; duration: number }
   | { type: "rushBlast"; person: Person; side: Side; fromSlot: number; toSlot: number }
   | { type: "rushEnd" }
-  | { type: "arrival"; theme: Theme; next: Theme }
-  | { type: "newLine"; theme: Theme }
+  /** 줄 도착: 멈추지 않고 그 자리에서 다음 테마 줄로 이어진다 */
+  | { type: "themeChange"; prev: Theme; theme: Theme; next: Theme; time: TimeOfDay; timeChanged: boolean }
   | { type: "revive" }
   | { type: "pardon"; kind: PardonKind; side: Side; by: Person };
 
@@ -108,7 +112,7 @@ export class Game {
 
   nunchi = 0; // 0..1
   nunchiActive = false;
-  crowd = 0; // 뒤에 따라붙은 화난 사람 수(이번 줄)
+  crowd = 0; // 뒤에 따라붙은 화난 사람 수
 
   themeIndex = 0;
   linesCleared = 0;
@@ -116,10 +120,11 @@ export class Game {
   rushT = 0;
   rushCount = 0;
   sinceTicket = 0;
+  /** 다음 황금 티켓까지 제쳐야 하는 인원 */
+  ticketNext: number = TUNING.ticketFirst;
   ticketPending = false;
 
   playTime = 0;
-  arrivalT = 0;
   revived = false;
 
   overReason: OverReason | null = null;
@@ -376,10 +381,11 @@ export class Game {
     this.crowd += n;
     this.sinceTicket += n;
 
-    const ticketEvery = diffStep("ticketEvery", this.count);
-    if (ticketEvery > 0 && this.sinceTicket >= ticketEvery && !this.ticketPending && !this.gaps.some((g) => g.golden)) {
+    if (this.sinceTicket >= this.ticketNext && !this.ticketPending && !this.gaps.some((g) => g.golden)) {
       this.ticketPending = true;
       this.sinceTicket = 0;
+      const [lo, hi] = TUNING.ticketGap;
+      this.ticketNext = this.rng.int(lo, hi);
     }
 
     const fromSlot = p;
@@ -390,11 +396,8 @@ export class Game {
     this.fillAhead();
     this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden });
 
-    if (this.lineCount >= TUNING.arrivalCount) {
-      this.startArrival();
-    } else if (target.golden) {
-      this.startRush();
-    }
+    if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
+    if (target.golden) this.startRush();
   }
 
   // ───────────────────────── 황금 티켓 질주 ─────────────────────────
@@ -423,36 +426,38 @@ export class Game {
     this.score += 1;
     this.fillAhead();
     this.emit({ type: "rushBlast", person: per, side, fromSlot: p, toSlot: q });
-    if (this.lineCount >= TUNING.arrivalCount) {
-      this.emit({ type: "rushEnd" });
-      this.startArrival();
-    }
+    if (this.lineCount >= TUNING.arrivalCount) this.changeTheme(); // 질주는 끊지 않고 이어 간다
   }
 
   // ───────────────────────── 줄 도착 ─────────────────────────
 
-  private startArrival() {
-    this.phase = "arrival";
-    this.arrivalT = 2.8;
-    this.buffered = null;
-    this.linesCleared++;
-    const theme = this.theme;
-    const next = this.themeAt(this.themeIndex + 1);
-    this.emit({ type: "arrival", theme, next });
+  /** 다음에 올 테마(배경 미리 만들기용) */
+  get nextTheme(): Theme {
+    return this.themeAt(this.themeIndex + 1);
   }
 
-  private nextLine() {
+  private timeAt(i: number): TimeOfDay {
+    return TIMES[Math.floor(i / this.opts.themeOrder.length) % TIMES.length];
+  }
+
+  /** 지금 줄의 시간대 */
+  get timeOfDay(): TimeOfDay {
+    return this.timeAt(this.themeIndex);
+  }
+
+  /** 다음 줄의 시간대(배경 미리 만들기용) */
+  get nextTimeOfDay(): TimeOfDay {
+    return this.timeAt(this.themeIndex + 1);
+  }
+
+  /** 줄 도착: 게임을 멈추지 않고 테마만 바꾼다. 줄·틈·콤보·눈치 게이지·추격 군중은 그대로 이어진다. */
+  private changeTheme() {
+    const prev = this.theme;
+    const prevTime = this.timeOfDay;
     this.themeIndex++;
+    this.linesCleared++;
     this.lineCount = 0;
-    this.crowd = 0;
-    this.nunchi = 0;
-    this.nunchiActive = false; // 새 줄에서도 첫 새치기 전에는 작동하지 않음
-    this.perfectStreak = 0;
-    this.mult = 1;
-    this.buildLine();
-    this.phase = "playing";
-    this.spawnT = 1.0;
-    this.emit({ type: "newLine", theme: this.theme });
+    this.emit({ type: "themeChange", prev, theme: this.theme, next: this.nextTheme, time: this.timeOfDay, timeChanged: this.timeOfDay !== prevTime });
   }
 
   // ───────────────────────── 게임 오버 / 이어하기 ─────────────────────────
@@ -501,12 +506,6 @@ export class Game {
       return;
     }
     this.playTime += dt;
-
-    if (this.phase === "arrival") {
-      this.arrivalT -= dt;
-      if (this.arrivalT <= 0) this.nextLine();
-      return;
-    }
 
     this.updatePersons(dt, false);
 

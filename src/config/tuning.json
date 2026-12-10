@@ -8,7 +8,6 @@
     "maxGaps":            [1, 1, 2, 2, 3],
     "gapHoldSec":         [2.0, 2.0, 1.5, 1.5, 1.0],
     "phoneRatio":         [0.3, 0.3, 0.2, 0.2, 0.1],
-    "ticketEvery":        [0, 0, 40, 40, 30],
     "perfectSec":         [0.3, 0.3, 0.3, 0.3, 0.25]
   },
   "nunchiFillFloorSec": 1.2,
@@ -23,6 +22,9 @@
     { "streak": 6, "mult": 2.0 },
     { "streak": 3, "mult": 1.5 }
   ],
+  "$ticket": "황금 티켓: 보통 새치기로 ticketFirst명을 제치면 처음 나오고, 그 뒤로는 ticketGap 범위에서 매번 무작위 인원마다 나온다(질주 인원은 세지 않는다)",
+  "ticketFirst": 40,
+  "ticketGap": [40, 60],
   "ticketRushSec": 5.0,
   "arrivalCount": 50,
   "maxCutsPerSec": 8,
