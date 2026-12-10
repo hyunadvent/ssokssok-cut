@@ -333,7 +333,9 @@ export class Game {
     const judge = this.persons.get(target.slot - 1);
     const gaze = judge ? Game.judgeGaze(judge) : "front";
     // 미결 사항(제안안 채택): 스마트폰 보는 사람은 양쪽 다 안전
-    const caught = (gaze === "left" || gaze === "right") && gaze === side;
+    // 고개를 돌리는 중(예고 동작)이면 어느 쪽이든 들어갈 수 있다. 대신 눈치 바가 절반 찬 채로 시작한다
+    const turning = !!judge && !judge.phone && judge.nextGaze != null;
+    const caught = !turning && (gaze === "left" || gaze === "right") && gaze === side;
     let pardoned = false;
     if (caught && judge && this.pardons.length) {
       // 면죄부: 판정자는 못 본 척(폰을 보기 시작) 하고, 플레이어는 그대로 틈에 들어간다(눈치 게이지도 초기화)
@@ -390,7 +392,7 @@ export class Game {
 
     const fromSlot = p;
     this.playerSlot = target.slot;
-    this.nunchi = 0;
+    this.nunchi = turning ? TUNING.turnNunchi : 0;
     this.nunchiActive = true;
     this.moveT = TUNING.moveSec;
     this.fillAhead();
