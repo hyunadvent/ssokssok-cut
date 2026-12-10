@@ -819,7 +819,9 @@ body {
   left: 50%;
   top: calc(var(--sa-top) + 64px);
   transform: translateX(-50%);
-  max-width: 86%;
+  /* left:50%라 자동 폭이 화면 절반으로 줄어드는 것을 막는다 */
+  width: max-content;
+  max-width: min(86vw, 360px);
   padding: var(--space-3) var(--space-4);
   border-radius: 16px;
   background: rgba(25, 31, 40, 0.9);
@@ -828,6 +830,7 @@ body {
   font-weight: 600;
   text-align: center;
   word-break: keep-all;
+  text-wrap: balance;
   pointer-events: none;
   animation: toast-in 0.2s ease-out;
 }

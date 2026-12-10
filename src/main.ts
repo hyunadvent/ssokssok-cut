@@ -370,7 +370,8 @@ function updateCountdown(dt: number) {
     ui.countdown(0);
     sfx.countdown(0);
     haptic("tickMedium");
-    if (screen === "play") game.start(0.05);
+    // 첫 틈은 "시작!" 글자가 위로 날아간 뒤(0.4초) 생긴다. 10초 마감은 시작 시점부터 그대로 센다
+    if (screen === "play") game.start(0.4);
   } else if (now !== before) {
     ui.countdown(now);
     sfx.countdown(now);
@@ -396,6 +397,8 @@ function showGameOver() {
         ui.closeScreen();
         screen = "play";
       } else {
+        // 보상 없이 닫혔거나 광고를 못 띄웠으면 이유를 알려 주고 결과 화면으로 넘어간다(토스트라 화면을 막지 않는다)
+        ui.toast(r.shown ? "광고를 끝까지 보지 않아 이어하기가 적용되지 않았어요" : "광고를 불러오지 못해 이어하기가 적용되지 않았어요", 3200);
         showResult();
       }
     },
