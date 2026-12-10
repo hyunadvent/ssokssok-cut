@@ -124,4 +124,9 @@ export const sfx = {
   click() {
     tone(700, 0.04, "sine", 0.12);
   },
+  /** 카운트다운: 3·2·1은 짧은 삑, 시작은 높은 음 */
+  countdown(n: number) {
+    if (n > 0) tone(660, 0.12, "square", 0.12);
+    else tone(1320, 0.3, "square", 0.14);
+  },
 };

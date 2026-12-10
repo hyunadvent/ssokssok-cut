@@ -2,12 +2,19 @@ import * as THREE from "three";
 import type { Game, GameEvent, Person, Side } from "../game/Game";
 import type { Theme } from "../game/themes";
 import { TUNING, diff } from "../config/tuning";
-import { ARROW_GEO, ARROW_MATS, PLAYER_SKINS, buildCharacter, toon, type CharacterRig } from "./characters";
+import { ARM_REST, PLAYER_SKINS, buildCharacter, disposeRig, setExpression, tickRig, type CharacterRig } from "./characters";
+import { GROUND_TILE, SPAN, buildScenery, setAnisotropy, type Scenery } from "./scenery";
 
 /** 슬롯 한 칸의 월드 간격. 줄은 -z(화면 위쪽)로 이어진다. */
-export const SP = 1.0;
+/** 줄 간격(한 칸). 틈이 빈자리로 또렷이 보이게 사람 사이를 띄운다 */
+export const SP = 1.3;
+/** 틈 고리 높이: 틈 뒷사람과 앞사람 머리 사이 빈자리에 오게 한다(너무 높으면 원근 때문에 더 앞 칸처럼 보인다) */
+const GAP_MARK_Y = 1.1;
 const slotZ = (s: number) => -s * SP;
-const HEAD_TURN = 1.15;
+/** 고개 돌림(라디안): 정확히 옆(90°)을 본다. 위에서 내려다보면 옆얼굴(코·눈)이 그 방향으로 튀어나와 보인다 */
+const HEAD_TURN = Math.PI / 2;
+/** 고개와 함께 몸통도 살짝 튼다 */
+const BODY_TURN = 0.3;
 
 interface PersonView {
   rig: CharacterRig;
@@ -40,9 +47,11 @@ export class World {
   private flyers: Flyer[] = [];
   private crowd: CrowdMember[] = [];
   private props = new THREE.Group();
-  private ground!: THREE.Mesh;
-  private sidewalkL!: THREE.Mesh;
-  private sidewalkR!: THREE.Mesh;
+  private ground: THREE.Mesh | null = null;
+  private scenery!: Scenery;
+  private swayers: THREE.Object3D[] = [];
+  private motes: THREE.Points | null = null;
+  private moteV: number[] = [];
   private gapMarkers = new Map<number, THREE.Mesh>();
   private ticketMeshes = new Map<number, THREE.Object3D>();
   private gate = new THREE.Group();
@@ -70,33 +79,30 @@ export class World {
   private nudgeSide: Side = "left";
   private caughtById = -1;
   private caughtSide: Side | null = null;
+  /** 들켰을 때 플레이어가 끼어들다 붙잡히는 위치(판정자 옆). 연출 진행도 0..1 */
+  private caughtZ = 0;
+  private caughtFromZ = 0;
+  private caughtFromX = 0;
+  private caughtMoveT = 1;
   private exclaim: THREE.Sprite;
+  private hemi = new THREE.HemisphereLight(0xfff6ee, 0xc7b3c9, 1.55);
+  private sun = new THREE.DirectionalLight(0xfff0dc, 1.55);
+  private fill = new THREE.DirectionalLight(0xe6efff, 0.55);
   /** 카메라 배치(플레이어 기준). 플레이어가 화면 높이 약 75%에 오도록 맞춘 값 */
-  cam = { y: 4.4, back: 4.8, ahead: 3.22, lookY: 0.4, fov: 48 };
+  cam = { y: 5.6, back: 4.2, ahead: 3.0, lookY: 0.4, fov: 48 };
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7a70, 1.6);
-    this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-    sun.position.set(3, 8, 4);
-    this.scene.add(sun);
+    // 조명: 위·앞에서 비추는 주광(옆으로 돌린 얼굴이 밝게 보이게) + 카메라 쪽 보조광 + 하늘/바닥 반사광
+    this.scene.add(this.hemi, this.sun, this.fill, this.sun.target);
+    this.sun.position.set(-2.5, 9, -4);
+    this.fill.position.set(2, 4, 8);
 
-    // 바닥(플레이어를 따라 이동)
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 120), new THREE.MeshLambertMaterial({ color: 0xcccccc }));
-    this.ground.rotation.x = -Math.PI / 2;
-    this.scene.add(this.ground);
-    const swGeo = new THREE.PlaneGeometry(2.2, 120);
-    this.sidewalkL = new THREE.Mesh(swGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }));
-    this.sidewalkL.rotation.x = -Math.PI / 2;
-    this.sidewalkL.position.set(-2.3, 0.005, 0);
-    this.sidewalkR = this.sidewalkL.clone();
-    this.sidewalkR.material = this.sidewalkL.material;
-    this.sidewalkR.position.x = 2.3;
-    this.scene.add(this.sidewalkL, this.sidewalkR, this.props, this.gate);
+    setAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
+    this.scene.add(this.props, this.gate);
 
     // 반짝이(황금 티켓·Perfect)
     const sp = new THREE.BufferGeometry();
@@ -138,7 +144,7 @@ export class World {
   setPlayerSkin(id: string) {
     this.playerSkinId = id;
     if (this.player) {
-      this.scene.remove(this.player.root);
+      this.release(this.player);
       this.player = this.makePlayer();
       this.scene.add(this.player.root);
     }
@@ -154,17 +160,20 @@ export class World {
     // 이전 판 정리
     for (const v of this.views.values()) this.release(v.rig);
     this.views.clear();
-    for (const f of this.flyers) this.scene.remove(f.rig.root);
+    for (const f of this.flyers) this.release(f.rig);
     this.flyers = [];
-    for (const c of this.crowd) this.scene.remove(c.rig.root);
+    for (const c of this.crowd) this.release(c.rig);
     this.crowd = [];
-    for (const m of this.gapMarkers.values()) this.scene.remove(m);
+    for (const m of this.gapMarkers.values()) {
+      this.scene.remove(m);
+      this.scene.remove(m.userData.floor as THREE.Mesh);
+    }
     this.gapMarkers.clear();
     for (const m of this.ticketMeshes.values()) this.scene.remove(m);
     this.ticketMeshes.clear();
 
     this.game = game;
-    if (this.player) this.scene.remove(this.player.root);
+    if (this.player) this.release(this.player);
     this.player = this.makePlayer();
     this.scene.add(this.player.root);
     this.pz = slotZ(game.playerSlot);
@@ -186,6 +195,7 @@ export class World {
         this.startMove(e.side, e.toSlot, TUNING.moveSec);
         for (const per of e.passed) this.dropView(per.id); // 제친 사람은 추격 군중으로 합류
         if (e.perfect) this.burst(0xffe066);
+        setExpression(this.player, "happy", e.perfect ? 0.9 : 0.55);
         this.shake = e.perfect ? 0.06 : 0.03;
         this.squash = 1;
         this.punch = e.perfect ? 1 : 0.5;
@@ -197,6 +207,7 @@ export class World {
         if (v) {
           this.views.delete(e.person.id);
           const dir = e.side === "left" ? 1 : -1; // 반대쪽으로 날린다
+          setExpression(v.rig, "shock");
           this.flyers.push({
             rig: v.rig,
             v: new THREE.Vector3(dir * (3 + Math.random() * 3), 5 + Math.random() * 3, -2 - Math.random() * 2),
@@ -212,15 +223,24 @@ export class World {
         break;
       case "caught":
         this.caughtById = e.by.id;
-        this.caughtSide = e.side; // 비켜 나가다 걸린 자세로 멈춘다
+        this.caughtSide = e.side; // 누른 쪽으로 틈을 향해 가다가 판정자 옆에서 붙잡힌다
+        this.caughtFromZ = this.pz;
+        this.caughtFromX = this.px;
+        this.caughtZ = slotZ(e.by.slot) + SP * 0.4;
+        this.caughtMoveT = 0;
+        this.moveT = 1;
         this.caughtT = 0;
         this.shake = 0.15;
+        setExpression(this.player, "shock");
         break;
       case "nunchiOver":
+        setExpression(this.player, "shock");
         this.caughtT = 0;
         this.shake = 0.15;
         break;
       case "revive":
+        setExpression(this.player, "normal");
+        for (const v of this.views.values()) if (v.rig.state.expr !== "normal") setExpression(v.rig, "normal");
         this.caughtT = -1;
         this.caughtById = -1;
         this.caughtSide = null;
@@ -233,7 +253,7 @@ export class World {
       case "newLine":
         for (const v of this.views.values()) this.release(v.rig);
         this.views.clear();
-        for (const c of this.crowd) this.scene.remove(c.rig.root);
+        for (const c of this.crowd) this.release(c.rig);
         this.crowd = [];
         this.arrivalT = -1;
         this.showGate(false);
@@ -254,91 +274,94 @@ export class World {
 
   private applyTheme(theme: Theme) {
     this.theme = theme;
-    this.scene.background = new THREE.Color(theme.sky);
-    this.scene.fog = new THREE.Fog(theme.sky, 9, 19);
-    (this.ground.material as THREE.MeshLambertMaterial).color.setHex(theme.ground);
-    (this.sidewalkL.material as THREE.MeshLambertMaterial).color.setHex(theme.sidewalk);
-    // 양옆 소품: 건물·가판대 블록을 테마 색으로
+    const sc = buildScenery(theme);
+    this.scenery = sc;
+    const L = sc.light;
+    this.scene.background = new THREE.Color(L.fog);
+    this.scene.fog = new THREE.Fog(L.fog, L.fogNear, L.fogFar);
+    this.hemi.color.setHex(L.hemiSky);
+    this.hemi.groundColor.setHex(L.hemiGround);
+    this.hemi.intensity = L.hemi;
+    this.sun.color.setHex(L.sunColor);
+    this.sun.intensity = L.sun;
+    this.fill.intensity = L.fill;
+    this.renderer.toneMappingExposure = L.exposure;
+    // 배경 블록 교체
     this.props.clear();
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    const awning = new THREE.BoxGeometry(1, 0.08, 0.6);
-    for (let i = 0; i < 18; i++) {
-      for (const side of [-1, 1]) {
-        const c = theme.propColors[(i + (side > 0 ? 1 : 0)) % theme.propColors.length];
-        const h = 1.6 + ((i * 37 + side * 11) % 5) * 0.35;
-        const b = new THREE.Mesh(box, toon(c));
-        b.scale.set(1.4, h, 1.9);
-        b.position.set(side * 3.4, h / 2, -i * 2.2);
-        b.userData.baseZ = -i * 2.2;
-        this.props.add(b);
-        const a = new THREE.Mesh(awning, toon(0xffffff));
-        a.scale.set(1.5, 1, 1);
-        a.position.set(side * 2.55, 1.3, -i * 2.2);
-        a.rotation.z = side * -0.35;
-        a.userData.baseZ = -i * 2.2;
-        this.props.add(a);
-        if (i % 2 === 0) this.addDecor(theme, side, -i * 2.2, i);
+    this.swayers = [];
+    for (const b of sc.blocks) {
+      this.props.add(b);
+      b.traverse((o) => {
+        if (o.userData.sway !== undefined) this.swayers.push(o);
+      });
+    }
+    if (this.ground) this.scene.remove(this.ground);
+    this.ground = sc.ground;
+    this.scene.add(this.ground);
+    // 떠다니는 꽃잎·하트·색종이
+    if (this.motes) {
+      this.scene.remove(this.motes);
+      this.motes.geometry.dispose();
+      this.motes = null;
+    }
+    const P = sc.particles;
+    if (P) {
+      const N = 46;
+      const pos = new Float32Array(N * 3);
+      const col = new Float32Array(N * 3);
+      this.moteV = [];
+      const c = new THREE.Color();
+      for (let i = 0; i < N; i++) {
+        const side = i % 2 ? 1 : -1;
+        pos[i * 3] = side * (1.4 + Math.random() * 1.6);
+        pos[i * 3 + 1] = Math.random() * 3.2;
+        pos[i * 3 + 2] = this.camZ + 4 - Math.random() * 20;
+        c.setHex(P.colors[i % P.colors.length]);
+        col.set([c.r, c.g, c.b], i * 3);
+        this.moteV.push(Math.random() * 6, 0.6 + Math.random() * 0.8);
       }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      this.motes = new THREE.Points(
+        geo,
+        new THREE.PointsMaterial({ map: P.tex, size: P.size, vertexColors: true, transparent: true, alphaTest: 0.2, depthWrite: false, fog: true }),
+      );
+      this.motes.userData = { fall: P.fall, sway: P.sway };
+      this.motes.frustumCulled = false;
+      this.scene.add(this.motes);
     }
   }
 
-  /** 테마별 양옆 장식(포스터·풍선·세일 현수막·화장실 표지판) */
-  private addDecor(theme: Theme, side: number, z: number, i: number) {
-    const add = (m: THREE.Object3D) => {
-      m.userData.baseZ = z;
-      this.props.add(m);
-    };
-    switch (theme.decor) {
-      case "poster": {
-        const poster = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.1), toon(theme.accent, 0x331133));
-        poster.position.set(side * 2.68, 2.1, z);
-        poster.rotation.y = (-side * Math.PI) / 2;
-        add(poster);
-        break;
-      }
-      case "balloon": {
-        const g = new THREE.Group();
-        const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.9, 4), toon(0x555555));
-        stick.position.y = 0.45;
-        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), toon(theme.propColors[i % theme.propColors.length], 0x222222));
-        ball.position.y = 1.0;
-        ball.scale.y = 1.15;
-        g.add(stick, ball);
-        g.position.set(side * 2.5, 1.6, z + 0.5);
-        add(g);
-        break;
-      }
-      case "sale": {
-        const banner = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.45), toon(theme.accent, 0x440000));
-        banner.position.set(side * 2.68, 2.3, z);
-        banner.rotation.y = (-side * Math.PI) / 2;
-        add(banner);
-        break;
-      }
-      case "sign": {
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.5), toon(theme.accent, 0x001133));
-        sign.position.set(side * 2.66, 2.2, z);
-        add(sign);
-        break;
-      }
-      default:
-        break;
+  private updateMotes(dt: number) {
+    const m = this.motes;
+    if (!m) return;
+    const pos = m.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const { fall, sway } = m.userData as { fall: number; sway: number };
+    for (let i = 0; i < pos.count; i++) {
+      const ph = (this.moteV[i * 2] += dt * 1.6);
+      const sp = this.moteV[i * 2 + 1];
+      let y = pos.getY(i) - fall * sp * dt;
+      let z = pos.getZ(i);
+      const x = pos.getX(i) + Math.sin(ph) * sway * dt;
+      if (y < 0) y += 3.2;
+      if (y > 3.2) y -= 3.2;
+      // 카메라를 따라 앞뒤로 돌려 쓴다
+      if (z > this.camZ + 4) z -= 20;
+      if (z < this.camZ - 16) z += 20;
+      pos.setXYZ(i, x, y, z);
     }
+    pos.needsUpdate = true;
   }
 
   private showGate(on: boolean) {
     this.gate.clear();
     if (!on) return;
-    const t = this.theme;
     // 줄 맨 앞(목적지 입구). 앞사람들은 이미 입장한 것으로 보고 화면에서 뺀다.
     const frontZ = slotZ(this.game.playerSlot) - SP * 3.2;
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.6, 0.5), toon(t.propColors[0]));
-    wall.position.set(0, 1.3, frontZ - 0.3);
-    const door = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.7, 0.55), toon(0xfff4d6, 0x332200));
-    door.position.set(0, 0.85, frontZ - 0.25);
-    const sign = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.5, 0.2), toon(t.accent));
-    sign.position.set(0, 2.35, frontZ + 0.05);
-    this.gate.add(wall, door, sign);
+    const g = this.scenery.makeGate();
+    g.position.z = frontZ - 0.3;
+    this.gate.add(g);
   }
 
   // ───────── 인물 뷰 ─────────
@@ -350,8 +373,10 @@ export class World {
     this.scene.add(rig.root);
     return rig;
   }
+  /** 장면에서 빼고 인물별로 구운 지오메트리를 해제한다 */
   private release(rig: CharacterRig) {
     this.scene.remove(rig.root);
+    disposeRig(rig);
   }
   private dropView(id: number) {
     const v = this.views.get(id);
@@ -376,7 +401,19 @@ export class World {
     this.time += dt;
 
     // 플레이어 이동: 터치한 쪽으로 반 발짝 비켰다가 틈으로 들어온다(약 0.15초)
-    if (this.moveT < 1) {
+    if (this.caughtSide && this.caughtMoveT <= 1) {
+      // 들킴: 옆으로 비켜 틈 쪽으로 달려가다가 판정자 옆에서 멈춘다(슬로모션 중이라 천천히 보인다)
+      this.caughtMoveT = Math.min(1.01, this.caughtMoveT + dt / 0.28);
+      const t = Math.min(1, this.caughtMoveT);
+      const ez = 1 - (1 - t) * (1 - t);
+      const ex = Math.min(1, t * 2.2);
+      const sideX = this.caughtSide === "left" ? -0.62 : 0.62;
+      this.pz = this.caughtFromZ + (this.caughtZ - this.caughtFromZ) * ez;
+      this.px = this.caughtFromX + (sideX - this.caughtFromX) * (1 - (1 - ex) * (1 - ex));
+    } else if (this.caughtSide) {
+      // 붙잡힌 자세 유지
+      this.pz = this.caughtZ;
+    } else if (this.moveT < 1) {
       this.moveT = Math.min(1, this.moveT + dt / this.moveDur);
       const t = this.moveT;
       const e = t * t * (3 - 2 * t);
@@ -386,8 +423,7 @@ export class World {
       // 틈 메우기로 꼬리가 한 칸 앞으로 걸을 때 플레이어도 따라 걷는다
       const target = slotZ(g.playerSlot);
       this.pz += (target - this.pz) * Math.min(1, dt / (TUNING.gapFillSec * 0.45));
-      if (this.caughtSide) this.px += ((this.caughtSide === "left" ? -0.55 : 0.55) - this.px) * Math.min(1, dt * 18);
-      else this.px *= 0.8;
+      this.px *= 0.8;
     }
     let nx = 0;
     if (this.nudgeT < 1) {
@@ -401,9 +437,27 @@ export class World {
     const sq = Math.sin(this.squash * Math.PI) * 0.18;
     this.player.body.scale.set(1 + sq, 1 - sq, 1 + sq);
     // 비켜 나가는 쪽으로 몸을 기울인다
-    this.player.body.rotation.z = this.moveT < 1 ? (this.moveSide === "left" ? 1 : -1) * 0.25 * Math.sin(Math.PI * this.moveT) : 0;
-    const walking = this.moveT < 1 || Math.abs(slotZ(g.playerSlot) - this.pz) > 0.02;
+    if (this.caughtSide) {
+      // 붙잡혀 몸이 뒤로 젖혀진다
+      const k = Math.min(1, this.caughtMoveT);
+      this.player.body.rotation.z = (this.caughtSide === "left" ? 1 : -1) * 0.3 * (1 - k);
+      this.player.body.rotation.x = 0.35 * k;
+    } else {
+      this.player.body.rotation.z = this.moveT < 1 ? (this.moveSide === "left" ? 1 : -1) * 0.25 * Math.sin(Math.PI * this.moveT) : 0;
+      this.player.body.rotation.x = 0;
+    }
+    const walking = (this.caughtSide ? this.caughtMoveT < 1 : this.moveT < 1) || (!this.caughtSide && Math.abs(slotZ(g.playerSlot) - this.pz) > 0.02);
     this.animateWalk(this.player, walking, 1.6);
+    tickRig(this.player, dt);
+    if (this.caughtSide) {
+      // 붙잡혀 버둥거린다: 두 팔을 위로
+      this.player.armL.rotation.set(0, 0, -2.4 - Math.sin(this.time * 22) * 0.3);
+      this.player.armR.rotation.set(0, 0, 2.4 + Math.sin(this.time * 22 + 1) * 0.3);
+    } else if (!walking) {
+      this.player.armL.rotation.set(0, 0, -ARM_REST);
+      this.player.armR.rotation.set(0, 0, ARM_REST);
+      this.player.body.position.y = Math.sin(this.time * 2.4) * 0.006;
+    }
     if (g.phase === "rush") {
       this.player.body.position.y = Math.abs(Math.sin(this.time * 18)) * 0.08;
       this.glow.visible = true;
@@ -421,11 +475,15 @@ export class World {
     this.camZ += (this.pz - this.camZ) * Math.min(1, dt * 12);
     let camY = this.cam.y;
     let lookAhead = this.cam.ahead;
+    let lookY = this.cam.lookY;
     if (this.arrivalT >= 0) {
       this.arrivalT += dt;
       const k = Math.min(1, this.arrivalT / 1.2);
-      camY += k * 0.8;
-      lookAhead -= k * 2.5;
+      // 도착: 카메라를 낮추고 입구 간판까지 올려다본다
+      const e = k * k * (3 - 2 * k);
+      camY -= e * 2.2;
+      lookAhead += e * 0.6;
+      lookY += e * 1.3;
     }
     this.shake *= Math.pow(0.001, dt);
     const sx = (Math.random() - 0.5) * this.shake;
@@ -438,17 +496,18 @@ export class World {
       this.camera.updateProjectionMatrix();
     }
     this.camera.position.set(sx, camY + sy, this.camZ + this.cam.back);
-    this.camera.lookAt(0, this.cam.lookY, this.camZ - lookAhead);
+    this.camera.lookAt(0, lookY, this.camZ - lookAhead);
 
-    // 바닥·소품 재배치(무한 스크롤)
-    this.ground.position.z = this.camZ - 30;
-    this.sidewalkL.position.z = this.sidewalkR.position.z = this.camZ - 30;
-    const span = 18 * 2.2;
+    // 바닥·배경 블록 재배치(무한 스크롤). 바닥은 무늬 한 장 길이 단위로 맞춰 움직여 무늬가 미끄러지지 않는다
+    if (this.ground) this.ground.position.z = Math.round((this.camZ - 22) / GROUND_TILE) * GROUND_TILE;
+    const span = SPAN;
     for (const o of this.props.children) {
       const base = o.userData.baseZ as number;
       const rel = ((base - this.camZ - 6) % span + span) % span;
       o.position.z = this.camZ + 6 - span + rel;
     }
+    for (const o of this.swayers) o.rotation.z = Math.sin(this.time * 1.3 + (o.userData.sway as number)) * 0.06;
+    this.updateMotes(dt);
 
     this.syncPersons(dt);
     this.syncGaps();
@@ -457,10 +516,17 @@ export class World {
     this.updateSparkles(dt);
   }
 
+  /** 종종걸음: 다리·팔을 번갈아 흔들고 몸이 통통 튄다 */
   private animateWalk(rig: CharacterRig, walking: boolean, speed: number) {
-    const a = walking ? Math.sin(this.time * 14 * speed) * 0.5 : 0;
+    const ph = this.time * 14 * speed;
+    const a = walking ? Math.sin(ph) * 0.6 : 0;
     rig.legL.rotation.x += (a - rig.legL.rotation.x) * 0.4;
     rig.legR.rotation.x += (-a - rig.legR.rotation.x) * 0.4;
+    if (walking) {
+      rig.armL.rotation.x = -a * 0.7;
+      rig.armR.rotation.x = a * 0.7;
+      rig.body.position.y = Math.abs(Math.sin(ph)) * 0.045;
+    }
   }
 
   private syncPersons(dt: number) {
@@ -485,16 +551,20 @@ export class World {
       v.z += (tz - v.z) * Math.min(1, dt / 0.09);
       v.rig.root.position.set(Math.sin(per.id * 12.9898) * 0.06, 0, v.z);
       this.animateWalk(v.rig, walking, 1);
-      this.poseHead(v, per, dt, judges.has(per.slot));
+      this.poseHead(v, per, dt, judges.has(per.slot), walking);
+      tickRig(v.rig, dt);
       if (per.id === this.caughtById) {
-        // 들킨 상대가 뒤돌아 플레이어를 노려본다
+        // 들킨 상대가 끼어드는 플레이어 쪽(옆 뒤)으로 몸을 돌려 붙잡는다
         const r = v.rig.root.rotation;
-        r.y += (Math.PI - r.y) * Math.min(1, dt * 14);
+        const face = this.caughtSide === "right" ? -Math.PI * 0.75 : Math.PI * 0.75;
+        r.y += (face - r.y) * Math.min(1, dt * 14);
         v.rig.headPivot.rotation.y *= 0.7;
-        v.rig.arrow.visible = false;
-        v.rig.armR.rotation.x = -1.6; // 손가락질
+        v.rig.body.rotation.y *= 0.7;
+        v.rig.armL.rotation.set(1.45, 0, -0.25); // 두 팔을 앞으로 뻗어 붙잡는다
+        v.rig.armR.rotation.set(1.45, 0, 0.25);
+        if (v.rig.state.expr !== "angry") setExpression(v.rig, "angry");
         this.exclaim.visible = true;
-        this.exclaim.position.set(v.rig.root.position.x, 2.4 + Math.abs(Math.sin(this.time * 12)) * 0.08, v.z);
+        this.exclaim.position.set(v.rig.root.position.x, 1.75 + Math.abs(Math.sin(this.time * 12)) * 0.08, v.z);
       } else if (v.rig.root.rotation.y !== 0) {
         v.rig.root.rotation.y = 0;
       }
@@ -507,59 +577,59 @@ export class World {
     }
   }
 
-  private poseHead(v: PersonView, per: Person, dt: number, judge: boolean) {
+  private poseHead(v: PersonView, per: Person, dt: number, _judge: boolean, walking: boolean) {
     const rig = v.rig;
     let yaw = 0;
     let pitch = 0;
     let tilt = 0;
-    const arrow = rig.arrow;
-    arrow.visible = true;
-    // 판정자(틈 바로 뒷사람)의 화살표는 크고 진하게, 나머지는 작고 흐리게
-    arrow.material = judge ? ARROW_MATS.normal : ARROW_MATS.dim;
-    const as = judge ? 1.25 : 0.85;
-    arrow.scale.set(as, as, as);
-    arrow.position.y = judge ? 1.62 : 1.45;
-    arrow.renderOrder = judge ? 30 : 10;
+    // 시선 화살표는 쓰지 않는다: 얼굴(코·눈) 방향만 보고 판단하게 한다
+    rig.arrow.visible = false;
     rig.phone.visible = per.phone;
+    if (!walking) rig.armL.rotation.set(0, 0, -ARM_REST); // 붙잡기 자세 등을 되돌린다
+    rig.armL.rotation.z = -ARM_REST;
     if (per.gaze === "phone") {
+      // 휴대폰을 얼굴 앞 옆으로 들고 내려다본다(위에서도 화면 불빛이 보인다)
       pitch = 0.5;
       yaw = 0.25;
-      arrow.visible = false;
-      rig.armR.rotation.x = -1.1;
-      rig.armR.rotation.z = 0.25;
+      rig.armR.rotation.set(1.2, 0, 0.5);
     } else {
-      rig.armR.rotation.x = 0;
-      rig.armR.rotation.z = -0.25;
-      if (per.gaze === "front") {
-        arrow.visible = false;
-      } else {
-        yaw = per.gaze === "left" ? HEAD_TURN : -HEAD_TURN;
-        arrow.scale.x = per.gaze === "left" ? -as : as;
-      }
+      if (!walking) rig.armR.rotation.x = 0;
+      rig.armR.rotation.z = ARM_REST;
+      if (per.gaze === "left" || per.gaze === "right") yaw = per.gaze === "left" ? HEAD_TURN : -HEAD_TURN;
       if (per.nextGaze) {
-        // 예고 동작: 고개를 새 방향으로 살짝 돌리고 화살표가 깜빡인다
+        // 예고 동작: 고개를 새 방향으로 살짝 돌리며 머리를 떤다
         const k = 1 - Math.max(0, per.telegraphT) / TUNING.telegraphSec;
         const toward = per.nextGaze === "left" ? HEAD_TURN : -HEAD_TURN;
         yaw = yaw + (toward - yaw) * 0.35 * k;
         tilt = Math.sin(this.time * 40) * 0.05;
-        if (judge) arrow.material = Math.floor(this.time * 20) % 2 === 0 ? ARROW_MATS.telegraph : ARROW_MATS.normal;
       }
     }
     const hp = rig.headPivot.rotation;
     hp.y += (yaw - hp.y) * Math.min(1, dt * 30);
     hp.x += (pitch - hp.x) * Math.min(1, dt * 20);
     hp.z = tilt;
+    // 몸통도 보는 쪽으로 살짝 튼다(실루엣으로도 방향이 읽히게)
+    const bodyYaw = Math.max(-1, Math.min(1, yaw / HEAD_TURN)) * BODY_TURN * (per.gaze === "phone" ? 0 : 1);
+    rig.body.rotation.y += (bodyYaw - rig.body.rotation.y) * Math.min(1, dt * 20);
     v.bob += dt;
-    rig.body.position.y = Math.sin(v.bob * 2.2) * 0.008;
+    // 숨쉬기: 몸이 살짝 부풀었다 줄어든다
+    if (!walking) rig.body.position.y = 0;
+    const br = Math.sin(v.bob * 2.4) * 0.012;
+    rig.body.scale.set(1 - br * 0.5, 1 + br, 1 - br * 0.5);
   }
 
   // 틈 표시: 줄에 가려지지 않게 머리 위 높이에 떠 있는 고리로, 항상 위에 그린다
   private gapMat = new THREE.MeshBasicMaterial({ color: 0x3fd0ff, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false });
   private safeMat = new THREE.MeshBasicMaterial({ color: 0x4cd964, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false });
-  private discMat = new THREE.MeshBasicMaterial({ color: 0x191f28, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false });
-  private discGeo = new THREE.CircleGeometry(0.22, 24);
   private goldMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false });
   private gapGeo = new THREE.RingGeometry(0.22, 0.34, 24);
+  // 바닥 표시: 틈 자리 바닥에 빛나는 원(사람에게는 가려진다)
+  private floorGeo = new THREE.RingGeometry(0.18, 0.42, 28);
+  private floorMats = {
+    gap: new THREE.MeshBasicMaterial({ color: 0x3fd0ff, transparent: true, opacity: 0.75, depthWrite: false }),
+    safe: new THREE.MeshBasicMaterial({ color: 0x4cd964, transparent: true, opacity: 0.75, depthWrite: false }),
+    gold: new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.8, depthWrite: false }),
+  };
   private ticketGeo = new THREE.BoxGeometry(0.34, 0.2, 0.02);
   private ticketMat = new THREE.MeshBasicMaterial({ color: 0xffb800, depthTest: false });
 
@@ -572,16 +642,11 @@ export class World {
       if (!m) {
         m = new THREE.Mesh(this.gapGeo, gap.golden ? this.goldMat : this.gapMat);
         m.renderOrder = 20;
-        // 고리 안: 틈 뒷사람의 시선 화살표(이 틈의 판정 기준)
-        const disc = new THREE.Mesh(this.discGeo, this.discMat);
-        disc.renderOrder = 21;
-        m.add(disc);
-        const ar = new THREE.Mesh(ARROW_GEO, ARROW_MATS.normal);
-        ar.renderOrder = 22;
-        ar.position.z = 0.001;
-        ar.name = "arrow";
-        m.add(ar);
         this.scene.add(m);
+        const floor = new THREE.Mesh(this.floorGeo, gap.golden ? this.floorMats.gold : this.floorMats.gap);
+        floor.rotation.x = -Math.PI / 2;
+        this.scene.add(floor);
+        m.userData.floor = floor;
         this.gapMarkers.set(gap.id, m);
         if (gap.golden) {
           const tk = new THREE.Mesh(this.ticketGeo, this.ticketMat);
@@ -590,7 +655,7 @@ export class World {
         }
       }
       const z = slotZ(gap.slot);
-      m.position.set(0, 2.0, z);
+      m.position.set(0, GAP_MARK_Y, z);
       m.quaternion.copy(this.camera.quaternion);
       const open = Math.min(1, gap.age / TUNING.gapOpenSec);
       // 메워지기 직전에는 고리가 빠르게 깜빡여 남은 시간을 알린다
@@ -599,25 +664,22 @@ export class World {
       const pulse = (0.6 + 0.4 * open) * (1 + Math.sin(this.time * (late ? 26 : 10)) * 0.08);
       m.scale.setScalar(pulse);
       const judge = g.persons.get(gap.slot - 1);
-      const ar = m.getObjectByName("arrow") as THREE.Mesh;
       if (!gap.golden) m.material = judge?.gaze === "phone" ? this.safeMat : this.gapMat;
-      if (!judge || judge.gaze === "phone" || judge.gaze === "front") {
-        ar.visible = false;
-      } else {
-        ar.visible = true;
-        ar.scale.set(judge.gaze === "left" ? -1 : 1, 1, 1);
-        ar.material = judge.nextGaze && Math.floor(this.time * 20) % 2 === 0 ? ARROW_MATS.telegraph : ARROW_MATS.normal;
-      }
+      const floor = m.userData.floor as THREE.Mesh;
+      floor.position.set(0, 0.02, z);
+      floor.scale.setScalar(0.5 + 0.5 * open);
+      if (!gap.golden) floor.material = judge?.gaze === "phone" ? this.floorMats.safe : this.floorMats.gap;
       const tk = this.ticketMeshes.get(gap.id);
       if (tk) {
         tk.renderOrder = 21;
-        tk.position.set(0, 2.0 + Math.sin(this.time * 5) * 0.06, z);
+        tk.position.set(0, GAP_MARK_Y + 0.55 + Math.sin(this.time * 5) * 0.06, z);
         tk.rotation.y = this.time * 3;
       }
     }
     for (const [id, m] of this.gapMarkers) {
       if (!seen.has(id)) {
         this.scene.remove(m);
+        this.scene.remove(m.userData.floor as THREE.Mesh);
         this.gapMarkers.delete(id);
         const tk = this.ticketMeshes.get(id);
         if (tk) {
@@ -644,11 +706,7 @@ export class World {
         bottomColor: (i * 5) % 8,
         height: 1,
       };
-      const rig = buildCharacter(look, this.theme.topColors);
-      rig.arrow.visible = false;
-      // 화난 얼굴: 머리를 붉게
-      const head = rig.headPivot.children[0] as THREE.Mesh;
-      head.material = toon(0xff8a7a);
+      const rig = buildCharacter(look, this.theme.topColors, undefined, { angry: true });
       this.scene.add(rig.root);
       const row = i < 5 ? 0 : 1;
       rig.root.scale.setScalar(0.85);
@@ -656,7 +714,7 @@ export class World {
     }
     while (this.crowd.length > want) {
       const c = this.crowd.pop()!;
-      this.scene.remove(c.rig.root);
+      this.release(c.rig);
     }
     const target = g.phase === "over" && g.overReason === "nunchi" ? 1.15 : g.nunchiActive ? g.nunchi : 0;
     this.crowdNear += (target - this.crowdNear) * Math.min(1, dt * 6);
@@ -666,9 +724,11 @@ export class World {
       c.phase += dt * (6 + this.crowdNear * 8);
       const jump = Math.abs(Math.sin(c.phase)) * (0.08 + this.crowdNear * 0.15);
       c.rig.root.position.set(c.ox, jump, this.camZ + dist + c.row * 0.45);
-      c.rig.armL.rotation.z = 0.25 + Math.sin(c.phase * 1.3) * 0.9; // 주먹 흔들기
-      c.rig.armR.rotation.z = -0.25 - Math.sin(c.phase * 1.1) * 0.9;
       this.animateWalk(c.rig, true, 1.2);
+      // 주먹을 머리 위로 흔든다
+      c.rig.armL.rotation.set(0, 0, -2.5 - Math.sin(c.phase * 1.3) * 0.35);
+      c.rig.armR.rotation.set(0, 0, 2.5 + Math.sin(c.phase * 1.1) * 0.35);
+      tickRig(c.rig, dt);
     }
   }
 
@@ -682,7 +742,7 @@ export class World {
     }
     this.flyers = this.flyers.filter((f) => {
       if (f.t > 1.6) {
-        this.scene.remove(f.rig.root);
+        this.release(f.rig);
         return false;
       }
       return true;

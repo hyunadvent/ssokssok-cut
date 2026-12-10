@@ -47,6 +47,11 @@ let paused = false;
 let timeScale = 1;
 let slowT = 0;
 let heartT = 0;
+/** 판정자를 따라다니는 항의 말풍선 */
+let followBubble: { el: HTMLElement; slot: number } | null = null;
+/** 시작 카운트다운 남은 시간(초). 0 이하면 진행 중이 아님. 일시정지 중에는 멈춘다 */
+let countT = 0;
+const COUNT_SEC = 3;
 /** 일반 / 오늘의 줄 */
 let mode: "normal" | "daily" = "normal";
 let dailyInfo: DailyInfo | null = null;
@@ -107,8 +112,9 @@ function onGameEvent(e: GameEvent) {
       haptic("error");
       sfx.caught();
       slowT = 0.7;
-      const p = world.project(e.by.slot, 2.7);
-      ui.bubble(e.line, p.x, p.y, 1400);
+      const p = world.project(e.by.slot, 2.0);
+      // 카메라가 붙잡히는 플레이어를 따라가도 말풍선은 판정자 머리 위에 붙어 있게 한다
+      followBubble = { el: ui.bubble(e.line, p.x, p.y, 1400), slot: e.by.slot };
       setTimeout(() => showGameOver(), 900);
       break;
     }
@@ -123,7 +129,7 @@ function onGameEvent(e: GameEvent) {
     case "pardon": {
       haptic("success");
       sfx.combo();
-      const p = world.project(e.by.slot, 2.7);
+      const p = world.project(e.by.slot, 2.0);
       if (e.kind === "panda") {
         ui.bubble("귀여우니까 봐줄게요…", p.x, p.y, 1400);
         ui.floatText("판다라서 봐줬어요!", ps.x, ps.y - 0.12, "perfect");
@@ -153,7 +159,7 @@ function onGameEvent(e: GameEvent) {
 // ───────── 입력: 화면 좌/우 절반 전체가 터치 영역 ─────────
 
 function tap(side: Side) {
-  if (screen !== "play" || paused) return;
+  if (screen !== "play" || paused || countT > 0) return; // 카운트다운 중 입력은 무시
   ui.flashHint(side);
   game.tap(side);
 }
@@ -295,6 +301,33 @@ function startPlay() {
     setTimeout(() => ui.hideBanner(), 1600);
   }
   track("game_start", { character: profile.selected, mode, items: profile.phoneItems });
+  startCountdown();
+}
+
+/** 3·2·1 → 시작! 직후 첫 틈이 생긴다 */
+function startCountdown() {
+  countT = COUNT_SEC;
+  ui.countdown(COUNT_SEC);
+  sfx.countdown(COUNT_SEC);
+  haptic("tickWeak");
+}
+
+function updateCountdown(dt: number) {
+  if (countT <= 0) return;
+  const before = Math.ceil(countT);
+  countT -= dt;
+  const now = Math.ceil(countT);
+  if (countT <= 0) {
+    countT = 0;
+    ui.countdown(0);
+    sfx.countdown(0);
+    haptic("tickMedium");
+    if (screen === "play") game.start(0.05);
+  } else if (now !== before) {
+    ui.countdown(now);
+    sfx.countdown(now);
+    haptic("tickWeak");
+  }
 }
 
 function showGameOver() {
@@ -457,6 +490,7 @@ function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (!paused) {
+    updateCountdown(dt);
     if (slowT > 0) {
       slowT -= dt;
       timeScale = 0.3;
@@ -479,6 +513,12 @@ function frame(now: number) {
     } else heartT = 0;
   }
   world.render();
+  if (followBubble) {
+    if (followBubble.el.isConnected) {
+      const p = world.project(followBubble.slot, 2.0);
+      Ui.placeBubble(followBubble.el, p.x, p.y);
+    } else followBubble = null;
+  }
   requestAnimationFrame(frame);
 }
 

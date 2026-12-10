@@ -136,13 +136,19 @@ export class Ui {
     setTimeout(() => el.remove(), 850);
   }
 
-  bubble(text: string, x: number, y: number, ms = 1600) {
+  bubble(text: string, x: number, y: number, ms = 1600): HTMLElement {
     const el = h(`<div class="bubble"></div>`);
     el.textContent = text;
-    el.style.left = `${Math.min(0.8, Math.max(0.2, x)) * 100}%`;
-    el.style.top = `${y * 100}%`;
+    Ui.placeBubble(el, x, y);
     this.root.append(el);
     setTimeout(() => el.remove(), ms);
+    return el;
+  }
+
+  /** 말풍선을 화면 좌표(0..1)로 옮긴다(따라다니는 말풍선용) */
+  static placeBubble(el: HTMLElement, x: number, y: number) {
+    el.style.left = `${Math.min(0.8, Math.max(0.2, x)) * 100}%`;
+    el.style.top = `${y * 100}%`;
   }
 
   showBanner(title: string, sub = "", gold = false, rush = false) {
@@ -166,7 +172,7 @@ export class Ui {
     this.tutorial?.remove();
     this.tutorial = null;
     if (!on) return;
-    this.tutorial = h(`<div class="tutorial">틈 뒷사람이 <b>보는 방향의 반대쪽</b>을 눌러 쏙 끼어드세요.<br/>고리 안 화살표가 그 사람의 시선이에요. 초록 고리는 어느 쪽이든 안전해요.</div>`);
+    this.tutorial = h(`<div class="tutorial">틈 뒷사람이 <b>보는 방향의 반대쪽</b>을 눌러 쏙 끼어드세요.<br/>코가 향한 쪽이 그 사람이 보는 쪽이에요. 초록 고리는 어느 쪽이든 안전해요.</div>`);
     this.root.append(this.tutorial);
   }
 
@@ -430,6 +436,15 @@ export class Ui {
       if (e.target === el) close();
     });
     this.root.append(el);
+  }
+
+  /** 카운트다운 숫자(0이면 "시작!") */
+  countdown(n: number) {
+    this.root.querySelector(".countdown")?.remove();
+    const el = h(`<div class="countdown${n === 0 ? " go" : ""}" aria-live="assertive"></div>`);
+    el.textContent = n > 0 ? String(n) : "시작!";
+    this.root.append(el);
+    setTimeout(() => el.remove(), n > 0 ? 950 : 700);
   }
 
   toast(text: string, ms = 2000) {

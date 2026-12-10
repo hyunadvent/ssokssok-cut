@@ -757,3 +757,31 @@ body {
     transform: translate(-50%, -8px);
   }
 }
+
+/* ───────── 시작 카운트다운 ───────── */
+.countdown {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  font-size: 96px;
+  font-weight: 700;
+  color: #fff;
+  -webkit-text-stroke: 3px var(--color-text-strong);
+  text-shadow: 0 6px 0 var(--color-text-strong);
+  pointer-events: none;
+  animation: countPop 0.95s ease-out forwards;
+}
+
+.countdown.go {
+  font-size: 64px;
+  color: var(--gold);
+  animation-duration: 0.7s;
+}
+
+@keyframes countPop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.8); }
+  20% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.85); }
+}

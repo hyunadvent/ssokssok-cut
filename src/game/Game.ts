@@ -167,10 +167,11 @@ export class Game {
     for (const fn of this.listeners) fn(e);
   }
 
-  start() {
+  /** @param firstGapSec 첫 틈이 생기기까지(카운트다운 뒤에는 바로 생기게 짧게 준다) */
+  start(firstGapSec = 0.8) {
     if (this.phase !== "ready") return;
     this.phase = "playing";
-    this.spawnT = 0.8;
+    this.spawnT = firstGapSec;
     this.emit({ type: "start" });
   }
 

@@ -16,7 +16,7 @@ npm run deploy
 | `src/config/tuning.json` | 난이도 곡선·조정 파라미터 전부(빌드 없이 값만 바꿔 조정) |
 | `src/game/Game.ts` | 핵심 규칙(줄·틈·시선·판정·눈치 바·콤보·황금 티켓·줄 도착). 렌더링과 분리된 순수 로직 |
 | `src/game/themes.ts` | 테마 줄 5종(기본 2종 + 코인 해금 3종): 배경색·복장색·장식·항의 대사·가격 |
-| `src/render/` | Three.js 장면, 파츠 조합 캐릭터, 카메라, 추격 군중, 연출 |
+| `src/render/` | Three.js 장면(`World`), 2등신 치비 캐릭터·표정(`characters`), 테마별 거리 배경·바닥·소품(`scenery`, 캔버스로 그린 텍스처), 카메라, 추격 군중, 연출 |
 | `src/ui/Ui.ts` | HUD·타이틀·게임 오버·결과 화면(DOM) |
 | `src/platform/sdk.ts` | SDK 래퍼(Storage, 리더보드, 햅틱, 광고, Safe Area, 분석, 화면 방향). 실패해도 게임이 멈추지 않음 |
 | `src/platform/iap.ts` | 인앱 결제(비소모품): 상품 목록, 구매, 미결 주문 복구, 완료 주문 복원 |
