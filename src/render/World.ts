@@ -23,6 +23,13 @@ const SHOW_PLAYER_X = -0.28;
 const HEAD_TURN = Math.PI * 0.52; // 몸을 BODY_TURN만큼 같이 돌리므로 합쳐서 약 125°
 /** 고개와 함께 몸통도 살짝 튼다 */
 const BODY_TURN = 0.55;
+/** 옆을 볼 때 턱을 드는 최대 각도(사람마다 0~이 값 사이) */
+const CHIN_UP = 0.3;
+/** 사람 id로 정해지는 0..1 값(같은 사람은 늘 같은 정도로 든다) */
+const chinRand = (id: number) => {
+  const x = Math.sin(id * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
 
 function canvasTex(w: number, h: number, draw: (x: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const c = document.createElement("canvas");
@@ -1311,7 +1318,8 @@ export class World {
       if (per.gaze === "left" || per.gaze === "right") {
         yaw = per.gaze === "left" ? HEAD_TURN : -HEAD_TURN;
         // 옆을 볼 때 턱을 살짝 들어, 위에서 내려다보는 카메라에 얼굴이 더 넓게 보이게 한다
-        pitch = 0.3; // 회전 순서가 YXZ라 + 가 턱을 드는 쪽
+        // 턱을 드는 정도는 사람마다 다르다: 0(오늘 처음, 들지 않음) ~ 0.3(지금 기본값). 회전 순서가 YXZ라 + 가 턱을 드는 쪽
+        pitch = CHIN_UP * chinRand(per.id);
       }
       if (per.nextGaze) {
         // 예고 동작: 고개를 새 방향으로 살짝 돌리며 머리를 떤다
