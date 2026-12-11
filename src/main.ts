@@ -65,9 +65,39 @@ function newGame() {
   world.setPlayerSkin(profile.selected);
   world.attach(game);
   game.on(onGameEvent);
+  hitstopT = visSlowT = 0;
+  setupGoals();
 }
 
 let lastMult = 1;
+/** 화면만 멈춤(Perfect) / 화면만 느리게(간발) 남은 시간. 게임 규칙 시간에는 영향을 주지 않는다 */
+let hitstopT = 0;
+let visSlowT = 0;
+
+/** 이번 판 목표: 최고 기록과 다음 칭호. 줄 위 깃발로 보여 주고, 넘는 순간 한 번 축하한다 */
+let goals: { count: number; label: string; kind: "best" | "title"; done: boolean }[] = [];
+
+function setupGoals() {
+  const best = mode === "daily" && dailyInfo ? (profile.daily.date === dailyInfo.date ? profile.daily.bestCount : 0) : profile.bestCount;
+  goals = [];
+  // 첫 판(기록 0)에는 '최고 기록' 깃발을 꽂지 않는다
+  if (best > 0) goals.push({ count: best + 1, label: mode === "daily" ? "오늘 최고" : "내 최고", kind: "best", done: false });
+  const nt = nextTitle(profile.bestCount);
+  if (nt) goals.push({ count: nt.def.min, label: nt.def.name, kind: "title", done: false });
+  world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
+}
+
+/** 목표 인원을 넘었는지 본다(새치기·질주·어깨빵 뒤) */
+function checkGoals() {
+  for (const g of goals) {
+    if (g.done || game.count < g.count) continue;
+    g.done = true;
+    world.clearGoal(g.kind);
+    haptic("confetti");
+    sfx.milestone();
+    ui.milestone(g.kind === "best" ? "신기록!" : `칭호 달성: ${g.label}`);
+  }
+}
 
 function onGameEvent(e: GameEvent) {
   const ps = world.playerScreen();
@@ -91,8 +121,22 @@ function onGameEvent(e: GameEvent) {
       } else {
         ui.floatText(`+${Math.floor(e.gained)}`, land.x, land.y);
       }
-      if (!e.perfect && lastMult > 1) ui.floatText("콤보 끊김", land.x, land.y - 0.06, "broken");
+      if (!e.perfect && lastMult > 1) ui.floatText("콤보 끊김", land.x, land.y - (e.nearMiss ? 0.13 : 0.06), "broken");
       lastMult = e.mult;
+      // 손맛: Perfect는 화면만 아주 잠깐 멈추고, 간발은 화면만 잠깐 느려진다(규칙 시간은 그대로 흐른다)
+      if (e.perfect) hitstopT = Math.max(hitstopT, TUNING.hitstopSec);
+      if (e.nearMiss) {
+        visSlowT = Math.max(visSlowT, TUNING.nearMissSlowSec);
+        sfx.nearMiss();
+        haptic("basicMedium");
+        ui.floatText(`간발! +${TUNING.nearMissBonus}`, land.x, land.y - 0.07, "near");
+      }
+      if (e.perfect && TUNING.perfectMilestones.includes(streak)) {
+        haptic("confetti");
+        sfx.milestone();
+        ui.milestone(`Perfect ${streak}연속!`);
+      }
+      checkGoals();
       break;
     }
     case "tapIgnored":
@@ -109,6 +153,7 @@ function onGameEvent(e: GameEvent) {
     case "rushBlast":
       haptic("tap");
       sfx.blast(game.rushCount);
+      checkGoals();
       break;
     case "rushEnd":
       bgm.setRush(false);
@@ -177,6 +222,7 @@ function onGameEvent(e: GameEvent) {
       const land = world.restScreen(1.75);
       ui.comboPop(`어깨빵! +${Math.floor(e.gained)}`, land.x, land.y - 0.02);
       track("skill", { kind: "shove", passed: e.passed.length });
+      checkGoals();
       break;
     }
     case "skillBird":
@@ -643,7 +689,16 @@ function frame(now: number) {
     } else timeScale = 1;
     const sdt = dt * timeScale;
     game.update(sdt);
-    world.update(sdt);
+    // 화면 연출 시간: 멈춤·느려짐은 렌더에만 적용한다(판정·눈치 바·틈 수명은 sdt 그대로)
+    let wdt = sdt;
+    if (hitstopT > 0) {
+      hitstopT -= dt;
+      wdt = 0;
+    } else if (visSlowT > 0) {
+      visSlowT -= dt;
+      wdt = sdt * 0.35;
+    }
+    world.update(wdt);
     if (screen === "play" || screen === "over") ui.update(game);
     ui.tapGuide(screen === "play" && countT <= 0 ? world.tapGuide() : null);
     // 첫 새치기 전 마지막 5초는 마감 카운트를 띄운다

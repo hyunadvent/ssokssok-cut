@@ -1081,6 +1081,80 @@ export class World {
     this.camera.updateProjectionMatrix();
   }
 
+  /** 목표 깃발(최고 기록·다음 칭호): 그 사람을 제치면 목표 인원에 닿는 줄 사람 머리 위에 꽂는다 */
+  private goalFlags: { kind: "best" | "title"; count: number; sprite: THREE.Sprite }[] = [];
+
+  setGoals(goals: { count: number; label: string; kind: "best" | "title" }[]) {
+    for (const f of this.goalFlags) {
+      this.scene.remove(f.sprite);
+      f.sprite.material.map?.dispose();
+      f.sprite.material.dispose();
+    }
+    this.goalFlags = goals.map((g) => {
+      const best = g.kind === "best";
+      const tex = canvasTex(256, 160, (x) => {
+        // 깃대
+        x.fillStyle = "#3d2b1f";
+        x.fillRect(30, 10, 8, 146);
+        // 깃발 천(최고 기록 = 빨강, 칭호 = 보라)
+        x.fillStyle = best ? "#f04452" : "#7a5cff";
+        x.strokeStyle = "rgba(25,31,40,0.9)";
+        x.lineWidth = 6;
+        x.beginPath();
+        x.moveTo(38, 14);
+        x.lineTo(246, 14);
+        x.lineTo(222, 54);
+        x.lineTo(246, 94);
+        x.lineTo(38, 94);
+        x.closePath();
+        x.fill();
+        x.stroke();
+        x.fillStyle = "#fff";
+        x.textAlign = "center";
+        x.textBaseline = "middle";
+        let size = 40;
+        x.font = `bold ${size}px sans-serif`;
+        while (x.measureText(g.label).width > 170 && size > 24) x.font = `bold ${(size -= 2)}px sans-serif`;
+        x.fillText(g.label, 132, 56);
+      });
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+      sprite.scale.set(0.8, 0.5, 1);
+      sprite.center.set(0.13, 0); // 깃대 아래 끝이 기준점
+      sprite.renderOrder = 39;
+      sprite.visible = false;
+      this.scene.add(sprite);
+      return { kind: g.kind, count: g.count, sprite };
+    });
+  }
+
+  /** 넘어선 목표 깃발을 치운다 */
+  clearGoal(kind: "best" | "title") {
+    const f = this.goalFlags.find((x) => x.kind === kind);
+    if (f) f.count = -1;
+  }
+
+  private syncGoals() {
+    if (!this.goalFlags.length) return;
+    const g = this.game;
+    const show = this.sc < 0.05 && (g.phase === "playing" || g.phase === "rush" || g.phase === "ready");
+    // 플레이어 앞사람을 가까운 순서로 세며, 제쳤을 때 누적 인원이 목표에 닿는 사람을 찾는다
+    const ahead: Person[] = [];
+    if (show) for (const per of g.persons.values()) if (per.slot > g.playerSlot && per.slot - g.playerSlot <= FAR_SLOTS) ahead.push(per);
+    ahead.sort((a, b) => a.slot - b.slot);
+    for (const f of this.goalFlags) {
+      const i = f.count - g.count - 1;
+      const per = show && f.count > g.count ? ahead[i] : undefined;
+      const v = per && this.views.get(per.id);
+      if (!v || !v.rig.root.visible) {
+        f.sprite.visible = false;
+        continue;
+      }
+      f.sprite.visible = true;
+      // 판정자 머리 옆 눈 아이콘과 겹치지 않게 머리 위로 높이 띄우고, 살짝 펄럭인다
+      f.sprite.position.set(v.rig.root.position.x, 2.05 + Math.sin(this.time * 3 + f.count) * 0.03, v.z);
+    }
+  }
+
   update(dt: number) {
     const g = this.game;
     this.time += dt;
@@ -1199,6 +1273,7 @@ export class World {
     this.updateMotes(dt);
 
     this.syncPersons(dt);
+    this.syncGoals();
     this.syncGaps();
     this.syncHints();
     this.syncCrowd(dt);

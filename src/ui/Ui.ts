@@ -236,6 +236,18 @@ export class Ui {
     setTimeout(() => el.remove(), 900);
   }
 
+  /** 큰 축하: 화면 테두리가 금빛으로 번쩍이고 위쪽에 큰 글자가 뜬다(앞사람 시선은 가리지 않는 높이) */
+  milestone(text: string) {
+    const glow = h(`<div class="edge-glow" aria-hidden="true"></div>`);
+    const el = h(`<div class="combo-pop milestone"></div>`);
+    el.textContent = text;
+    this.root.append(glow, el);
+    setTimeout(() => {
+      glow.remove();
+      el.remove();
+    }, 1200);
+  }
+
   /** 지난 프레임에 쓴 값(바뀐 것만 DOM에 쓴다) */
   private hudPrev = { count: "", score: "", mult: -1, idle: false, danger: false, nunchi: -1, rush: -1 };
 

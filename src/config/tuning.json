@@ -36,6 +36,13 @@
   "ticketGap": [40, 60],
   "ticketRushSec": 5.0,
   "arrivalCount": 50,
+  "$nearMiss": "아슬아슬 판정('간발!'): 판정자가 고개를 돌리는 중에 들어가거나, 눈치 바가 nearMissNunchi 이상 찬 채로 성공하면 점수 nearMissBonus를 더한다(새치기 인원에는 넣지 않는다)",
+  "nearMissNunchi": 0.85,
+  "nearMissBonus": 1,
+  "$feel": "손맛: Perfect 때 화면만 잠깐 멈춤(hitstopSec, 규칙 시간은 그대로), 간발 때 화면만 잠깐 느리게(nearMissSlowSec), perfectMilestones 연속 Perfect마다 크게 축하",
+  "hitstopSec": 0.045,
+  "nearMissSlowSec": 0.14,
+  "perfectMilestones": [10, 20, 30, 50],
   "maxCutsPerSec": 8,
   "coinPerCut": 1
 }

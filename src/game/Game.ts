@@ -62,7 +62,8 @@ export type GameEvent =
   | { type: "start" }
   | { type: "gapSpawn"; gap: Gap }
   | { type: "gapFill"; gapId: number; filler: Person | null }
-  | { type: "cut"; side: Side; passed: Person[]; fromSlot: number; toSlot: number; perfect: boolean; mult: number; gained: number; golden: boolean }
+  /** nearMiss: 아슬아슬 판정(판정자가 고개 돌리는 중이었거나 눈치 바가 거의 찬 채로 성공) */
+  | { type: "cut"; side: Side; passed: Person[]; fromSlot: number; toSlot: number; perfect: boolean; mult: number; gained: number; golden: boolean; nearMiss: boolean }
   | { type: "tapIgnored"; side: Side }
   | { type: "caught"; side: Side; by: Person; line: string }
   | { type: "nunchiOver"; line: string }
@@ -129,6 +130,8 @@ export class Game {
   mult = 1;
   maxStreak = 0;
   perfects = 0;
+  /** 아슬아슬 판정('간발!') 횟수 */
+  nearMisses = 0;
 
   nunchi = 0; // 0..1
   nunchiActive = false;
@@ -454,7 +457,10 @@ export class Game {
       this.perfectStreak = 0;
     }
     this.mult = comboMultiplier(this.perfectStreak);
-    const gained = n * this.mult;
+    // 아슬아슬: 고개 돌리는 중에 들어갔거나 눈치 바가 거의 찬 채로 성공. 면죄부로 넘어간 건 치지 않는다
+    const nearMiss = !pardoned && (turning || (this.nunchiActive && this.nunchi >= TUNING.nearMissNunchi));
+    if (nearMiss) this.nearMisses++;
+    const gained = n * this.mult + (nearMiss ? TUNING.nearMissBonus : 0);
     this.score += gained;
     this.count += n;
     this.lineCount += n;
@@ -474,7 +480,7 @@ export class Game {
     this.nunchiActive = true;
     this.moveT = TUNING.moveSec;
     this.fillAhead();
-    this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden });
+    this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden, nearMiss });
     this.advanceSkill(side);
 
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();

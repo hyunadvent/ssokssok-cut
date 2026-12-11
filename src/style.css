@@ -674,6 +674,40 @@ body {
   font-size: var(--font-size-subtitle);
 }
 
+/* 간발!: Perfect(금색)와 구분되는 민트색 */
+.float.near {
+  color: #7ff5d6;
+  font-size: 26px;
+  -webkit-text-stroke: 5px #04403a;
+  text-shadow: 0 3px 0 #04403a;
+  animation: perfectPop 0.85s ease-out forwards;
+}
+
+/* 큰 축하: 연속 Perfect 마일스톤·신기록·칭호 달성 */
+.combo-pop.milestone {
+  top: 30%;
+  font-size: var(--font-size-display, 28px);
+  background: linear-gradient(180deg, #ffe066, #f59f00);
+  color: var(--color-text-strong);
+  word-break: keep-all;
+  animation: comboPop 1.2s ease-out forwards;
+  z-index: 5;
+}
+
+.edge-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 6px rgba(255, 212, 59, 0.95), inset 0 0 48px 12px rgba(255, 190, 40, 0.6);
+  animation: edgeGlow 1.1s ease-out forwards;
+}
+
+@keyframes edgeGlow {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 .combo-pop {
   position: absolute;
   top: 22%;
