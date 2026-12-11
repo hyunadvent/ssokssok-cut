@@ -92,6 +92,8 @@ const PHONE_GLOW = (() => {
 // ───────── 기본 지오메트리 ─────────
 
 const HEAD_R = 0.34;
+/** 줄 선 사람(NPC) 가로 배율 */
+const NPC_WIDTH = 1.12;
 /** 눈 좌우 위치(얼굴 파츠와 같은 값. 머리 파츠에서도 쓴다) */
 const EYE_YAW_H = 0.35;
 const lathe = (pts: number[][], seg = 20) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
@@ -972,7 +974,9 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   root.add(arrow);
 
   // 플레이어는 카메라에 가까워 크게 보이므로 조금 작게 둔다
-  root.scale.setScalar(player ? 0.94 : look.height);
+  // 줄 선 사람들은 옆으로 조금 통통하게(폭 12%): 옆을 볼 때 얼굴이 더 넓게 보인다
+  if (player) root.scale.setScalar(0.94);
+  else root.scale.set(look.height * NPC_WIDTH, look.height, look.height);
 
   const skinned = skinify(root, [legL, legR, body, armL, armR, headPivot], [legL, legR, topMesh, armL, armR, head], outline, `${muscle ? "m" : ""}`);
 

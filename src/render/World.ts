@@ -316,7 +316,7 @@ export class World {
   private show = { y: 1.6, d: 8, pitch: 0.2 };
   private rushFov = 0;
   /** 카메라 배치(플레이어 기준). 플레이어가 화면 높이 약 75%에 오도록 맞춘 값 */
-  cam = { y: 6.46, back: 3.77, ahead: 2.72, lookY: 0.4, fov: 48 }; // 내려다보는 각도 약 43°(멀리 있는 틈 뒷사람도 잘 보이게)
+  cam = { y: 5.6, back: 4.2, ahead: 3.0, lookY: 0.4, fov: 48 };
 
   constructor(canvas: HTMLCanvasElement) {
     // 고해상도 폰(DPR 2 이상)은 안티앨리어싱 차이가 거의 안 보이고 비용만 커서 끈다
