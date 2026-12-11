@@ -42,6 +42,8 @@ export interface Person {
   walkT: number;
   /** 고개를 돌리지 못하는 남은 시간(틈이 막 생긴 판정자) */
   lockT: number;
+  /** 예고 동작이 끝난 뒤 이 시간만큼 고개를 고정한다(파랑새를 본 사람) */
+  holdT: number;
   phone: boolean;
   look: Look;
   persona: string;
@@ -256,6 +258,7 @@ export class Game {
       changeT: this.gazeInterval(),
       walkT: 0,
       lockT: 0,
+      holdT: 0,
       phone,
       look,
       persona: r.pick(PERSONAS),
@@ -326,6 +329,7 @@ export class Game {
     if (filler) {
       filler.walkT = TUNING.gapFillSec;
       filler.nextGaze = null;
+      filler.holdT = 0;
       if (!filler.phone) filler.gaze = "front";
     }
     // 같이 걸은 사람들의 예고 동작은 취소(판정 혼선 방지)
@@ -501,6 +505,7 @@ export class Game {
       const per = this.persons.get(s);
       if (!per || per.phone || per.walkT > 0) continue;
       per.lockT = 0;
+      per.holdT = TUNING.birdHoldSec; // 새 쪽으로 돌린 뒤 1초 동안 그대로 본다
       per.nextGaze = side;
       per.telegraphT = 0.1 + (s - p) * 0.08; // 새가 지나가는 속도에 맞춰 차례로
       turned.push(per);
@@ -703,6 +708,10 @@ export class Game {
           per.gaze = per.nextGaze;
           per.nextGaze = null;
           per.changeT = this.gazeInterval();
+          if (per.holdT > 0) {
+            per.lockT = per.holdT;
+            per.holdT = 0;
+          }
         }
         continue;
       }

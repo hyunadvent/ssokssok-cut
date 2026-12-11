@@ -10,16 +10,17 @@ import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, scene
 export const SP = 1.3;
 const slotZ = (s: number) => -s * SP;
 /** 플레이어 앞 몇 칸까지 외곽선·그림자를 그릴지(틈과 판정자는 이 안에서 생긴다) */
-const DETAIL_SLOTS = 9;
+const DETAIL_SLOTS = 6; // 외곽선·그림자를 그리는 앞쪽 칸 수(틈·판정자는 앞 2~8칸 안에 생긴다)
 /** 이보다 앞은 안개에 완전히 묻혀 그리지 않는다 */
-const FAR_SLOTS = 14;
+const FAR_SLOTS = 11; // 이보다 먼 사람은 안개 속이라 그리지 않는다
 /** 타이틀·결과 쇼케이스 카메라 시야각 */
 const SHOW_FOV = 38;
 /** 쇼케이스에서 줄은 오른쪽으로, 플레이어는 왼쪽으로 비켜 선다 */
 const SHOW_LINE_X = 0.62;
 const SHOW_PLAYER_X = -0.28;
 /** 고개 돌림(라디안): 정확히 옆(90°)을 본다. 위에서 내려다보면 옆얼굴(코·눈)이 그 방향으로 튀어나와 보인다 */
-const HEAD_TURN = Math.PI / 2;
+/** 옆을 볼 때 고개 각도. 90°보다 더 돌려 얼굴이 뒤쪽 카메라를 향해 조금 더 보이게 한다 */
+const HEAD_TURN = Math.PI * 0.62;
 /** 고개와 함께 몸통도 살짝 튼다 */
 const BODY_TURN = 0.3;
 
@@ -158,6 +159,8 @@ const WARM_BUDGET_MS = 2;
 /** 한 프레임에 새로 만드는 인물 수(가까운 4칸 안은 제한 없음) */
 const MAKE_PER_FRAME = 4;
 const tmpColor = new THREE.Color();
+const tmpV = new THREE.Vector3();
+const tmpSize2 = new THREE.Vector2();
 /** 꽃잎 재질이 처음부터 map을 갖게 해 셰이더가 바뀌지 않게 한다 */
 const MOTE_DUMMY = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 MOTE_DUMMY.needsUpdate = true;
@@ -283,6 +286,7 @@ export class World {
   private hintGapIds = new Set<number>();
   private hintCount = 0;
   private hintSprites = new Map<number, THREE.Sprite>();
+  private tmpEye = new THREE.Vector3();
   private hintMats = {
     left: World.hintMat("left"),
     right: World.hintMat("right"),
@@ -312,11 +316,15 @@ export class World {
   private show = { y: 1.6, d: 8, pitch: 0.2 };
   private rushFov = 0;
   /** 카메라 배치(플레이어 기준). 플레이어가 화면 높이 약 75%에 오도록 맞춘 값 */
-  cam = { y: 6.77, back: 3.59, ahead: 2.6, lookY: 0.4, fov: 48 }; // 내려다보는 각도 약 46°(멀리 있는 틈 뒷사람도 잘 보이게)
+  cam = { y: 6.46, back: 3.77, ahead: 2.72, lookY: 0.4, fov: 48 }; // 내려다보는 각도 약 43°(멀리 있는 틈 뒷사람도 잘 보이게)
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    // 고해상도 폰(DPR 2 이상)은 안티앨리어싱 차이가 거의 안 보이고 비용만 커서 끈다
+    const dpr = window.devicePixelRatio || 1;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: dpr < 2, powerPreference: "high-performance" });
+    this.maxRatio = Math.min(1.5, dpr);
+    this.ratio = this.maxRatio;
+    this.renderer.setPixelRatio(this.ratio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     // 조명: 위·앞에서 비추는 주광(옆으로 돌린 얼굴이 밝게 보이게) + 카메라 쪽 보조광 + 하늘/바닥 반사광
@@ -397,36 +405,32 @@ export class World {
       x.fillStyle = "#ffffff";
       x.fillText("어디든 OK", 158, 66);
     } else {
-      pill("#ffffff");
+      // 시선 아이콘만: 동그란 말풍선 안의 눈이 보는 쪽을 흘겨본다(화살표처럼 '누르라는 쪽'으로 읽히지 않게)
+      x.clearRect(0, 0, 256, 128);
       const d = kind === "left" ? -1 : 1;
-      // 굵은 화살표(보는 쪽)
-      x.save();
-      x.translate(128, 64);
-      x.scale(d, 1);
-      x.fillStyle = "#ff8a3d";
+      const cx = 128;
+      // 동그란 배경 없이 눈만 그린다. 흰 테두리를 둘러 어떤 바닥 위에서도 읽히게 한다
+      x.strokeStyle = "rgba(255,255,255,0.95)";
+      x.lineWidth = 16;
       x.beginPath();
-      x.moveTo(98, 0);
-      x.lineTo(52, -38);
-      x.lineTo(52, -16);
-      x.lineTo(-30, -16);
-      x.lineTo(-30, 16);
-      x.lineTo(52, 16);
-      x.lineTo(52, 38);
-      x.closePath();
-      x.fill();
-      // 눈(보는 중)
+      x.ellipse(cx, 64, 38, 25, 0, 0, Math.PI * 2);
+      x.stroke();
+      // 눈 흰자 + 보는 쪽으로 몰린 눈동자
       x.fillStyle = "#ffffff";
-      x.beginPath();
-      x.ellipse(-68, 0, 26, 18, 0, 0, Math.PI * 2);
-      x.fill();
       x.strokeStyle = "#2a1d22";
-      x.lineWidth = 5;
+      x.lineWidth = 6;
+      x.beginPath();
+      x.ellipse(cx, 64, 38, 25, 0, 0, Math.PI * 2);
+      x.fill();
       x.stroke();
       x.fillStyle = "#2a1d22";
       x.beginPath();
-      x.arc(-60, 0, 10, 0, Math.PI * 2);
+      x.arc(cx + d * 17, 64, 15, 0, Math.PI * 2);
       x.fill();
-      x.restore();
+      x.fillStyle = "#ffffff";
+      x.beginPath();
+      x.arc(cx + d * 17 - 5, 58, 5, 0, Math.PI * 2);
+      x.fill();
     }
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -478,9 +482,13 @@ export class World {
       }
       sp.visible = true;
       sp.material = (sp.userData.mats as Record<string, THREE.SpriteMaterial>)[kind];
-      const dx = kind === "left" ? -0.22 : kind === "right" ? 0.22 : 0;
-      const bob = Math.sin(this.time * 6) * 0.03;
-      sp.position.set(v.rig.root.position.x + dx, 1.72 + bob, v.z);
+      // 눈 아이콘은 그 사람이 보는 쪽 머리 옆, 그 사람 눈과 같은 높이에 띄운다
+      const dx = kind === "left" ? -0.52 : kind === "right" ? 0.52 : 0;
+      v.rig.headPivot.getWorldPosition(this.tmpEye);
+      const eyeY = this.tmpEye.y - 0.015 * v.rig.root.scale.y;
+      const bob = kind === "phone" ? Math.sin(this.time * 6) * 0.03 : 0;
+      sp.position.set(v.rig.root.position.x + dx, (kind === "phone" ? 1.72 : eyeY) + bob, v.z);
+      sp.scale.set(kind === "phone" ? 0.78 : 0.9, kind === "phone" ? 0.39 : 0.45, 1);
       // 고개를 돌리려는 중이면 깜빡여 곧 바뀐다는 걸 알린다
       sp.material.opacity = judge.nextGaze ? 0.45 + 0.55 * Math.abs(Math.sin(this.time * 14)) : 1;
     }
@@ -1002,6 +1010,35 @@ export class World {
 
   // ───────── 매 프레임 ─────────
 
+  /** 동적 해상도: 프레임이 느리면 픽셀 비율을 0.1씩 낮추고(하한 1.0), 오래 여유 있으면 다시 올린다 */
+  private maxRatio = 1.5;
+  private ratio = 1.5;
+  private frameAvg = 16;
+  private fastFrames = 0;
+  private ratioCool = 0;
+  adaptResolution(frameMs: number) {
+    if (frameMs > 100) return; // 탭 전환·멈춤은 셈에서 뺀다
+    this.frameAvg += (frameMs - this.frameAvg) / 30;
+    if (this.ratioCool > 0) {
+      this.ratioCool--;
+      return;
+    }
+    if (this.frameAvg > 18 && this.ratio > 1) {
+      this.setRatio(Math.max(1, this.ratio - 0.1));
+    } else if (this.frameAvg < 11) {
+      if (++this.fastFrames > 240 && this.ratio < this.maxRatio) this.setRatio(Math.min(this.maxRatio, this.ratio + 0.1));
+    } else this.fastFrames = 0;
+  }
+  private setRatio(r: number) {
+    this.ratio = Math.round(r * 10) / 10;
+    this.fastFrames = 0;
+    this.ratioCool = 90; // 바꾼 뒤 1.5초쯤은 다시 재지 않는다
+    this.frameAvg = 14;
+    const size = this.renderer.getSize(tmpSize2);
+    this.renderer.setPixelRatio(this.ratio);
+    this.renderer.setSize(size.x, size.y, false);
+  }
+
   resize(w: number, h: number) {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -1271,7 +1308,11 @@ export class World {
     } else {
       if (!walking) rig.armR.rotation.x = 0;
       rig.armR.rotation.z = ARM_REST;
-      if (per.gaze === "left" || per.gaze === "right") yaw = per.gaze === "left" ? HEAD_TURN : -HEAD_TURN;
+      if (per.gaze === "left" || per.gaze === "right") {
+        yaw = per.gaze === "left" ? HEAD_TURN : -HEAD_TURN;
+        // 옆을 볼 때 턱을 살짝 들어, 위에서 내려다보는 카메라에 얼굴이 더 넓게 보이게 한다
+        pitch = -0.3;
+      }
       if (per.nextGaze) {
         // 예고 동작: 고개를 새 방향으로 살짝 돌리며 머리를 떤다
         // 예고 시간 동안 천천히 새 방향으로 끝까지 돌아간다(새 때문에 기다리는 사람은 차례가 오면 돌린다)
@@ -1406,7 +1447,7 @@ export class World {
       const row = i < 4 ? 0 : 1;
       rig.root.scale.setScalar(0.85);
       // 발밑 그림자는 화면 밖이라 그리지 않는다(root의 첫 자식은 몸이라 직접 찾는다)
-      for (const o of rig.detail) if (o.parent === rig.root) o.visible = false;
+      for (const o of rig.detail) if (o.userData.shadow) o.visible = false;
       // 군중은 뒤통수만 보이므로 얼굴 메시도 끈다(공유 카드에서 돌려세울 때만 다시 켠다)
       hideFace(rig);
       const anger = new THREE.Sprite(ANGER_MAT);
@@ -1512,7 +1553,7 @@ export class World {
 
   /** 화면 좌표(0..1)로 투영: 말풍선 배치용 */
   project(slot: number, y = 1.5): { x: number; y: number } {
-    const v = new THREE.Vector3(0, y, slotZ(slot)).project(this.camera);
+    const v = tmpV.set(0, y, slotZ(slot)).project(this.camera);
     return { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
   }
   /**
@@ -1587,7 +1628,7 @@ export class World {
   }
 
   playerScreen(): { x: number; y: number } {
-    const v = new THREE.Vector3(this.px, 0.5, this.pz).project(this.camera);
+    const v = tmpV.set(this.px, 0.5, this.pz).project(this.camera);
     return { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
   }
 

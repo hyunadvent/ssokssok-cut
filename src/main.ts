@@ -651,6 +651,7 @@ function frame(now: number) {
     } else heartT = 0;
   }
   world.render();
+  world.adaptResolution(raw);
   if (perfHook) perfHook(raw, world.renderer.info.render.calls);
   if (followBubble) {
     if (followBubble.el.isConnected) {

@@ -157,7 +157,11 @@ body {
 
 .nunchi-fill {
   height: 100%;
-  width: 0%;
+  width: 100%;
+  /* 너비 대신 scaleX로 채운다: 레이아웃 없이 합성 단계에서만 처리된다 */
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
   background: linear-gradient(90deg, #ffd43b, #ff922b 60%, var(--angry));
   border-radius: 5px;
 }
@@ -289,6 +293,9 @@ body {
 
 .rush-bar > div {
   height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  will-change: transform;
   background: var(--color-text-strong);
 }
 

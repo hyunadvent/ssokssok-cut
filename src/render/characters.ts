@@ -187,7 +187,8 @@ const backCache = new Map<number, THREE.SphereGeometry>();
 function hairBack(theta: number): THREE.SphereGeometry {
   let g = backCache.get(theta);
   if (!g) {
-    g = new THREE.SphereGeometry(0.352, 22, 11, -0.56, Math.PI + 1.12, 0, theta);
+    // 뒤통수만 덮고 옆으로는 조금만 감싼다(옆을 볼 때 얼굴이 가운데까지 보이게)
+    g = new THREE.SphereGeometry(0.352, 22, 11, -0.4, Math.PI + 0.8, 0, theta);
     backCache.set(theta, g);
   }
   return g;
@@ -273,8 +274,10 @@ export interface CharacterRig {
   topMesh: THREE.Mesh;
   head: THREE.Mesh;
   face: Face;
-  /** 외곽선·그림자(멀리 있으면 꺼서 드로우콜을 줄인다) */
+  /** 외곽선·그림자·얼굴 묶음(멀리 있으면 꺼서 드로우콜을 줄인다) */
   detail: THREE.Object3D[];
+  /** 몸 전체를 한 번에 그리는 스키닝 메시(몸·외곽선). 부위 메시는 뼈대로만 쓰고 그리지 않는다 */
+  skinned?: { body: THREE.SkinnedMesh; line: THREE.SkinnedMesh };
   detailOn: boolean;
   state: { blinkT: number; blink: number; expr: Expression; exprT: number; seed: number };
 }
@@ -388,8 +391,94 @@ function attach(parent: THREE.Object3D, built: Map<Slot, THREE.BufferGeometry>, 
   return m;
 }
 
+/**
+ * 부위 메시(다리·몸통·팔·머리)를 스키닝 메시 하나로 합친다.
+ * 부위마다 따로 그리던 것(부위 6개 + 외곽선 6개 = 12콜)이 몸 1콜 + 외곽선 1콜이 된다.
+ * 부위 Object3D는 그대로 뼈대로 써서 기존 애니메이션 코드(armL.rotation 등)를 바꾸지 않는다.
+ * 합친 지오메트리는 같은 부위 조합끼리 공유한다(참조 수로 관리).
+ */
+const HIDDEN_LAYER = 31;
+const skinCache = new Map<string, { body: THREE.BufferGeometry; line: THREE.BufferGeometry; refs: number }>();
+const SKIN_SPARE = 80;
+const SKIN_SPHERE = new THREE.Sphere(new THREE.Vector3(0, 0.62, 0), 0.95);
+const tmpM = new THREE.Matrix4();
+function skinify(root: THREE.Group, bones: THREE.Object3D[], parts: THREE.Mesh[], outline: THREE.Material, tag: string) {
+  root.updateMatrixWorld(true);
+  const rootInv = tmpM.copy(root.matrixWorld).invert().clone();
+  const lines = parts.map((p) => p.children.find((c) => (c as THREE.Mesh).isMesh && (c as THREE.Mesh).material === outline) as THREE.Mesh | undefined);
+  const rel = parts.map((p) => new THREE.Matrix4().multiplyMatrices(rootInv, p.matrixWorld));
+  const key = tag + parts.map((p, i) => `${p.geometry.uuid}/${lines[i]?.geometry.uuid ?? ""}`).join("|") + "|" + rel.map((m) => m.elements.map((v) => v.toFixed(3)).join(",")).join("|");
+  let e = skinCache.get(key);
+  if (!e) {
+    const build = (src: (THREE.BufferGeometry | undefined)[]) => {
+      const list: THREE.BufferGeometry[] = [];
+      src.forEach((g, i) => {
+        if (!g) return;
+        const c = g.clone();
+        // 부위 좌표 → root 좌표(바인드 자세)
+        c.applyMatrix4(rel[i]);
+        const n = c.getAttribute("position").count;
+        const si = new Uint16Array(n * 4);
+        const sw = new Float32Array(n * 4);
+        for (let k = 0; k < n; k++) {
+          si[k * 4] = i;
+          sw[k * 4] = 1;
+        }
+        c.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(si, 4));
+        c.setAttribute("skinWeight", new THREE.Float32BufferAttribute(sw, 4));
+        for (const name of Object.keys(c.attributes)) if (!["position", "normal", "color", "skinIndex", "skinWeight"].includes(name)) c.deleteAttribute(name);
+        list.push(c);
+      });
+      const m = mergeGeometries(list, false);
+      for (const g of list) g.dispose();
+      return m;
+    };
+    e = { body: build(parts.map((p) => p.geometry)), line: build(lines.map((l) => l?.geometry)), refs: 0 };
+    e.body.userData.skinKey = key;
+    e.line.userData.skinKey = key;
+  } else skinCache.delete(key);
+  skinCache.set(key, e);
+  e.refs++;
+  const skeleton = new THREE.Skeleton(bones as THREE.Bone[]);
+  const mk = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+    const m = new THREE.SkinnedMesh(geo, mat);
+    m.boundingSphere = SKIN_SPHERE;
+    root.add(m);
+    m.updateMatrixWorld(true);
+    m.bind(skeleton, m.matrixWorld);
+    return m;
+  };
+  const body = mk(e.body, TOON_VC);
+  const line = mk(e.line, outline);
+  // 부위 메시와 외곽선은 그리지 않는다(레이어만 바꾸므로 자식인 휴대폰·지팡이는 그대로 그려진다)
+  for (const p of parts) p.layers.set(HIDDEN_LAYER);
+  for (const l of lines) l?.layers.set(HIDDEN_LAYER);
+  return { body, line };
+}
+function releaseSkin(rig: CharacterRig) {
+  const s = rig.skinned;
+  if (!s) return;
+  s.body.skeleton.dispose();
+  const key = s.body.geometry.userData.skinKey as string;
+  const e = skinCache.get(key);
+  if (!e) return;
+  e.refs = Math.max(0, e.refs - 1);
+  if (e.refs > 0) return;
+  let spare = 0;
+  for (const v of skinCache.values()) if (v.refs === 0) spare++;
+  for (const [k, v] of skinCache) {
+    if (spare <= SKIN_SPARE) break;
+    if (v.refs > 0) continue;
+    v.body.dispose();
+    v.line.dispose();
+    skinCache.delete(k);
+    spare--;
+  }
+}
+
 /** 인물 하나가 가진 구운 지오메트리를 해제한다(장면에서 뺄 때) */
 export function disposeRig(rig: CharacterRig) {
+  releaseSkin(rig);
   rig.root.traverse((o) => {
     const g = (o as THREE.Mesh).geometry;
     if (!g) return;
@@ -470,21 +559,21 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
         p.add("hair", G.hairTop);
         p.add("hair", hairBack(Math.PI * 0.74));
         bangs(p, 3);
-        for (const s of [-1, 1]) p.add("hair", G.ball, [s * 0.3, -0.13, 0.03], [0, 0, s * 0.15], [0.1, 0.17, 0.15], 1.12);
+        for (const s of [-1, 1]) p.add("hair", G.ball, [s * 0.3, -0.12, 0.1], [0, 0, s * 0.15], [0.1, 0.17, 0.15], 1.12);
         break;
       case "long":
         p.add("hair", G.hairTop);
         p.add("hair", hairBack(Math.PI * 0.8));
         bangs(p, 2);
         p.add("hair", G.ball, [0, -0.32, 0.17], [0.15, 0, 0], [0.26, 0.3, 0.12], 1.08);
-        for (const s of [-1, 1]) p.add("hair", G.ball, [s * 0.29, -0.2, 0.0], [0, 0, s * 0.1], [0.08, 0.2, 0.12], 1.12);
+        for (const s of [-1, 1]) p.add("hair", G.ball, [s * 0.28, -0.2, 0.09], [0, 0, s * 0.1], [0.08, 0.2, 0.12], 1.12);
         break;
       case "short":
         p.add("hair", G.hairTop);
         p.add("hair", hairBack(Math.PI * 0.6));
         bangs(p, 4);
         for (const s of [-1, 1]) {
-          const t = onHead(s * 1.0, -0.02, 0.33);
+          const t = onHead(s * 1.4, -0.02, 0.33);
           p.add("hair", G.ball, t.pos, [0, t.rotY, s * 0.2], [0.07, 0.13, 0.06]);
         }
         p.add("hair", G.ahoge, [0.02, 0.4, 0.03], [0, Math.PI / 2, 0.6], 1);
@@ -507,8 +596,8 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
         p.add("hair", hairBack(Math.PI * 0.68));
         bangs(p, 3);
         for (const s of [-1, 1]) {
-          p.add("hair", G.ball, [s * 0.4, -0.06, 0.1], [0, 0, s * 0.45], [0.1, 0.19, 0.1], 1.12);
-          p.add("acc", G.tie, [s * 0.33, 0.08, 0.09], [0, Math.PI / 2, s * 0.5], 0.8);
+          p.add("hair", G.ball, [s * 0.37, -0.06, 0.19], [0, 0, s * 0.45], [0.1, 0.19, 0.1], 1.12);
+          p.add("acc", G.tie, [s * 0.3, 0.08, 0.17], [0, Math.PI / 2, s * 0.5], 0.8);
         }
         break;
       case "cat":
@@ -783,6 +872,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.012;
   shadow.scale.setScalar(muscle ? 1.2 : 1);
+  shadow.userData.shadow = true;
   root.add(shadow);
 
   // 다리(엉덩이 기준 회전)
@@ -850,6 +940,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   // 머리
   const headPivot = new THREE.Group();
   headPivot.position.y = 0.88;
+  headPivot.rotation.order = "YXZ"; // 고개를 돌린 뒤 그 방향 기준으로 끄덕인다(옆을 보며 턱을 들 수 있게)
   body.add(headPivot);
   const head = attach(headPivot, headParts(style), colors, outline);
 
@@ -871,7 +962,10 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   mouthO.scale.set(0.034, 0.042, 0.015);
   mouthO.rotation.y = Math.PI;
   mouthO.visible = false;
-  headPivot.add(eyes, happy, brows, mouth, mouthO);
+  // 얼굴은 묶어 두고, 먼 사람은 통째로 끈다(작아서 안 보이는데 드로우콜만 든다)
+  const faceGroup = new THREE.Group();
+  faceGroup.add(eyes, happy, brows, mouth, mouthO);
+  headPivot.add(faceGroup);
 
   const arrow = new THREE.Object3D();
   arrow.visible = false;
@@ -879,6 +973,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
 
   // 플레이어는 카메라에 가까워 크게 보이므로 조금 작게 둔다
   root.scale.setScalar(player ? 0.94 : look.height);
+
+  const skinned = skinify(root, [legL, legR, body, armL, armR, headPivot], [legL, legR, topMesh, armL, armR, head], outline, `${muscle ? "m" : ""}`);
 
   const rig: CharacterRig = {
     root,
@@ -901,6 +997,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     const m = o as THREE.Mesh;
     if (m.isMesh && (m.material === outline || m === shadow)) rig.detail.push(m);
   });
+  rig.detail.push(faceGroup);
+  rig.skinned = skinned;
   if (opts.angry) setExpression(rig, "angry");
   return rig;
 }

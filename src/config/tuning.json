@@ -18,6 +18,7 @@
   "$skill": "스킬 캐릭터(건달·마법사): 틈으로 skillCharge번 이동하면 스킬이 준비된다. birdRange는 새가 지나가며 고개를 돌리게 하는 앞사람 수",
   "skillCharge": 5,
   "birdRange": 14,
+  "birdHoldSec": 1.0,
   "firstMoveSec": 10,
   "moveSec": 0.15,
   "gapOpenSec": 0.25,

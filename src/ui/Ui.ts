@@ -159,9 +159,7 @@ export class Ui {
       this.root.append(this.deadlineEl);
     }
     this.deadlineEl.innerHTML = `<b>${n}</b>초 뒤 마감!`;
-    this.deadlineEl.classList.remove("tick");
-    void this.deadlineEl.offsetWidth;
-    this.deadlineEl.classList.add("tick");
+    this.deadlineEl.animate([{ transform: "translateX(-50%) scale(1.15)" }, { transform: "translateX(-50%) scale(1)" }], { duration: 350, easing: "ease-out" });
   }
 
   private guideState: Side | "both" | null = null;
@@ -196,9 +194,13 @@ export class Ui {
   }
 
   /** 0..1: 눈치 바 위기 정도. 화면 가장자리가 붉게 맥동한다 */
+  private dangerK = -1;
   setDanger(k: number) {
-    this.vignette.style.opacity = k > 0 ? String(0.25 + 0.75 * k) : "0";
-    this.vignette.style.animationDuration = `${0.62 - 0.32 * k}s`;
+    const q = Math.round(k * 20) / 20; // 5% 단위로만 바꾼다(매 프레임 스타일 쓰기 방지)
+    if (q === this.dangerK) return;
+    this.dangerK = q;
+    this.vignette.style.opacity = q > 0 ? String(0.25 + 0.75 * q) : "0";
+    this.vignette.style.animationDuration = `${0.62 - 0.32 * q}s`;
   }
 
   /** 질주 모드 집중선·금빛 테두리 */
@@ -215,25 +217,46 @@ export class Ui {
     setTimeout(() => el.remove(), 900);
   }
 
+  /** 지난 프레임에 쓴 값(바뀐 것만 DOM에 쓴다) */
+  private hudPrev = { count: "", score: "", mult: -1, idle: false, danger: false, nunchi: -1, rush: -1 };
+
   update(g: Game) {
+    const P = this.hudPrev;
     if (g.count !== this.lastCount) {
       if (this.lastCount >= 0 && g.count > this.lastCount) {
-        this.countEl.parentElement!.classList.remove("bump");
-        void this.countEl.parentElement!.offsetWidth;
-        this.countEl.parentElement!.classList.add("bump");
+        // 강제 리플로(offsetWidth) 없이 Web Animations로 튕긴다
+        this.countEl.parentElement!.animate([{ transform: "scale(1)" }, { transform: "scale(1.25)", offset: 0.4 }, { transform: "scale(1)" }], { duration: 180, easing: "ease-out" });
       }
       this.lastCount = g.count;
     }
-    this.countEl.textContent = fmt(g.count);
-    this.scoreEl.textContent = `${fmt(g.score)}점`;
+    const count = fmt(g.count);
+    if (count !== P.count) this.countEl.textContent = P.count = count;
+    const score = `${fmt(g.score)}점`;
+    if (score !== P.score) this.scoreEl.textContent = P.score = score;
     const m = comboMultiplier(g.perfectStreak);
-    this.multEl.textContent = `×${m}`;
-    this.multEl.classList.toggle("off", m <= 1);
-    this.nunchiEl.classList.toggle("idle", !g.nunchiActive);
-    this.nunchiEl.classList.toggle("danger", g.nunchiActive && g.nunchi > 0.7 && g.phase === "playing");
-    this.nunchiFill.style.width = `${Math.min(1, g.nunchi) * 100}%`;
+    if (m !== P.mult) {
+      P.mult = m;
+      this.multEl.textContent = `×${m}`;
+      this.multEl.classList.toggle("off", m <= 1);
+    }
+    const idle = !g.nunchiActive;
+    if (idle !== P.idle) this.nunchiEl.classList.toggle("idle", (P.idle = idle));
+    const danger = g.nunchiActive && g.nunchi > 0.7 && g.phase === "playing";
+    if (danger !== P.danger) this.nunchiEl.classList.toggle("danger", (P.danger = danger));
+    // 0.5% 단위로만 갱신(눈에 띄지 않는 변화는 쓰지 않는다)
+    const nk = Math.round(Math.min(1, Math.max(0, g.nunchi)) * 200) / 200;
+    if (nk !== P.nunchi) {
+      P.nunchi = nk;
+      this.nunchiFill.style.transform = `scaleX(${nk})`;
+    }
     this.updateSkill(g);
-    if (this.rushFill && g.phase === "rush") this.rushFill.style.width = `${Math.max(0, g.rushT / (TUNING.ticketRushSec + g.opts.rushBonusSec)) * 100}%`;
+    if (this.rushFill && g.phase === "rush") {
+      const rk = Math.round(Math.max(0, g.rushT / (TUNING.ticketRushSec + g.opts.rushBonusSec)) * 200) / 200;
+      if (rk !== P.rush) {
+        P.rush = rk;
+        this.rushFill.style.transform = `scaleX(${rk})`;
+      }
+    }
   }
 
   floatText(text: string, x: number, y: number, cls = "") {
@@ -268,6 +291,7 @@ export class Ui {
     subEl.textContent = sub;
     if (!sub) subEl.remove();
     this.rushFill = rush ? (this.banner.querySelector(".rush-bar > div") as HTMLElement) : null;
+    this.hudPrev.rush = -1;
     this.root.append(this.banner);
   }
 
@@ -281,7 +305,7 @@ export class Ui {
     this.tutorial?.remove();
     this.tutorial = null;
     if (!on) return;
-    this.tutorial = h(`<div class="tutorial">틈 뒷사람이 <b>보는 쪽의 반대편</b>을 눌러 쏙 끼어드세요.<br/>화살표가 그 사람이 보는 쪽이에요. 초록으로 빛나는 자리는 어느 쪽이든 안전해요.</div>`);
+    this.tutorial = h(`<div class="tutorial">틈 뒷사람이 <b>보는 쪽의 반대편</b>을 눌러 쏙 끼어드세요.<br/>눈 아이콘이 그 사람이 보는 쪽이에요. 초록으로 빛나는 자리는 어느 쪽이든 안전해요.</div>`);
     this.root.append(this.tutorial);
   }
 
@@ -576,7 +600,7 @@ export class Ui {
             <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>초록으로 빛나면 어느 쪽이든 안전해요</b><p>틈 뒷사람이 휴대폰을 보고 있어서 못 봐요.</p></div></li>
             <li><span class="rule-ico">${RULE_ICONS.bar}</span><div><b>눈치 바가 차기 전에 또 새치기하세요</b><p>첫 새치기 뒤로 눈치 바가 차요. 가득 차면 뒷사람들에게 붙잡혀요.</p></div></li>
           </ol>
-          <p class="rules-note">처음 세 틈은 화살표로 보는 방향을 알려 드려요.</p>
+          <p class="rules-note">처음 세 틈은 눈 아이콘으로 보는 방향을 알려 드려요.</p>
           <button class="btn" data-ok></button>
         </div>
       </div>`);
