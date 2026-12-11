@@ -416,28 +416,55 @@ export class World {
       x.clearRect(0, 0, 256, 128);
       const d = kind === "left" ? -1 : 1;
       const cx = 128;
-      // 동그란 배경 없이 눈만 그린다. 흰 테두리를 둘러 어떤 바닥 위에서도 읽히게 한다
+      // 옆에서 본 눈: 보는 쪽이 둥글고 반대쪽이 뾰족한 아몬드 모양 + 보는 쪽에 몰린 큰 눈동자(방향이 한눈에 읽힌다)
+      const tip = cx - d * 50;
+      const front = cx + d * 40;
+      const eye = () => {
+        x.beginPath();
+        x.moveTo(tip, 64);
+        x.quadraticCurveTo(cx - d * 4, 16, front - d * 6, 30);
+        x.quadraticCurveTo(front + d * 10, 64, front - d * 6, 98);
+        x.quadraticCurveTo(cx - d * 4, 112, tip, 64);
+        x.closePath();
+      };
+      x.lineJoin = "round";
+      // 바깥 흰 테두리(어떤 바닥에서도 읽히게)
+      eye();
       x.strokeStyle = "rgba(255,255,255,0.95)";
-      x.lineWidth = 16;
-      x.beginPath();
-      x.ellipse(cx, 64, 38, 25, 0, 0, Math.PI * 2);
+      x.lineWidth = 22;
       x.stroke();
-      // 눈 흰자 + 보는 쪽으로 몰린 눈동자
+      eye();
       x.fillStyle = "#ffffff";
-      x.strokeStyle = "#2a1d22";
-      x.lineWidth = 6;
-      x.beginPath();
-      x.ellipse(cx, 64, 38, 25, 0, 0, Math.PI * 2);
       x.fill();
-      x.stroke();
+      // 눈동자(눈 모양 안쪽만)
+      x.save();
+      eye();
+      x.clip();
       x.fillStyle = "#2a1d22";
       x.beginPath();
-      x.arc(cx + d * 17, 64, 15, 0, Math.PI * 2);
+      x.ellipse(front - d * 18, 64, 21, 30, 0, 0, Math.PI * 2);
       x.fill();
       x.fillStyle = "#ffffff";
       x.beginPath();
-      x.arc(cx + d * 17 - 5, 58, 5, 0, Math.PI * 2);
+      x.arc(front - d * 12, 52, 8, 0, Math.PI * 2);
       x.fill();
+      x.beginPath();
+      x.arc(front - d * 24, 76, 4, 0, Math.PI * 2);
+      x.fill();
+      x.restore();
+      eye();
+      x.strokeStyle = "#2a1d22";
+      x.lineWidth = 9;
+      x.stroke();
+      // 속눈썹 두 가닥(귀엽게)
+      x.lineCap = "round";
+      x.lineWidth = 7;
+      x.beginPath();
+      x.moveTo(cx + d * 4, 24);
+      x.lineTo(cx + d * 10, 8);
+      x.moveTo(cx + d * 22, 27);
+      x.lineTo(cx + d * 32, 13);
+      x.stroke();
     }
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -490,7 +517,7 @@ export class World {
       sp.visible = true;
       sp.material = (sp.userData.mats as Record<string, THREE.SpriteMaterial>)[kind];
       // 눈 아이콘은 그 사람이 보는 쪽 머리 옆, 그 사람 눈과 같은 높이에 띄운다
-      const dx = kind === "left" ? -0.52 : kind === "right" ? 0.52 : 0;
+      const dx = kind === "left" ? -0.82 : kind === "right" ? 0.82 : 0;
       v.rig.headPivot.getWorldPosition(this.tmpEye);
       const eyeY = this.tmpEye.y - 0.015 * v.rig.root.scale.y;
       const bob = kind === "phone" ? Math.sin(this.time * 6) * 0.03 : 0;
