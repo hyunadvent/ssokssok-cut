@@ -292,9 +292,12 @@ export class Game {
     const p = this.playerSlot;
     const [lo, hi] = TUNING.gapSlotRange;
     const candidates: number[] = [];
-    // 여러 틈이면 기존 틈보다 앞쪽에도 생기게 범위를 넓힌다
-    const far = this.gaps.length ? Math.max(...this.gaps.map((g) => g.slot)) + 3 : p + hi;
-    for (let s = p + lo; s <= Math.max(p + hi, far); s++) {
+    // 이미 틈이 있으면 새 틈은 가장 가까운 틈보다 뒤쪽(먼 쪽)에만 생긴다.
+    // 범위는 기존 틈보다 더 먼 곳까지 넓힌다
+    const slots = this.gaps.map((g) => g.slot);
+    const near = slots.length ? Math.min(...slots) + 1 : p + lo;
+    const far = slots.length ? Math.max(...slots) + 3 : p + hi;
+    for (let s = Math.max(p + lo, near); s <= Math.max(p + hi, far); s++) {
       const here = this.persons.get(s);
       const judge = this.persons.get(s - 1);
       if (!here || !judge) continue;
