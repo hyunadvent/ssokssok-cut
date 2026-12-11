@@ -8,7 +8,7 @@ import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfi
 import { THEMES } from "./game/themes";
 import { nextTitle, titleFor } from "./state/titles";
 import { rollDaily, today, type DailyInfo } from "./state/daily";
-import { isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
+import { bgm, isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
 import {
   AD_IDS,
   PROMOTIONS,
@@ -102,6 +102,7 @@ function onGameEvent(e: GameEvent) {
     case "rushStart":
       haptic("confetti");
       sfx.rushStart();
+      bgm.setRush(true);
       ui.showBanner("황금 티켓! 질주 모드", "좌우를 마구 연타하세요!", true, true);
       ui.speedLines(true);
       break;
@@ -110,11 +111,13 @@ function onGameEvent(e: GameEvent) {
       sfx.blast(game.rushCount);
       break;
     case "rushEnd":
+      bgm.setRush(false);
       ui.hideBanner();
       ui.speedLines(false);
       break;
     case "caught": {
       haptic("error");
+      bgm.gameOver();
       sfx.caught();
       slowT = 0.7;
       const p = world.project(e.by.slot, 2.0);
@@ -125,6 +128,7 @@ function onGameEvent(e: GameEvent) {
     }
     case "closed": {
       haptic("error");
+      bgm.gameOver();
       sfx.caught();
       ui.deadline(null);
       ui.showBanner("마감!", "10초 안에 새치기하지 못했어요");
@@ -136,6 +140,7 @@ function onGameEvent(e: GameEvent) {
     }
     case "nunchiOver": {
       haptic("error");
+      bgm.gameOver();
       sfx.caught();
       slowT = 0.5;
       ui.bubble(e.line, ps.x, ps.y + 0.02, 1400);
@@ -287,6 +292,7 @@ function frameShowcase() {
 
 function showTitle() {
   screen = "title";
+  bgm.stop(0.3);
   mode = "normal";
   newGame();
   world.showcase("title");
@@ -438,7 +444,12 @@ function updateCountdown(dt: number) {
     sfx.countdown(0);
     haptic("tickMedium");
     // 첫 틈은 "시작!" 글자가 위로 날아간 뒤(0.4초) 생긴다. 10초 마감은 시작 시점부터 그대로 센다
-    if (screen === "play") game.start(0.4);
+    if (screen === "play") {
+      game.start(0.4);
+      bgm.setRush(false);
+      bgm.setProgress(0);
+      bgm.play();
+    }
   } else if (now !== before) {
     ui.countdown(now);
     sfx.countdown(now);
@@ -463,6 +474,7 @@ function showGameOver() {
         track("continue_ad", { count: game.count });
         ui.closeScreen();
         screen = "play";
+        bgm.play(false);
       } else {
         // 보상 없이 닫혔거나 광고를 못 띄웠으면 이유를 알려 주고 결과 화면으로 넘어간다(토스트라 화면을 막지 않는다)
         ui.toast(r.shown ? "광고를 끝까지 보지 않아 이어하기가 적용되지 않았어요" : "광고를 불러오지 못해 이어하기가 적용되지 않았어요", 3200);
@@ -640,6 +652,10 @@ function frame(now: number) {
     // 눈치 바가 60%를 넘으면 심장 박동이 점점 빨라진다
     const danger = screen === "play" && game.phase === "playing" && game.nunchiActive ? game.nunchi : 0;
     ui.setDanger(Math.max(0, (danger - 0.55) / 0.45));
+    if (screen === "play") {
+      bgm.setDanger(Math.max(0, (danger - 0.6) / 0.4));
+      bgm.setProgress(game.count);
+    }
     if (danger > 0.6) {
       heartT -= dt;
       if (heartT <= 0) {
