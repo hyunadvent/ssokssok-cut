@@ -108,6 +108,25 @@ export class Ui {
     this.speed = h(`<div class="speedlines" aria-hidden="true"></div>`);
     this.showHud(false);
     root.append(this.speed, this.vignette, this.scrim, this.hud, this.hintL, this.hintR, this.skillPrompt);
+    // 판 중에 처음 뜨는 효과 글자(큰 한글·외곽선)를 미리 한 번 그려 글꼴·스타일 계산을 끝내 둔다
+    setTimeout(() => this.warmDom(), 300);
+  }
+
+  private warmDom() {
+    const box = h(`<div aria-hidden="true" style="position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;pointer-events:none;overflow:hidden;contain:strict"></div>`);
+    box.innerHTML = [
+      `<div class="float">+12 콤보 끊김 Perfect! ×1.5 들켰어요</div>`,
+      `<div class="float perfect">Perfect! ×2</div>`,
+      `<div class="combo-pop">3콤보! ×2 대박</div>`,
+      `<div class="bubble">왜 새치기해요? 저기요! 줄 서세요</div>`,
+      `<div class="toast">광고를 끝까지 보지 않아 이어하기가 적용되지 않았어요 마감</div>`,
+      `<div class="deadline"><b>5</b>초 뒤 마감!</div>`,
+      `<div class="countdown go">시작!</div><div class="countdown">3</div>`,
+      `<div class="arrival"><h1>아이돌 굿즈 도착</h1><div class="goods"><span>오픈런 맛집 블랙프라이데이 화장실 놀이공원</span></div></div>`,
+      `<div class="banner"><b>황금 티켓! 질주 모드</b><span>좌우를 마구 연타하세요!</span></div>`,
+    ].join("");
+    this.root.append(box);
+    requestAnimationFrame(() => requestAnimationFrame(() => box.remove()));
   }
 
   showHud(on: boolean) {

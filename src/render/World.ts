@@ -20,9 +20,9 @@ const SHOW_LINE_X = 0.62;
 const SHOW_PLAYER_X = -0.28;
 /** 고개 돌림(라디안): 정확히 옆(90°)을 본다. 위에서 내려다보면 옆얼굴(코·눈)이 그 방향으로 튀어나와 보인다 */
 /** 옆을 볼 때 고개 각도. 90°보다 더 돌려 얼굴이 뒤쪽 카메라를 향해 조금 더 보이게 한다 */
-const HEAD_TURN = Math.PI * 0.62;
+const HEAD_TURN = Math.PI * 0.52; // 몸을 BODY_TURN만큼 같이 돌리므로 합쳐서 약 125°
 /** 고개와 함께 몸통도 살짝 튼다 */
-const BODY_TURN = 0.3;
+const BODY_TURN = 0.55;
 
 function canvasTex(w: number, h: number, draw: (x: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const c = document.createElement("canvas");
@@ -1311,7 +1311,7 @@ export class World {
       if (per.gaze === "left" || per.gaze === "right") {
         yaw = per.gaze === "left" ? HEAD_TURN : -HEAD_TURN;
         // 옆을 볼 때 턱을 살짝 들어, 위에서 내려다보는 카메라에 얼굴이 더 넓게 보이게 한다
-        pitch = -0.3;
+        pitch = 0.3; // 회전 순서가 YXZ라 + 가 턱을 드는 쪽
       }
       if (per.nextGaze) {
         // 예고 동작: 고개를 새 방향으로 살짝 돌리며 머리를 떤다
