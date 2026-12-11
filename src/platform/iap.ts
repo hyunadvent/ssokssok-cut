@@ -12,6 +12,8 @@ export const IAP_SKUS: Record<string, Grant> = {
   "ssokssok.char.cat": { kind: "character", id: "cat" },
   "ssokssok.char.panda": { kind: "character", id: "panda" },
   "ssokssok.char.muscle": { kind: "character", id: "muscle" },
+  "ssokssok.char.thug": { kind: "character", id: "thug" },
+  "ssokssok.char.wizard": { kind: "character", id: "wizard" },
   "ssokssok.theme.amusement": { kind: "theme", id: "amusement" },
   "ssokssok.theme.blackfriday": { kind: "theme", id: "blackfriday" },
   "ssokssok.theme.toilet": { kind: "theme", id: "toilet" },

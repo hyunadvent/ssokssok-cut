@@ -1173,3 +1173,75 @@ body {
   from { transform: rotate(0deg); }
   to { transform: rotate(6deg); }
 }
+
+/* ───────── 스킬 캐릭터(건달·마법사) ───────── */
+.skill-chip {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px var(--space-3);
+  border-radius: 999px;
+  background: rgba(25, 31, 40, 0.55);
+  border: 2px solid rgba(25, 31, 40, 0.9);
+  color: #fff;
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  word-break: keep-all;
+}
+.skill-chip[hidden] {
+  display: none;
+}
+.skill-pips {
+  display: flex;
+  gap: 4px;
+}
+.skill-pips i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+}
+.skill-pips i.on {
+  background: #ffd23f;
+}
+.skill-chip.ready {
+  background: #ff9f1a;
+  animation: guideNudge 0.7s ease-in-out infinite;
+}
+.skill-chip.ready .skill-pips i {
+  background: #fff;
+}
+.skill-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--sa-bottom) + 34px);
+  transform: translateX(-50%);
+  max-width: calc(100% - 48px);
+  padding: var(--space-2) var(--space-3);
+  border-radius: 14px;
+  background: rgba(25, 31, 40, 0.78);
+  color: #fff;
+  font-size: var(--font-size-body);
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  word-break: keep-all;
+  text-wrap: balance;
+  pointer-events: none;
+  animation: skillPop 0.25s ease-out;
+}
+.skill-prompt[hidden] {
+  display: none;
+}
+@keyframes skillPop {
+  from {
+    transform: translateX(-50%) scale(0.85);
+    opacity: 0;
+  }
+}
+.touch-hint.both {
+  color: #ffb020;
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.95));
+  animation: guideNudge 0.55s ease-in-out infinite;
+}

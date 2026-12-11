@@ -1,6 +1,6 @@
 import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
-import type { Game, Side } from "../game/Game";
+import { SKILL_NAMES, type Game, type Side } from "../game/Game";
 import { TUNING, comboMultiplier } from "../config/tuning";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/profile";
 import { THEMES } from "../game/themes";
@@ -69,6 +69,11 @@ export class Ui {
   private scrim: HTMLElement;
   private speed: HTMLElement;
   private lastCount = -1;
+  private skillEl!: HTMLElement;
+  private skillName!: HTMLElement;
+  private skillPips!: HTMLElement;
+  private skillPrompt!: HTMLElement;
+  private skillKey = "";
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -85,7 +90,12 @@ export class Ui {
           <span class="nunchi-label">눈치</span>
           <div class="nunchi-track"><div class="nunchi-fill" data-nf></div></div>
         </div>
+        <div class="skill-chip" data-sk hidden><span class="skill-name" data-skn></span><span class="skill-pips" data-skp></span></div>
       </div>`);
+    this.skillEl = this.hud.querySelector("[data-sk]")!;
+    this.skillName = this.hud.querySelector("[data-skn]")!;
+    this.skillPips = this.hud.querySelector("[data-skp]")!;
+    this.skillPrompt = h(`<div class="skill-prompt" role="status" aria-live="polite" hidden></div>`);
     this.countEl = this.hud.querySelector("[data-c]")!;
     this.scoreEl = this.hud.querySelector("[data-s]")!;
     this.multEl = this.hud.querySelector("[data-m]")!;
@@ -97,12 +107,39 @@ export class Ui {
     this.scrim = h(`<div class="hud-scrim" aria-hidden="true"></div>`);
     this.speed = h(`<div class="speedlines" aria-hidden="true"></div>`);
     this.showHud(false);
-    root.append(this.speed, this.vignette, this.scrim, this.hud, this.hintL, this.hintR);
+    root.append(this.speed, this.vignette, this.scrim, this.hud, this.hintL, this.hintR, this.skillPrompt);
   }
 
   showHud(on: boolean) {
     this.hud.style.display = this.scrim.style.display = on ? "" : "none";
     this.hintL.style.display = this.hintR.style.display = on ? "" : "none";
+    if (!on) this.skillPrompt.hidden = true;
+  }
+
+  /** 스킬 캐릭터: 게이지(● 5칸)와 준비됐을 때 안내 */
+  private updateSkill(g: Game) {
+    const skill = g.opts.skill;
+    const ready = g.skillReady && (g.phase === "playing" || g.phase === "rush");
+    const key = skill ? `${skill}:${g.skillCharge}:${ready}:${g.phase}` : "";
+    if (key === this.skillKey) return;
+    this.skillKey = key;
+    this.skillEl.hidden = !skill;
+    if (!skill) {
+      this.skillPrompt.hidden = true;
+      this.hintL.classList.remove("both");
+      this.hintR.classList.remove("both");
+      return;
+    }
+    const max = TUNING.skillCharge;
+    this.skillName.textContent = SKILL_NAMES[skill];
+    this.skillPips.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < Math.min(max, g.skillCharge) ? "on" : ""}"></i>`).join("");
+    this.skillEl.classList.toggle("ready", ready);
+    const show = ready && g.phase === "playing";
+    this.skillPrompt.hidden = !show;
+    this.skillPrompt.textContent = skill === "shove" ? "어깨빵 준비! 양쪽을 같이 눌러요" : "파랑새 마법 준비! 다음에 이동한 쪽으로 새가 날아가요";
+    const both = show && skill === "shove";
+    this.hintL.classList.toggle("both", both);
+    this.hintR.classList.toggle("both", both);
   }
 
   private deadlineEl: HTMLElement | null = null;
@@ -195,6 +232,7 @@ export class Ui {
     this.nunchiEl.classList.toggle("idle", !g.nunchiActive);
     this.nunchiEl.classList.toggle("danger", g.nunchiActive && g.nunchi > 0.7 && g.phase === "playing");
     this.nunchiFill.style.width = `${Math.min(1, g.nunchi) * 100}%`;
+    this.updateSkill(g);
     if (this.rushFill && g.phase === "rush") this.rushFill.style.width = `${Math.max(0, g.rushT / (TUNING.ticketRushSec + g.opts.rushBonusSec)) * 100}%`;
   }
 

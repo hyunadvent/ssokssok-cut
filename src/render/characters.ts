@@ -92,6 +92,8 @@ const PHONE_GLOW = (() => {
 // ───────── 기본 지오메트리 ─────────
 
 const HEAD_R = 0.34;
+/** 눈 좌우 위치(얼굴 파츠와 같은 값. 머리 파츠에서도 쓴다) */
+const EYE_YAW_H = 0.35;
 const lathe = (pts: number[][], seg = 20) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
 
 const G = {
@@ -169,6 +171,14 @@ const G = {
     ]);
     return new THREE.TubeGeometry(curve, 20, 0.052, 8, false);
   })(),
+  /** 마법사 모자: 넓은 챙 + 살짝 꺾인 고깔 */
+  hatBrim: new THREE.CylinderGeometry(0.5, 0.52, 0.035, 26),
+  hatCone: new THREE.ConeGeometry(0.31, 0.62, 20),
+  hatBand: new THREE.TorusGeometry(0.3, 0.035, 6, 24),
+  /** 마법사 지팡이(손잡이 기준 아래로 길게) */
+  staff: new THREE.CylinderGeometry(0.026, 0.032, 0.95, 8).translate(0, 0.12, 0),
+  /** 건달 선글라스 알 */
+  lens: new THREE.BoxGeometry(0.15, 0.085, 0.03),
   /** 고양이 후드 뒤 줄무늬(머리 뒤를 감싸는 짧은 호) */
   stripe: new THREE.TorusGeometry(0.362, 0.022, 4, 10, 0.75),
 };
@@ -276,7 +286,7 @@ export interface PlayerSkin {
   bottom: number;
   hair: number;
   shoe: number;
-  extra?: "cat" | "panda" | "muscle";
+  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard";
 }
 
 /** 팔 기본 자세(살짝 벌림) */
@@ -295,9 +305,62 @@ function colored(geo: THREE.BufferGeometry, color: number): THREE.BufferGeometry
   const n = g.getAttribute("position").count;
   const arr = new Float32Array(n * 3);
   tmpColor.setHex(color);
-  for (let i = 0; i < n; i++) arr.set([tmpColor.r, tmpColor.g, tmpColor.b], i * 3);
+  const { r, g: gg, b } = tmpColor;
+  for (let i = 0; i < n * 3; i += 3) {
+    arr[i] = r;
+    arr[i + 1] = gg;
+    arr[i + 2] = b;
+  }
   g.setAttribute("color", new THREE.BufferAttribute(arr, 3));
   return g;
+}
+
+/**
+ * 구운 지오메트리 캐시: 같은 부위 모양(built) + 같은 색이면 인물끼리 공유한다.
+ * 참조 수(refs)를 세서, 아무도 안 쓰는 것만 BAKE_SPARE개를 넘으면 오래된 것부터 GPU에서 해제한다.
+ */
+const bakeIds = new WeakMap<Map<Slot, THREE.BufferGeometry>, number>();
+let bakeIdSeq = 0;
+const bakeCache = new Map<string, { geo: THREE.BufferGeometry; refs: number }>();
+const BAKE_SPARE = 160;
+function bakeKey(built: Map<Slot, THREE.BufferGeometry>, c: Record<string, number>): string {
+  let id = bakeIds.get(built);
+  if (id === undefined) bakeIds.set(built, (id = bakeIdSeq++));
+  let k = `${id}`;
+  for (const slot of built.keys()) if (slot !== "line") k += `|${c[slot] ?? 0}`;
+  return k;
+}
+function bakeShared(built: Map<Slot, THREE.BufferGeometry>, c: Record<string, number>): THREE.BufferGeometry {
+  const key = bakeKey(built, c);
+  let e = bakeCache.get(key);
+  if (e) {
+    // 최근 사용으로 갱신(Map 순서 = 오래된 순)
+    bakeCache.delete(key);
+  } else {
+    const geo = bake(built, c);
+    geo.userData.own = false;
+    geo.userData.bakeKey = key;
+    e = { geo, refs: 0 };
+  }
+  bakeCache.set(key, e);
+  e.refs++;
+  return e.geo;
+}
+function releaseBaked(geo: THREE.BufferGeometry) {
+  const e = bakeCache.get(geo.userData.bakeKey as string);
+  if (!e || e.geo !== geo) return;
+  e.refs = Math.max(0, e.refs - 1);
+  if (e.refs > 0) return;
+  let spare = 0;
+  for (const v of bakeCache.values()) if (v.refs === 0) spare++;
+  if (spare <= BAKE_SPARE) return;
+  for (const [k, v] of bakeCache) {
+    if (spare <= BAKE_SPARE) break;
+    if (v.refs > 0) continue;
+    v.geo.dispose();
+    bakeCache.delete(k);
+    spare--;
+  }
 }
 
 /** 슬롯별 지오메트리에 색을 구워 한 덩어리로 합친다(line 슬롯 제외) */
@@ -315,7 +378,7 @@ function bake(built: Map<Slot, THREE.BufferGeometry>, c: Record<string, number>)
 
 /** 구운 메시 + 외곽선을 parent에 붙인다. mesh를 주면 그 메시의 지오메트리로 쓴다 */
 function attach(parent: THREE.Object3D, built: Map<Slot, THREE.BufferGeometry>, c: Record<string, number>, outline: THREE.Material, mesh?: THREE.Mesh): THREE.Mesh {
-  const geo = bake(built, c);
+  const geo = bakeShared(built, c);
   const m = mesh ?? new THREE.Mesh();
   m.geometry = geo;
   m.material = TOON_VC;
@@ -329,7 +392,9 @@ function attach(parent: THREE.Object3D, built: Map<Slot, THREE.BufferGeometry>, 
 export function disposeRig(rig: CharacterRig) {
   rig.root.traverse((o) => {
     const g = (o as THREE.Mesh).geometry;
-    if (g?.userData.own) g.dispose();
+    if (!g) return;
+    if (g.userData.bakeKey) releaseBaked(g);
+    else if (g.userData.own) g.dispose();
   });
 }
 
@@ -391,7 +456,7 @@ function shineArc(r: number, y: number): THREE.BufferGeometry {
 function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
   return cached(`head:${style}`, (p) => {
     p.add("skin", G.head, [0, 0, 0], [0, 0, 0], 1, 1.085);
-    if (style !== "cap" && style !== "cat" && style !== "panda") shine(p, 0.362, 0.23);
+    if (style !== "cap" && style !== "cat" && style !== "panda" && style !== "wizard") shine(p, 0.362, 0.23);
     // 코: 작고 동그랗게(옆을 볼 때 실루엣이 살짝 튀어나와 방향이 읽힌다)
     const nose = onHead(0, -0.07, HEAD_R - 0.005);
     p.add("skin", G.ball, nose.pos, [0, 0, 0], 0.036);
@@ -477,6 +542,32 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
         }
         break;
       }
+      case "thug": {
+        // 올백 머리 + 앞으로 솟은 앞머리 + 검은 선글라스
+        p.add("hair", G.hairTop, [0, 0.005, 0], [0, 0, 0], 1.02);
+        p.add("hair", hairBack(Math.PI * 0.6));
+        p.add("hair", G.ball, [0, 0.3, -0.16], [-0.5, 0, 0], [0.26, 0.11, 0.14], 1.1);
+        p.add("hair", G.ball, [0, 0.36, -0.04], [-0.2, 0, 0], [0.22, 0.09, 0.18], 1.1);
+        for (const sd of [-1, 1]) {
+          const l = onHead(sd * EYE_YAW_H, -0.005, HEAD_R + 0.03);
+          p.add("dark", G.lens, l.pos, [0, l.rotY, 0], 1, 1.18);
+        }
+        const br = onHead(0, 0.012, HEAD_R + 0.03);
+        p.add("dark", G.zip, br.pos, [0, 0, Math.PI / 2], [1, 0.32, 1]);
+        for (const sd of [-1, 1]) p.add("dark", G.zip, [sd * 0.3, 0.0, -0.14], [0, sd * 0.9, Math.PI / 2], [0.9, 0.55, 1]);
+        break;
+      }
+      case "wizard": {
+        // 앞머리 + 넓은 챙 모자 + 금색 띠 + 별
+        p.add("hair", hairBack(Math.PI * 0.66));
+        bangs(p, 3);
+        p.add("acc2", G.hatBrim, [0, 0.235, 0.01], [0.06, 0, 0], 1, 1.06);
+        p.add("acc2", G.hatCone, [0.02, 0.56, 0.05], [-0.18, 0, -0.18], 1, 1.06);
+        p.add("acc", G.hatBand, [0, 0.29, 0.015], [Math.PI / 2 + 0.06, 0, 0], [0.98, 0.98, 1.4]);
+        for (const [x, y, z, r] of [[-0.12, 0.5, -0.2, 0.045], [0.1, 0.66, -0.12, 0.032], [0.18, 0.42, -0.24, 0.028]] as const)
+          p.add("acc", G.ball, [x, y, z], [0, 0, 0], r, 1.2);
+        break;
+      }
       case "muscle":
         p.add("hair", G.hairTop);
         p.add("hair", hairBack(Math.PI * 0.55));
@@ -525,6 +616,18 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       // 민소매 위로 드러난 어깨 + 배 근육선
       for (const s of [-1, 1]) p.add("skin", G.ball, [s * 0.22, 0.5, 0], [0, 0, 0], [0.1, 0.09, 0.1]);
       p.add("dark", G.brow, [0, 0.3, -0.29], [0, 0, Math.PI / 2], [0.8, 1.2, 0.6]);
+    }
+    if (extra === "thug") {
+      // 흰 셔츠 깃 + 금목걸이
+      for (const sd of [-1, 1]) p.add("white", G.ball, [sd * 0.08, 0.54, -0.13], [0, 0, sd * 0.6], [0.1, 0.05, 0.07]);
+      p.add("acc", G.band, [0, 0.47, -0.02], [Math.PI / 2 + 0.42, 0, 0], [0.94, 0.94, 1.3]);
+      p.add("acc", G.ball, [0, 0.36, -0.235], [0, 0, 0], [0.05, 0.06, 0.03], 1.15);
+    }
+    if (extra === "wizard") {
+      // 길게 내려오는 망토 자락 + 금단추 + 등 뒤 별
+      p.add("top", G.coatHem, [0, 0.04, 0], [0, 0, 0], [1.05, 1.2, 1.05], 1.05);
+      for (const y of [0.44, 0.33, 0.22]) p.add("acc", G.ball, [0, y, -0.229], [0, 0, 0], 0.025);
+      p.add("acc", G.ball, [0, 0.33, 0.235], [0, 0, 0], [0.06, 0.06, 0.02]);
     }
     if (extra === "cat" || extra === "panda") {
       // 배 무늬
@@ -656,6 +759,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
           ? 0xd9741c
         : muscle
           ? 0xff5a5a
+        : extra === "thug" || extra === "wizard"
+          ? 0xffc93c
           : style === "cap"
             ? CAPS[(seed >> 1) % CAPS.length]
             : TIES[(seed >> 2) % TIES.length],
@@ -669,6 +774,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   if (!player && look.top === 2) colors.acc2 = topC === 0xffffff ? 0xdddddd : 0xffffff;
   if (!player && look.top === 4) colors.acc2 = 0xfffaf0;
   if (muscle) colors.acc2 = 0x7a40c0;
+  if (extra === "wizard") colors.acc2 = 0x4b33b8;
+  if (extra === "thug") colors.dark = 0x15151c;
   if (extra === "panda") colors.leg = 0x2b2b35;
   if (extra === "cat") colors.leg = topC;
 
@@ -721,6 +828,24 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   phone.add(glow);
   phone.visible = false;
   armR.add(phone);
+
+  // 마법사 지팡이(왼손): 나무 막대 + 끝에서 빛나는 구슬
+  if (extra === "wizard") {
+    const staff = new THREE.Mesh(G.staff, toon(0x8a5a32));
+    staff.position.set(-0.04, -0.2, -0.05);
+    staff.rotation.set(-0.12, 0, -0.18);
+    const staffLine = new THREE.Mesh(G.staff, outline);
+    staffLine.scale.set(1.5, 1.02, 1.5);
+    staff.add(staffLine);
+    const orb = new THREE.Mesh(G.ball, toon(0x8fe3ff, 0x2a7fd0));
+    orb.position.y = 0.62;
+    orb.scale.setScalar(0.09);
+    const orbLine = new THREE.Mesh(G.ball, outline);
+    orbLine.scale.setScalar(1.16);
+    orb.add(orbLine);
+    staff.add(orb);
+    armL.add(staff);
+  }
 
   // 머리
   const headPivot = new THREE.Group();
@@ -833,4 +958,6 @@ export const PLAYER_SKINS: Record<string, PlayerSkin> = {
   cat: { id: "cat", skin: 0xffe4d2, top: 0xf8a145, bottom: 0xf8a145, hair: 0xf8a145, shoe: 0xfff3e0, extra: "cat" },
   panda: { id: "panda", skin: 0xffe9dc, top: 0xffffff, bottom: 0x2b2b35, hair: 0xffffff, shoe: 0x2b2b35, extra: "panda" },
   muscle: { id: "muscle", skin: 0x7ccf5a, top: 0x8a4fd0, bottom: 0x3b3170, hair: 0x2e5a26, shoe: 0xffffff, extra: "muscle" },
+  thug: { id: "thug", skin: 0xf6cfae, top: 0x2b2b35, bottom: 0x2b2b35, hair: 0x1c1618, shoe: 0xffffff, extra: "thug" },
+  wizard: { id: "wizard", skin: 0xffe4d2, top: 0x6a4be0, bottom: 0x4b33b8, hair: 0x8a5a3c, shoe: 0x3b2a6e, extra: "wizard" },
 };

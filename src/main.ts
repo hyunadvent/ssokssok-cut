@@ -158,6 +158,28 @@ function onGameEvent(e: GameEvent) {
       track("pardon", { kind: e.kind, count: game.count });
       break;
     }
+    case "skillReady":
+      haptic("success");
+      sfx.combo();
+      ui.floatText(e.skill === "shove" ? "어깨빵 준비!" : "파랑새 마법 준비!", ps.x, ps.y - 0.12, "perfect");
+      break;
+    case "skillCancel":
+      ui.floatText("어깨빵이 사라졌어요", ps.x, ps.y - 0.12, "broken");
+      break;
+    case "skillShove": {
+      haptic("confetti");
+      sfx.rushStart();
+      const land = world.restScreen(1.75);
+      ui.comboPop(`어깨빵! +${Math.floor(e.gained)}`, land.x, land.y - 0.02);
+      track("skill", { kind: "shove", passed: e.passed.length });
+      break;
+    }
+    case "skillBird":
+      haptic("success");
+      sfx.perfect(3);
+      ui.floatText("파랑새 마법! 다들 새를 봐요", ps.x, ps.y - 0.14, "perfect");
+      track("skill", { kind: "bird", turned: e.turned.length });
+      break;
     case "themeChange":
       // 멈추지 않고 바로 다음 테마 줄로 이어진다. 안내는 화면 위쪽에 잠깐만 띄운다
       haptic("confetti");
@@ -173,6 +195,21 @@ const TIME_LABEL = { day: "다시 아침이에요", dusk: "노을 지는 저녁"
 // ───────── 입력: 화면 좌/우 절반 전체가 터치 영역 ─────────
 
 let rulesOpen = false;
+
+/** 이만큼 넘게 화면이 멈췄으면(ms) 그동안 쌓인 입력은 화면에 보인 상황과 어긋나므로 버린다 */
+const STALL_MS = 100;
+let lastFrameAt = performance.now();
+let dropInputBefore = 0;
+
+function stale(ts: number): boolean {
+  const now = performance.now();
+  // 마지막 프레임 뒤로 오래 멈춰 있었거나(지금 막 멈춤에서 풀림), 입력이 멈춤 동안 만들어졌으면 무시
+  if (now - lastFrameAt > STALL_MS || ts < dropInputBefore) {
+    game.clearBuffer();
+    return true;
+  }
+  return false;
+}
 
 function tap(side: Side) {
   if (screen !== "play" || paused || countT > 0 || rulesOpen) return; // 카운트다운·안내 중 입력은 무시
@@ -190,15 +227,45 @@ window.addEventListener(
   { capture: true },
 );
 
+// 건달 '어깨빵'이 준비되면 양쪽을 같이 누르는 입력을 받는다.
+// 한쪽만 누르면 BOTH_MS만큼 기다렸다가 보통 새치기로 처리한다(그 사이 반대쪽이 눌리면 어깨빵)
+const BOTH_MS = 120;
+let pendingTap: { side: Side; timer: number } | null = null;
+
+function shoveArmed() {
+  return screen === "play" && !paused && countT <= 0 && !rulesOpen && game.opts.skill === "shove" && game.skillReady && game.phase === "playing";
+}
+
+function press(side: Side) {
+  if (!shoveArmed()) return tap(side);
+  const other: Side = side === "left" ? "right" : "left";
+  if (pendingTap && pendingTap.side === other) {
+    clearTimeout(pendingTap.timer);
+    pendingTap = null;
+    ui.flashHint("left");
+    ui.flashHint("right");
+    if (!game.tapBoth()) tap(side); // 앞에 틈이 없으면 보통 입력으로
+    return;
+  }
+  if (pendingTap) return; // 같은 쪽 연타는 무시
+  pendingTap = {
+    side,
+    timer: window.setTimeout(() => {
+      pendingTap = null;
+      tap(side);
+    }, BOTH_MS),
+  };
+}
 canvas.addEventListener("pointerdown", (ev) => {
   ev.preventDefault();
+  if (stale(ev.timeStamp)) return;
   const r = canvas.getBoundingClientRect();
-  tap(ev.clientX - r.left < r.width / 2 ? "left" : "right");
+  press(ev.clientX - r.left < r.width / 2 ? "left" : "right");
 });
 window.addEventListener("keydown", (ev) => {
-  if (ev.repeat) return;
-  if (ev.key === "ArrowLeft" || ev.key === "a") tap("left");
-  if (ev.key === "ArrowRight" || ev.key === "d") tap("right");
+  if (ev.repeat || stale(ev.timeStamp)) return;
+  if (ev.key === "ArrowLeft" || ev.key === "a") press("left");
+  if (ev.key === "ArrowRight" || ev.key === "d") press("right");
 });
 
 // ───────── 화면 흐름 ─────────
@@ -547,8 +614,15 @@ document.addEventListener("visibilitychange", () => {
 
 let last = performance.now();
 function frame(now: number) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const raw = now - last;
+  const dt = Math.min(0.05, raw / 1000);
   last = now;
+  if (raw > STALL_MS) {
+    // 프레임이 튀었다: 멈춘 동안 버퍼에 들어간 입력과 그 사이 만들어진 입력을 버린다
+    game.clearBuffer();
+    dropInputBefore = now;
+  }
+  lastFrameAt = performance.now();
   if (!paused) {
     updateCountdown(dt);
     if (slowT > 0) {
@@ -577,6 +651,7 @@ function frame(now: number) {
     } else heartT = 0;
   }
   world.render();
+  if (perfHook) perfHook(raw, world.renderer.info.render.calls);
   if (followBubble) {
     if (followBubble.el.isConnected) {
       const p = world.project(followBubble.slot, 2.0);
@@ -586,7 +661,17 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
-if (import.meta.env.DEV) Object.assign(window, { __dbg: { world, get game() { return game; } } });
+/** 개발 빌드에서만 __perf 계측을 붙인다(배포 번들에는 들어가지 않는다) */
+let perfHook: ((ms: number, calls: number) => void) | null = null;
+if (import.meta.env.DEV) {
+  void import("./dev/perf").then(({ perf }) => {
+    perf.attach(world.renderer, () => `${screen}/${game.phase} n${game.count}`);
+    perfHook = perf.frame;
+    Object.assign(window, { __perf: perf });
+  });
+}
+
+if (import.meta.env.DEV) Object.assign(window, { __dbg: { world, get game() { return game; }, get profile() { return profile; } } });
 
 onAdReady((id) => {
   if (id === AD_IDS.rewardedItem && screen === "title") ui.refreshTitle();

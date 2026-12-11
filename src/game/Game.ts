@@ -40,6 +40,8 @@ export interface Person {
   changeT: number;
   /** 'front'(틈 메우러 걸어감) 상태가 끝나는 시간 */
   walkT: number;
+  /** 고개를 돌리지 못하는 남은 시간(틈이 막 생긴 판정자) */
+  lockT: number;
   phone: boolean;
   look: Look;
   persona: string;
@@ -70,7 +72,18 @@ export type GameEvent =
   /** 줄 도착: 멈추지 않고 그 자리에서 다음 테마 줄로 이어진다 */
   | { type: "themeChange"; prev: Theme; theme: Theme; next: Theme; time: TimeOfDay; timeChanged: boolean }
   | { type: "revive" }
-  | { type: "pardon"; kind: PardonKind; side: Side; by: Person };
+  | { type: "pardon"; kind: PardonKind; side: Side; by: Person }
+  /** 스킬 게이지가 다 차서 스킬을 쓸 수 있게 됨 / 쓰지 않고 지나가 사라짐 */
+  | { type: "skillReady"; skill: SkillKind }
+  | { type: "skillCancel"; skill: SkillKind }
+  /** 건달 '어깨빵': 다음 틈까지 앞사람들을 날리고 들어간다 */
+  | { type: "skillShove"; passed: Person[]; fromSlot: number; toSlot: number; gained: number }
+  /** 마법사 '파랑새 마법': 이동한 쪽으로 새가 날아가고, 앞사람들이 그쪽으로 고개를 돌린다 */
+  | { type: "skillBird"; side: Side; turned: Person[] };
+
+/** 스킬 캐릭터: 건달(shove) · 마법사(bird) */
+export type SkillKind = "shove" | "bird";
+export const SKILL_NAMES: Record<SkillKind, string> = { shove: "어깨빵", bird: "파랑새 마법" };
 
 /** 들켜도 넘어가는 면죄부: 판다 능력(한 판 1회) 또는 '전화 받는 척' 아이템 */
 export type PardonKind = "panda" | "phone";
@@ -87,9 +100,14 @@ export interface GameOptions {
   phonePardon?: boolean;
   /** 줄 순서(THEMES 인덱스). 비우면 전체 테마를 순서대로 */
   themeOrder?: number[];
+  /** 스킬 캐릭터의 스킬(없으면 null) */
+  skill?: SkillKind | null;
 }
 
 const LINE_AHEAD = 22; // 플레이어 앞으로 생성해 두는 인원(화면엔 10~12명 + 안개 너머)
+
+/** 이동이 끝나기 이만큼 전부터 누른 입력만 버퍼에 넣는다(초) */
+const BUFFER_SEC = 0.08;
 
 export class Game {
   phase: Phase = "ready";
@@ -142,6 +160,12 @@ export class Game {
   pardons: PardonKind[] = [];
   pardonsUsed: PardonKind[] = [];
 
+  /** 스킬 게이지: 마지막으로 스킬을 쓰거나 놓친 뒤 틈으로 이동한 횟수 */
+  skillCharge = 0;
+  get skillReady(): boolean {
+    return !!this.opts.skill && this.skillCharge >= TUNING.skillCharge;
+  }
+
   private moveT = 0; // 이동 연출 잔여 시간(입력 버퍼 기준)
   private buffered: Side | null = null;
   private spawnT = 0;
@@ -157,6 +181,7 @@ export class Game {
       pandaPardon: opts.pandaPardon ?? false,
       phonePardon: opts.phonePardon ?? false,
       themeOrder: order.length ? order : THEMES.map((_, i) => i),
+      skill: opts.skill ?? null,
     };
     if (this.opts.pandaPardon) this.pardons.push("panda");
     if (this.opts.phonePardon) this.pardons.push("phone");
@@ -230,6 +255,7 @@ export class Game {
       telegraphT: 0,
       changeT: this.gazeInterval(),
       walkT: 0,
+      lockT: 0,
       phone,
       look,
       persona: r.pick(PERSONAS),
@@ -284,6 +310,9 @@ export class Game {
     if (golden) this.ticketPending = false;
     const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden };
     this.gaps.push(gap);
+    // 틈 뒷사람은 잠깐(기본 1초) 고개를 돌리지 않는다. 그 뒤로는 원래대로 무작위로 돌린다
+    const judge = this.persons.get(s - 1);
+    if (judge) judge.lockT = TUNING.gapJudgeLockSec;
     this.fillAhead();
     this.emit({ type: "gapSpawn", gap });
   }
@@ -311,10 +340,52 @@ export class Game {
     if (this.phase === "rush") return this.rushTap(side);
     if (this.phase !== "playing") return;
     if (this.moveT > 0) {
-      this.buffered = side; // 입력 버퍼 1회
+      // 입력 버퍼 1회: 이동이 거의 끝났을 때(BUFFER_SEC 안) 누른 것만 받는다.
+      // 그보다 이른 입력은 아직 화면에 보이지 않은 다음 틈에서 실행될 수 있어 버린다
+      if (this.moveT <= BUFFER_SEC) this.buffered = side;
       return;
     }
     this.doMove(side);
+  }
+
+  /** 버퍼에 남은 입력을 버린다(프레임이 튀었을 때·테마 전환·질주 시작/끝) */
+  clearBuffer() {
+    this.buffered = null;
+  }
+
+  /** 양쪽을 같이 누름: 건달 스킬 '어깨빵'(준비됐을 때만). 쓰지 못하면 false */
+  tapBoth(): boolean {
+    if (this.phase !== "playing" || this.opts.skill !== "shove" || !this.skillReady) return false;
+    const p = this.playerSlot;
+    const target = this.gaps.filter((g) => g.slot > p).sort((a, b) => a.slot - b.slot)[0];
+    if (!target) return false;
+    // 판정 없이 틈까지 앞사람들을 밀쳐 날리고 들어간다
+    const passed: Person[] = [];
+    for (let s = p + 1; s < target.slot; s++) {
+      const per = this.persons.get(s);
+      if (per) {
+        passed.push(per);
+        this.persons.delete(s);
+      }
+    }
+    this.gaps = this.gaps.filter((g) => g !== target && g.slot > target.slot);
+    const n = Math.max(1, passed.length);
+    const gained = n * this.mult;
+    this.score += gained;
+    this.count += n;
+    this.lineCount += n;
+    this.sinceTicket += n;
+    this.skillCharge = 0;
+    this.buffered = null;
+    this.playerSlot = target.slot;
+    this.nunchi = 0;
+    this.nunchiActive = true;
+    this.moveT = TUNING.moveSec;
+    this.fillAhead();
+    this.emit({ type: "skillShove", passed, fromSlot: p, toSlot: target.slot, gained });
+    if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
+    if (target.golden) this.startRush();
+    return true;
   }
 
   /** 판정에 쓰는 시선(예고 동작 중이면 아직 이전 방향) */
@@ -334,7 +405,7 @@ export class Game {
     const gaze = judge ? Game.judgeGaze(judge) : "front";
     // 미결 사항(제안안 채택): 스마트폰 보는 사람은 양쪽 다 안전
     // 고개를 돌리는 중(예고 동작)이면 어느 쪽이든 들어갈 수 있다. 대신 눈치 바가 절반 찬 채로 시작한다
-    const turning = !!judge && !judge.phone && judge.nextGaze != null;
+    const turning = !!judge && !judge.phone && judge.nextGaze != null && judge.nextGaze !== judge.gaze;
     const caught = !turning && (gaze === "left" || gaze === "right") && gaze === side;
     let pardoned = false;
     if (caught && judge && this.pardons.length) {
@@ -397,9 +468,44 @@ export class Game {
     this.moveT = TUNING.moveSec;
     this.fillAhead();
     this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden });
+    this.advanceSkill(side);
 
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
     if (target.golden) this.startRush();
+  }
+
+  /** 보통 새치기 한 번이 끝난 뒤 스킬 게이지 처리 */
+  private advanceSkill(side: Side) {
+    const skill = this.opts.skill;
+    if (!skill) return;
+    if (this.skillReady) {
+      if (skill === "shove") {
+        // 어깨빵을 쓰지 않고 그냥 이동하면 준비가 사라진다
+        this.skillCharge = 0;
+        this.emit({ type: "skillCancel", skill });
+      } else {
+        this.skillCharge = 0;
+        this.releaseBird(side);
+      }
+      return;
+    }
+    this.skillCharge++;
+    if (this.skillReady) this.emit({ type: "skillReady", skill });
+  }
+
+  /** 파랑새 마법: 새가 이동한 쪽 앞으로 날아가며, 지나가는 순서대로 앞사람들이 그쪽으로 고개를 돌린다 */
+  private releaseBird(side: Side) {
+    const turned: Person[] = [];
+    const p = this.playerSlot;
+    for (let s = p + 1; s <= p + TUNING.birdRange; s++) {
+      const per = this.persons.get(s);
+      if (!per || per.phone || per.walkT > 0) continue;
+      per.lockT = 0;
+      per.nextGaze = side;
+      per.telegraphT = 0.1 + (s - p) * 0.08; // 새가 지나가는 속도에 맞춰 차례로
+      turned.push(per);
+    }
+    this.emit({ type: "skillBird", side, turned });
   }
 
   // ───────────────────────── 황금 티켓 질주 ─────────────────────────
@@ -459,6 +565,7 @@ export class Game {
     this.themeIndex++;
     this.linesCleared++;
     this.lineCount = 0;
+    this.buffered = null;
     this.emit({ type: "themeChange", prev, theme: this.theme, next: this.nextTheme, time: this.timeOfDay, timeChanged: this.timeOfDay !== prevTime });
   }
 
@@ -517,6 +624,7 @@ export class Game {
         this.phase = "playing";
         this.nunchi = 0;
         this.spawnT = 0.4;
+        this.buffered = null;
         this.emit({ type: "rushEnd" });
       }
       return;
@@ -584,6 +692,10 @@ export class Game {
         continue;
       }
       if (per.phone || idleOnly) continue;
+      if (per.lockT > 0) {
+        per.lockT -= dt;
+        continue;
+      }
       if (per.nextGaze) {
         per.telegraphT -= dt;
         if (per.telegraphT <= 0) {

@@ -41,6 +41,8 @@ export const CHARACTERS: CharacterDef[] = [
   { id: "cat", name: "고양이 옷", price: 150, desc: "살금살금 다가가요", ability: "눈치 바가 10% 느리게 차요" },
   { id: "panda", name: "판다", price: 300, desc: "귀여우면 다 용서돼요", ability: "한 판에 한 번, 들켜도 봐줘요" },
   { id: "muscle", name: "초록 근육맨", price: 500, desc: "힘으로 밀고 나가요", ability: "황금 티켓 질주가 2초 길어요" },
+  { id: "thug", name: "건달", price: 700, desc: "어깨에 힘 좀 줬어요", ability: "5번 새치기하면 ‘어깨빵’! 양쪽을 같이 눌러 다음 틈까지 밀고 가요" },
+  { id: "wizard", name: "마법사", price: 900, desc: "지팡이 한 번이면 다들 딴 데 봐요", ability: "5번 새치기하면 ‘파랑새 마법’! 이동한 쪽으로 새가 날아가 다들 그쪽을 봐요" },
 ];
 
 /** 캐릭터 능력 → 게임 옵션 */
@@ -49,6 +51,7 @@ export function abilityOptions(id: string) {
     nunchiSlow: id === "cat" ? 1.1 : 1,
     pandaPardon: id === "panda",
     rushBonusSec: id === "muscle" ? 2 : 0,
+    skill: id === "thug" ? ("shove" as const) : id === "wizard" ? ("bird" as const) : null,
   };
 }
 

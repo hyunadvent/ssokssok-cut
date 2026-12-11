@@ -2,8 +2,8 @@ import * as THREE from "three";
 import type { Game, GameEvent, Person, Side, TimeOfDay } from "../game/Game";
 import type { Theme } from "../game/themes";
 import { TUNING, diff } from "../config/tuning";
-import { ARM_REST, PLAYER_SKINS, buildCharacter, disposeRig, setDetail, setExpression, tickRig, type CharacterRig } from "./characters";
-import { GROUND_TILE, SPAN, buildScenery, setAnisotropy } from "./scenery";
+import { ARM_REST, PLAYER_SKINS, buildCharacter, disposeRig, setDetail, setExpression, tickRig, toon, type CharacterRig } from "./characters";
+import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, sceneryJob, sceneryKey, setAnisotropy, trimSceneryCache, type Scenery } from "./scenery";
 
 /** 슬롯 한 칸의 월드 간격. 줄은 -z(화면 위쪽)로 이어진다. */
 /** 줄 간격(한 칸). 틈이 빈자리로 또렷이 보이게 사람 사이를 띄운다 */
@@ -153,6 +153,20 @@ function hideFace(rig: CharacterRig) {
   f.eyes.visible = f.happy.visible = f.brows.visible = f.mouth.visible = f.mouthO.visible = false;
 }
 
+/** 다음 테마 만들기에 프레임마다 쓰는 시간(ms) */
+const WARM_BUDGET_MS = 2;
+/** 한 프레임에 새로 만드는 인물 수(가까운 4칸 안은 제한 없음) */
+const MAKE_PER_FRAME = 4;
+const tmpColor = new THREE.Color();
+/** 꽃잎 재질이 처음부터 map을 갖게 해 셰이더가 바뀌지 않게 한다 */
+const MOTE_DUMMY = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+MOTE_DUMMY.needsUpdate = true;
+
+/** 임시 장면에서 조명·조명 타깃이 아닌 것(미리 올리는 블록·바닥) */
+function isWarmItem(o: THREE.Object3D) {
+  return !(o as THREE.Light).isLight && o.type !== "Object3D";
+}
+
 export type Showcase = "title" | "win" | "lose" | null;
 
 interface PersonView {
@@ -166,6 +180,47 @@ interface Flyer {
   v: THREE.Vector3;
   spin: THREE.Vector3;
   t: number;
+}
+
+/** 마법사 '파랑새 마법'의 새: 플레이어 옆에서 줄 앞쪽으로 날아간다 */
+interface Bird {
+  obj: THREE.Group;
+  wings: THREE.Object3D[];
+  x: number;
+  z0: number;
+  z1: number;
+  t: number;
+}
+const BIRD_SEC = 1.3;
+function makeBird(): { obj: THREE.Group; wings: THREE.Object3D[] } {
+  const obj = new THREE.Group();
+  const ball = new THREE.SphereGeometry(1, 12, 8);
+  const line = new THREE.MeshBasicMaterial({ color: 0x2a1c20, side: THREE.BackSide });
+  const part = (color: number, pos: [number, number, number], scale: [number, number, number], parent: THREE.Object3D = obj) => {
+    const m = new THREE.Mesh(ball, toon(color));
+    m.position.set(...pos);
+    m.scale.set(...scale);
+    const l = new THREE.Mesh(ball, line);
+    l.scale.setScalar(1.14);
+    m.add(l);
+    parent.add(m);
+    return m;
+  };
+  part(0x4fb6ff, [0, 0, 0], [0.13, 0.11, 0.17]);
+  part(0x4fb6ff, [0, 0.07, -0.15], [0.09, 0.09, 0.09]);
+  part(0xffffff, [0, -0.03, -0.04], [0.09, 0.07, 0.12]);
+  part(0xffb02e, [0, 0.06, -0.25], [0.03, 0.025, 0.05]);
+  part(0x3b8fe0, [0, 0.03, 0.18], [0.06, 0.025, 0.09]);
+  const wings: THREE.Object3D[] = [];
+  for (const sd of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(sd * 0.1, 0.05, 0);
+    part(0x2f9cf0, [sd * 0.13, 0, 0], [0.14, 0.025, 0.09], pivot);
+    obj.add(pivot);
+    wings.push(pivot);
+  }
+  obj.scale.setScalar(1.8);
+  return { obj, wings };
 }
 
 interface CrowdMember {
@@ -185,6 +240,7 @@ export class World {
   private player!: CharacterRig;
   private playerSkinId = "basic";
   private flyers: Flyer[] = [];
+  private birds: Bird[] = [];
   private crowd: CrowdMember[] = [];
   private props = new THREE.Group();
   private ground: THREE.Mesh | null = null;
@@ -237,7 +293,16 @@ export class World {
   private sun = new THREE.DirectionalLight(0xfff0dc, 1.55);
   private fill = new THREE.DirectionalLight(0xe6efff, 0.55);
   /** 저녁·밤에 줄 주변만 밝히는 빛. 카메라를 따라 움직인다 */
-  private lineLight = new THREE.PointLight(0xffe8c8, 0, 8, 1.7);
+  /** 배경·안개는 객체를 하나만 두고 값만 바꾼다(테마 전환 때 할당·셰이더 재컴파일 없음) */
+  private bg = new THREE.Color(0xffffff);
+  private fogObj = new THREE.Fog(0xffffff, 10, 40);
+  /** 다음 테마를 GPU에 미리 올리는 임시 장면(본 장면과 조명 종류·개수·안개가 같아야 같은 셰이더를 쓴다) */
+  private warmScene = new THREE.Scene();
+  private warm: { key: string; job: Generator<void, Scenery> | null; sc: Scenery | null; stage: "build" | "compile" | "compiling" | "upload" | "ready"; tex: THREE.Texture[]; objs: THREE.Object3D[]; i: number } | null = null;
+  /** GPU 업로드까지 끝난 장면 키 */
+  private warmed = new Set<string>();
+  private themeKey = "";
+  private pendingTheme: { theme: Theme; time: TimeOfDay } | null = null;
   /** 타이틀·결과 화면: 플레이어가 카메라 쪽으로 돌아서서 보인다 */
   private showcaseKind: Showcase = null;
   /** 0 = 게임 카메라, 1 = 쇼케이스 카메라(부드럽게 오간다) */
@@ -247,7 +312,7 @@ export class World {
   private show = { y: 1.6, d: 8, pitch: 0.2 };
   private rushFov = 0;
   /** 카메라 배치(플레이어 기준). 플레이어가 화면 높이 약 75%에 오도록 맞춘 값 */
-  cam = { y: 5.6, back: 4.2, ahead: 3.0, lookY: 0.4, fov: 48 };
+  cam = { y: 6.77, back: 3.59, ahead: 2.6, lookY: 0.4, fov: 48 }; // 내려다보는 각도 약 46°(멀리 있는 틈 뒷사람도 잘 보이게)
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
@@ -255,7 +320,16 @@ export class World {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     // 조명: 위·앞에서 비추는 주광(옆으로 돌린 얼굴이 밝게 보이게) + 카메라 쪽 보조광 + 하늘/바닥 반사광
-    this.scene.add(this.hemi, this.sun, this.fill, this.sun.target, this.lineLight);
+    this.scene.add(this.hemi, this.sun, this.fill, this.sun.target);
+    this.scene.background = this.bg;
+    this.scene.fog = this.fogObj;
+    {
+      const wh = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
+      const ws = new THREE.DirectionalLight(0xffffff, 1);
+      const wf = new THREE.DirectionalLight(0xffffff, 1);
+      this.warmScene.add(wh, ws, wf, ws.target, wf.target);
+      this.warmScene.fog = this.fogObj;
+    }
     this.sun.position.set(-2.5, 9, -4);
     this.fill.position.set(2, 4, 8);
 
@@ -497,12 +571,53 @@ export class World {
     return buildCharacter(look, [skin.top], skin);
   }
 
+  /** 효과 재질(틈 표시·티켓·느낌표·분노 마크·새·휴대폰 등)의 셰이더·텍스처·지오메트리를 첫 판 전에 GPU에 올린다 */
+  private fxWarmed = false;
+  private warmEffects() {
+    if (this.fxWarmed) return;
+    this.fxWarmed = true;
+    const kit = new THREE.Group();
+    for (const k of ["gap", "safe", "gold"] as const) {
+      kit.add(new THREE.Mesh(this.beamGeo, this.markMats[k].beam), new THREE.Mesh(this.spotGeo, this.markMats[k].spot));
+    }
+    kit.add(new THREE.Mesh(this.ticketGeo, this.ticketMat));
+    for (const m of Object.values(this.hintMats)) kit.add(new THREE.Sprite(m));
+    kit.add(new THREE.Sprite(ANGER_MAT));
+    for (const mat of materialVariants()) kit.add(new THREE.Mesh(this.spotGeo, mat));
+    const bird = makeBird().obj;
+    kit.add(bird);
+    const rig = buildCharacter({ hair: 1, top: 1, bottom: 1, skin: 1, hairColor: 1, topColor: 1, bottomColor: 1, height: 1 }, this.theme?.topColors ?? [0xffffff], undefined, { angry: true });
+    rig.phone.visible = true;
+    kit.add(rig.root);
+    kit.position.set(0, 0, this.camZ - 3);
+    kit.traverse((o) => (o.frustumCulled = false));
+    const prev = { ex: this.exclaim.visible };
+    this.exclaim.visible = true;
+    this.scene.add(kit);
+    const r = this.renderer;
+    const done = () => {
+      // 1×1 픽셀만 그려 지오메트리·텍스처를 올리고 바로 뺀다
+      r.setScissorTest(true);
+      r.setScissor(0, 0, 1, 1);
+      r.render(this.scene, this.camera);
+      r.setScissorTest(false);
+      this.scene.remove(kit);
+      this.exclaim.visible = prev.ex;
+      disposeRig(rig);
+      bird.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    };
+    r.compileAsync(this.scene, this.camera).catch(() => undefined).then(done);
+  }
+
   attach(game: Game) {
+    this.warmEffects();
     // 이전 판 정리
     for (const v of this.views.values()) this.release(v.rig);
     this.views.clear();
     for (const f of this.flyers) this.release(f.rig);
     this.flyers = [];
+    for (const b of this.birds) this.scene.remove(b.obj);
+    this.birds = [];
     for (const c of this.crowd) this.release(c.rig);
     this.crowd = [];
     for (const m of this.gapMarkers.values()) {
@@ -571,6 +686,40 @@ export class World {
         this.burst(0xffd23f);
         break;
       }
+      case "skillShove": {
+        // 어깨빵: 틈까지 앞사람들을 양옆으로 튕겨 내며 밀고 들어간다
+        this.startMove("left", e.toSlot, 0.22);
+        let i = 0;
+        for (const per of e.passed) {
+          const v = this.views.get(per.id);
+          if (!v) continue;
+          this.views.delete(per.id);
+          const dir = i++ % 2 === 0 ? -1 : 1;
+          setExpression(v.rig, "shock");
+          this.flyers.push({
+            rig: v.rig,
+            v: new THREE.Vector3(dir * (7 + Math.random() * 2.5), 3.4 + Math.random() * 1.2, -2 - Math.random() * 2),
+            spin: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
+            t: 0,
+          });
+        }
+        setExpression(this.player, "happy", 0.8);
+        this.shake = 0.14;
+        this.punch = 1;
+        this.squash = 1;
+        this.burst(0xffd23f);
+        break;
+      }
+      case "skillBird": {
+        const { obj, wings } = makeBird();
+        const x = (e.side === "left" ? -1 : 1) * 0.95;
+        obj.position.set(x, 1.4, this.pz);
+        this.scene.add(obj);
+        this.birds.push({ obj, wings, x, z0: this.pz, z1: this.pz - TUNING.birdRange * SP - 2, t: 0 });
+        this.burst(0x8fe3ff);
+        this.punch = 0.6;
+        break;
+      }
       case "rushStart":
         this.burst(0xffd23f);
         this.punch = 1;
@@ -601,9 +750,15 @@ export class World {
         this.exclaim.visible = false;
         break;
       case "themeChange":
-        // 줄에 선 사람들과 추격 군중은 그대로 두고 배경·조명만 바꾼다
-        this.applyTheme(e.theme, e.time);
-        this.prewarmNext();
+        // 줄에 선 사람들과 추격 군중은 그대로 두고 배경·조명만 바꾼다.
+        // 다음 테마가 GPU까지 준비됐으면 바로 바꾸고, 덜 됐으면 준비되는 프레임에 바꾼다(연출만 늦어지고 규칙은 그대로)
+        if (this.warmed.has(sceneryKey(e.theme, e.time))) {
+          this.applyTheme(e.theme, e.time);
+          this.prewarmNext();
+        } else {
+          this.pendingTheme = { theme: e.theme, time: e.time };
+          this.startWarm(e.theme, e.time);
+        }
         break;
     }
   }
@@ -622,26 +777,28 @@ export class World {
   private prewarmNext() {
     const g = this.game;
     if (!g) return;
-    setTimeout(() => {
-      if (this.game === g) buildScenery(g.nextTheme, g.nextTimeOfDay);
-    }, 1200);
+    this.startWarm(g.nextTheme, g.nextTimeOfDay);
   }
 
   private applyTheme(theme: Theme, time: TimeOfDay = "day") {
     this.theme = theme;
-    const sc = buildScenery(theme, time);
+    this.pendingTheme = null;
+    // 미리 만들어 둔 장면을 쓴다(없으면 한 번에 만든다: 첫 화면·판 시작처럼 멈춰도 되는 때)
+    const sc = sceneryCached(theme, time) ?? buildScenery(theme, time);
+    this.themeKey = sceneryKey(theme, time);
     const L = sc.light;
-    this.scene.background = new THREE.Color(L.fog);
-    this.scene.fog = new THREE.Fog(L.fog, L.fogNear, L.fogFar);
+    this.bg.setHex(L.fog);
+    this.fogObj.color.setHex(L.fog);
+    this.fogObj.near = L.fogNear;
+    this.fogObj.far = L.fogFar;
     this.hemi.color.setHex(L.hemiSky);
     this.hemi.groundColor.setHex(L.hemiGround);
-    this.hemi.intensity = L.hemi;
+    // 줄 위 점광원(PointLight)은 모든 픽셀 계산을 늘려 뺐다. 저녁·밤에 사람이 어둡지 않게 그만큼 반구광을 올린다
+    this.hemi.intensity = L.hemi + (L.glow ?? 0) * 0.07;
     this.sun.color.setHex(L.sunColor);
     this.sun.intensity = L.sun;
     this.fill.intensity = L.fill;
     this.fill.color.setHex(L.fillColor ?? 0xe6efff);
-    this.lineLight.intensity = L.glow ?? 0;
-    this.lineLight.color.setHex(L.glowColor ?? 0xffe2b0);
     this.renderer.toneMappingExposure = L.exposure;
     // 배경 블록 교체
     this.props.clear();
@@ -655,39 +812,149 @@ export class World {
     if (this.ground) this.scene.remove(this.ground);
     this.ground = sc.ground;
     this.scene.add(this.ground);
-    // 떠다니는 꽃잎·하트·색종이
-    if (this.motes) {
-      this.scene.remove(this.motes);
-      this.motes.geometry.dispose();
-      this.motes = null;
-    }
+    // 떠다니는 꽃잎·하트·색종이: Points 하나를 계속 쓰고 텍스처·색·크기만 바꾼다
     const P = sc.particles;
+    const m = this.ensureMotes();
+    m.visible = !!P;
     if (P) {
-      const N = 46;
-      const pos = new Float32Array(N * 3);
-      const col = new Float32Array(N * 3);
-      this.moteV = [];
-      const c = new THREE.Color();
-      for (let i = 0; i < N; i++) {
+      const pos = m.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const col = m.geometry.getAttribute("color") as THREE.BufferAttribute;
+      const c = tmpColor;
+      for (let i = 0; i < pos.count; i++) {
         const side = i % 2 ? 1 : -1;
-        pos[i * 3] = side * (1.4 + Math.random() * 1.6);
-        pos[i * 3 + 1] = Math.random() * 3.2;
-        pos[i * 3 + 2] = this.camZ + 4 - Math.random() * 20;
+        pos.setXYZ(i, side * (1.4 + Math.random() * 1.6), Math.random() * 3.2, this.camZ + 4 - Math.random() * 20);
         c.setHex(P.colors[i % P.colors.length]);
-        col.set([c.r, c.g, c.b], i * 3);
-        this.moteV.push(Math.random() * 6, 0.6 + Math.random() * 0.8);
+        col.setXYZ(i, c.r, c.g, c.b);
+        this.moteV[i * 2] = Math.random() * 6;
+        this.moteV[i * 2 + 1] = 0.6 + Math.random() * 0.8;
       }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-      geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
-      this.motes = new THREE.Points(
-        geo,
-        new THREE.PointsMaterial({ map: P.tex, size: P.size, vertexColors: true, transparent: true, alphaTest: 0.2, depthWrite: false, fog: true }),
-      );
-      this.motes.userData = { fall: P.fall, sway: P.sway };
-      this.motes.frustumCulled = false;
-      this.scene.add(this.motes);
+      pos.needsUpdate = true;
+      col.needsUpdate = true;
+      const mat = m.material as THREE.PointsMaterial;
+      mat.map = P.tex;
+      mat.size = P.size;
+      m.userData.fall = P.fall;
+      m.userData.sway = P.sway;
     }
+    // 지금 테마와 다음 테마(미리 만드는 중)만 남기고 나머지 장면은 GPU에서 해제한다
+    const keep = [this.themeKey];
+    if (this.warm) keep.push(this.warm.key);
+    trimSceneryCache(keep);
+    for (const k of this.warmed) if (!keep.includes(k)) this.warmed.delete(k);
+    this.warmed.add(this.themeKey); // 화면에 올라간 장면은 다음 프레임에 업로드된다
+  }
+
+  private ensureMotes(): THREE.Points {
+    if (this.motes) return this.motes;
+    const N = 46;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    this.moteV = new Array(N * 2).fill(0);
+    const m = new THREE.Points(geo, new THREE.PointsMaterial({ map: MOTE_DUMMY, size: 0.1, vertexColors: true, transparent: true, alphaTest: 0.2, depthWrite: false, fog: true }));
+    m.userData = { fall: 0, sway: 0 };
+    m.frustumCulled = false;
+    this.scene.add(m);
+    this.motes = m;
+    return m;
+  }
+
+  // ───────── 다음 테마 미리 준비(만들기 → 셰이더 컴파일 → GPU 업로드) ─────────
+
+  /** 다음 테마 배경을 프레임마다 조금씩 만들고 GPU에 올려 둔다. 줄이 바뀌는 순간에는 바꿔 끼우기만 한다 */
+  private startWarm(theme: Theme, time: TimeOfDay) {
+    const key = sceneryKey(theme, time);
+    if (key === this.themeKey || this.warmed.has(key) || this.warm?.key === key) return;
+    this.clearWarmScene();
+    this.warm = { key, job: sceneryJob(theme, time), sc: null, stage: "build", tex: [], objs: [], i: 0 };
+  }
+
+  private clearWarmScene() {
+    for (const o of [...this.warmScene.children]) if (isWarmItem(o)) this.warmScene.remove(o);
+  }
+
+  /** update에서 부른다: 장면 만들기를 시간 예산 안에서 진행 */
+  private stepWarm() {
+    const w = this.warm;
+    if (!w) return;
+    if (w.stage === "build") {
+      const t0 = performance.now();
+      while (performance.now() - t0 < WARM_BUDGET_MS) {
+        const r = w.job!.next();
+        if (r.done) {
+          w.sc = r.value;
+          w.job = null;
+          w.stage = "compile";
+          break;
+        }
+      }
+      return;
+    }
+    if (w.stage === "compile") {
+      const sc = w.sc!;
+      if (sc.ground.parent) {
+        // 이미 화면에 올라간 장면이면 할 일이 없다
+        this.finishWarm(w);
+        return;
+      }
+      const tex = new Set<THREE.Texture>();
+      const objs: THREE.Object3D[] = [...sc.blocks, sc.ground];
+      for (const o of objs) {
+        this.warmScene.add(o);
+        o.traverse((x) => {
+          const mm = (x as THREE.Mesh).material;
+          if (!mm) return;
+          for (const mat of Array.isArray(mm) ? mm : [mm]) {
+            const map = (mat as THREE.MeshBasicMaterial).map;
+            if (map) tex.add(map);
+          }
+        });
+      }
+      w.tex = [...tex];
+      w.objs = objs;
+      w.stage = "compiling";
+      // 셰이더는 KHR_parallel_shader_compile이 있으면 비동기로 컴파일된다
+      this.renderer
+        .compileAsync(this.warmScene, this.camera)
+        .catch(() => undefined)
+        .then(() => {
+          if (this.warm === w) w.stage = "upload";
+        });
+    }
+  }
+
+  /** render 직전에 부른다: 텍스처 1장 또는 블록 2개씩 GPU에 올린다(1×1 픽셀만 그려 비용이 거의 없다) */
+  private uploadWarm() {
+    const w = this.warm;
+    if (!w || w.stage !== "upload") return;
+    const r = this.renderer;
+    if (w.tex.length) {
+      r.initTexture(w.tex.pop()!);
+      return;
+    }
+    if (w.i >= w.objs.length) {
+      this.finishWarm(w);
+      return;
+    }
+    const chunk = w.objs.slice(w.i, w.i + 2);
+    w.i += 2;
+    for (const o of this.warmScene.children) if (isWarmItem(o)) o.visible = chunk.includes(o);
+    for (const o of chunk) o.position.set(0, 0, this.camZ - 3);
+    r.setScissorTest(true);
+    r.setScissor(0, 0, 1, 1);
+    r.render(this.warmScene, this.camera);
+    r.setScissorTest(false);
+    for (const o of chunk) o.visible = true;
+  }
+
+  private finishWarm(w: NonNullable<World["warm"]>) {
+    for (const o of w.objs) {
+      if (o.parent === this.warmScene) this.warmScene.remove(o);
+      o.visible = true;
+    }
+    this.warmed.add(w.key);
+    w.stage = "ready";
+    this.warm = null;
   }
 
   private updateMotes(dt: number) {
@@ -746,6 +1013,11 @@ export class World {
   update(dt: number) {
     const g = this.game;
     this.time += dt;
+    this.stepWarm();
+    if (this.pendingTheme && this.warmed.has(sceneryKey(this.pendingTheme.theme, this.pendingTheme.time))) {
+      this.applyTheme(this.pendingTheme.theme, this.pendingTheme.time);
+      this.prewarmNext();
+    }
 
     // 플레이어 이동: 터치한 쪽으로 반 발짝 비켰다가 틈으로 들어온다(약 0.15초)
     if (this.caughtSide && this.caughtMoveT <= 1) {
@@ -843,7 +1115,6 @@ export class World {
     const cx = SHOW_PLAYER_X * k * k * (3 - 2 * k);
     this.camera.position.set(sx * (1 - k) + cx, (camY + sy) * (1 - k) + sh.y * k, this.camZ + this.cam.back * (1 - k) + sh.d * k);
     this.camera.lookAt(cx, lookY * (1 - k) + showLook * k, this.camZ - lookAhead * (1 - k));
-    this.lineLight.position.set(0, 2.6, this.camZ - 2.4);
 
     // 바닥·배경 블록 재배치(무한 스크롤). 바닥은 무늬 한 장 길이 단위로 맞춰 움직여 무늬가 미끄러지지 않는다
     if (this.ground) this.ground.position.z = Math.round((this.camZ - 22) / GROUND_TILE) * GROUND_TILE;
@@ -861,6 +1132,7 @@ export class World {
     this.syncHints();
     this.syncCrowd(dt);
     this.updateFlyers(dt);
+    this.updateBirds(dt);
     this.updateSparkles(dt);
     this.poseShowcase(dt);
   }
@@ -924,16 +1196,21 @@ export class World {
       spread.set(gap.slot + 1, (spread.get(gap.slot + 1) ?? 0) - 0.24 * open);
       spread.set(gap.slot - 1, (spread.get(gap.slot - 1) ?? 0) + 0.16 * open);
     }
+    let made = 0;
     for (const per of g.persons.values()) {
       if (per.slot < minSlot) continue;
-      seen.add(per.id);
       let v = this.views.get(per.id);
       const tz = slotZ(per.slot) + (spread.get(per.slot) ?? 0);
       if (!v) {
+        // 안개 너머 사람은 아직 만들지 않는다. 한 프레임에 여러 명이 필요하면(판 시작·질주) 가까운 쪽부터 몇 명씩 나눠 만든다
+        const relNew = per.slot - g.playerSlot;
+        if (relNew > FAR_SLOTS || (made >= MAKE_PER_FRAME && relNew > 4)) continue;
+        made++;
         const rig = this.obtain(per);
         v = { rig, z: tz, bob: Math.random() * 10 };
         this.views.set(per.id, v);
       }
+      seen.add(per.id);
       // 거리별 상세도: 가까운 줄(틈·판정자가 생기는 범위)은 전부, 그 너머는 외곽선·그림자 없이, 안개 너머는 그리지 않는다
       const rel = per.slot - g.playerSlot;
       // 타이틀·결과에서는 바로 뒷사람 머리가 플레이어 머리에 겹쳐 모자처럼 보이므로 잠깐 비켜 둔다
@@ -997,14 +1274,16 @@ export class World {
       if (per.gaze === "left" || per.gaze === "right") yaw = per.gaze === "left" ? HEAD_TURN : -HEAD_TURN;
       if (per.nextGaze) {
         // 예고 동작: 고개를 새 방향으로 살짝 돌리며 머리를 떤다
-        const k = 1 - Math.max(0, per.telegraphT) / TUNING.telegraphSec;
+        // 예고 시간 동안 천천히 새 방향으로 끝까지 돌아간다(새 때문에 기다리는 사람은 차례가 오면 돌린다)
+        const k = Math.min(1, Math.max(0, 1 - per.telegraphT / TUNING.telegraphSec));
+        const e = k * k * (3 - 2 * k);
         const toward = per.nextGaze === "left" ? HEAD_TURN : -HEAD_TURN;
-        yaw = yaw + (toward - yaw) * 0.35 * k;
-        tilt = Math.sin(this.time * 40) * 0.05;
+        yaw = yaw + (toward - yaw) * e;
+        tilt = Math.sin(this.time * 26) * 0.04 * Math.sin(Math.PI * k);
       }
     }
     const hp = rig.headPivot.rotation;
-    hp.y += (yaw - hp.y) * Math.min(1, dt * 30);
+    hp.y += (yaw - hp.y) * Math.min(1, dt * 21);
     hp.x += (pitch - hp.x) * Math.min(1, dt * 20);
     hp.z = tilt;
     // 몸통도 보는 쪽으로 살짝 튼다(실루엣으로도 방향이 읽히게)
@@ -1163,6 +1442,25 @@ export class World {
     }
   }
 
+  private updateBirds(dt: number) {
+    for (const b of this.birds) {
+      b.t += dt;
+      const k = Math.min(1, b.t / BIRD_SEC);
+      // 사람들 머리 위를 일정한 속도로 스쳐 지나간다(지나가는 순서대로 고개가 돌아간다)
+      b.obj.position.set(b.x + Math.sin(b.t * 7) * 0.08, 1.5 + Math.sin(Math.PI * k) * 0.5 + Math.sin(b.t * 14) * 0.05, b.z0 + (b.z1 - b.z0) * k);
+      const flap = Math.sin(b.t * 34) * 0.9;
+      b.wings[0].rotation.z = flap;
+      b.wings[1].rotation.z = -flap;
+      b.obj.rotation.z = (b.x < 0 ? 1 : -1) * 0.15;
+      b.obj.scale.setScalar(1.8 * Math.min(1, b.t * 6) * (k > 0.88 ? (1 - k) / 0.12 : 1));
+    }
+    this.birds = this.birds.filter((b) => {
+      if (b.t < BIRD_SEC) return true;
+      this.scene.remove(b.obj);
+      return false;
+    });
+  }
+
   private updateFlyers(dt: number) {
     for (const f of this.flyers) {
       f.t += dt;
@@ -1294,6 +1592,7 @@ export class World {
   }
 
   render() {
+    this.uploadWarm();
     this.renderer.render(this.scene, this.camera);
   }
 }
