@@ -28,6 +28,14 @@ export function diffStep(key: DiffKey, count: number): number {
   return v;
 }
 
+/** 틈이 열려 있는 전체 시간(열리는 연출 포함). 누적 인원 구간별 값. */
+export function gapLifeSec(count: number): number {
+  const keys = TUNING.gapLifeKeys;
+  let v = TUNING.gapLifeSec[0];
+  for (let i = 0; i < keys.length; i++) if (count >= keys[i]) v = TUNING.gapLifeSec[i];
+  return v;
+}
+
 export function nunchiFillSec(count: number, slowFactor = 1): number {
   return Math.max(TUNING.nunchiFillFloorSec, diff("nunchiFillSec", count)) * slowFactor;
 }

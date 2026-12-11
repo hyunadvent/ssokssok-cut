@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Game, GameEvent, Person, Side, TimeOfDay } from "../game/Game";
 import type { Theme } from "../game/themes";
-import { TUNING, diff } from "../config/tuning";
+import { TUNING, gapLifeSec } from "../config/tuning";
 import { ARM_REST, PLAYER_SKINS, buildCharacter, disposeRig, setDetail, setExpression, tickRig, toon, type CharacterRig } from "./characters";
 import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, sceneryJob, sceneryKey, setAnisotropy, trimSceneryCache, type Scenery } from "./scenery";
 
@@ -1425,7 +1425,7 @@ export class World {
       const open = Math.min(1, gap.age / TUNING.gapOpenSec);
       const ease = 1 - (1 - open) * (1 - open);
       // 메워지기 직전에는 빠르게 깜빡여 남은 시간을 알린다
-      const hold = TUNING.gapOpenSec + diff("gapHoldSec", g.count);
+      const hold = gapLifeSec(g.count);
       const late = gap.age > hold * 0.7;
       const pulse = 1 + Math.sin(this.time * (late ? 26 : 8)) * (late ? 0.12 : 0.06);
       m.material = mats.beam;

@@ -1,4 +1,4 @@
-import { TUNING, diff, nunchiFillSec, comboMultiplier } from "../config/tuning";
+import { TUNING, diff, nunchiFillSec, comboMultiplier, gapLifeSec } from "../config/tuning";
 import { Rng } from "./rng";
 import { THEMES, PERSONAS, type Theme } from "./themes";
 
@@ -647,10 +647,10 @@ export class Game {
     }
 
     // 틈 수명
-    const hold = diff("gapHoldSec", this.count);
+    const life = gapLifeSec(this.count);
     for (const g of [...this.gaps]) {
       g.age += dt;
-      if (g.age >= TUNING.gapOpenSec + hold) this.fillGap(g);
+      if (g.age >= life) this.fillGap(g);
     }
 
     // 틈 생성

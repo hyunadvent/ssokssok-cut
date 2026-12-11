@@ -6,7 +6,6 @@
     "gazeChangeMinSec":   [4.0, 4.0, 2.0, 2.0, 1.0],
     "gazeChangeMaxSec":   [6.0, 6.0, 3.0, 3.0, 2.0],
     "maxGaps":            [1, 1, 2, 2, 3],
-    "gapHoldSec":         [2.0, 2.0, 1.5, 1.5, 1.0],
     "phoneRatio":         [0.3, 0.3, 0.2, 0.2, 0.1],
     "perfectSec":         [0.39, 0.39, 0.39, 0.39, 0.325]
   },
@@ -21,6 +20,9 @@
   "birdHoldSec": 1.0,
   "firstMoveSec": 10,
   "moveSec": 0.15,
+  "$gapLife": "틈이 열려 있는 전체 시간(열리는 연출 gapOpenSec 포함). 누적 인원 구간별로 끊어 쓴다(보간 없음).",
+  "gapLifeKeys": [0, 20, 50, 100, 150, 200],
+  "gapLifeSec":  [3.0, 2.5, 2.0, 1.7, 1.5, 1.0],
   "gapOpenSec": 0.25,
   "gapFillSec": 0.35,
   "gapSpawnDelaySec": [0.35, 0.9],
