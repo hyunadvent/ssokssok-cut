@@ -1,5 +1,6 @@
 import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
+import helpIcon from "../assets/icons/help.svg?raw";
 import { SKILL_NAMES, type Game, type Side } from "../game/Game";
 import { comboMultiplier } from "../config/tuning";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/profile";
@@ -367,6 +368,7 @@ export class Ui {
     const el = this.open(
       h(`
       <div class="screen">
+        <div class="top-left"><button class="icon-btn light" data-rules aria-label="게임 방법 보기">${helpIcon}</button></div>
         <div class="top-bar"><button class="icon-btn light" data-mute></button><span class="chip" data-coins></span></div>
         <div class="logo">쏙쏙 새치기</div>
         <div class="tagline">틈을 노려 쏙! 들키면 끝!</div>
@@ -405,7 +407,6 @@ export class Ui {
             <button class="btn secondary" data-rank>랭킹 보기</button>
           </div>
           <p style="margin-top:8px" data-best></p>
-          <button class="link-btn" data-rules>게임 방법 보기</button>
           <button class="link-btn" data-adfree></button>
         </div>
       </div>`),
