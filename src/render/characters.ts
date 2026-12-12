@@ -880,21 +880,24 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   // 다리(엉덩이 기준 회전)
   const legL = new THREE.Mesh();
   const legR = new THREE.Mesh();
-  legL.position.set(-0.09, 0.2, 0);
-  legR.position.set(0.09, 0.2, 0);
+  // 줄 선 사람은 몸통만 옆으로 조금 통통하게(머리는 동그랗게 둔다)
+  const wide = player ? 1 : NPC_WIDTH;
+  legL.position.set(-0.09 * wide, 0.2, 0);
+  legR.position.set(0.09 * wide, 0.2, 0);
   const lp = legParts();
   for (const l of [legL, legR]) attach(body, lp, colors, outline, l);
   body.add(legL, legR);
 
   // 몸통
   const topMesh = attach(body, bodyParts(topIdx, botIdx, extra ?? ""), colors, outline);
+  topMesh.scale.x = wide;
 
   // 팔(어깨 기준 회전)
   const armColors = { ...colors, top: muscle ? skinC : extra === "panda" ? 0x2b2b35 : topC, skin: extra === "panda" ? 0x2b2b35 : skinC };
   const ap = armParts(muscle);
   const armL = new THREE.Mesh();
   const armR = new THREE.Mesh();
-  const ax = muscle ? 0.29 : 0.205;
+  const ax = (muscle ? 0.29 : 0.205) * wide;
   armL.position.set(-ax, 0.5, 0);
   armR.position.set(ax, 0.5, 0);
   armL.rotation.z = -ARM_REST;
@@ -974,9 +977,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   root.add(arrow);
 
   // 플레이어는 카메라에 가까워 크게 보이므로 조금 작게 둔다
-  // 줄 선 사람들은 옆으로 조금 통통하게(폭 12%): 옆을 볼 때 얼굴이 더 넓게 보인다
-  if (player) root.scale.setScalar(0.94);
-  else root.scale.set(look.height * NPC_WIDTH, look.height, look.height);
+  // 크기는 고르게만 바꾼다(가로만 늘리면 머리가 타원으로 눌려 보인다)
+  root.scale.setScalar(player ? 0.94 : look.height);
 
   const skinned = skinify(root, [legL, legR, body, armL, armR, headPivot], [legL, legR, topMesh, armL, armR, head], outline, `${muscle ? "m" : ""}`);
 
