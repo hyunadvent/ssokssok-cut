@@ -195,7 +195,7 @@ function onGameEvent(e: GameEvent) {
     }
     case "pardon": {
       haptic("success");
-      sfx.combo();
+      sfx.aegyo();
       const p = world.project(e.by.slot, 2.0);
       const ms = Math.round(e.duration * 1000) + 300;
       const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];

@@ -392,7 +392,7 @@ export class Ui {
           </div>
           <div class="item-row">
             <span class="item-name">💕 애교부리기 <b data-items></b></span>
-            <span class="item-desc">새치기하다 들켜도 애교로 한 번 넘어가요. 그 순간 틈이 모두 닫히고 눈치 바가 1초 동안 멈춰요.</span>
+            <span class="item-desc">새치기하다 들켜도 애교로 한 번 넘어가요. 틈에 들어간 뒤 1초 동안 다른 틈이 모두 닫히고 눈치 바가 멈춰요.</span>
             <button class="btn sm secondary" data-item-ad>광고 보고 +1</button>
             <button class="btn sm secondary" data-item-buy></button>
           </div>

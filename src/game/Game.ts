@@ -421,20 +421,13 @@ export class Game {
     // 고개를 돌리는 중(예고 동작)이면 어느 쪽이든 들어갈 수 있다. 대신 눈치 바가 절반 찬 채로 시작한다
     const turning = !!judge && !judge.phone && judge.nextGaze != null && judge.nextGaze !== judge.gaze;
     const caught = !turning && (gaze === "left" || gaze === "right") && gaze === side;
+    let pardon: PardonKind | null = null;
     if (caught && judge && this.pardons.length) {
-      // 면죄부: 들켰지만 애교로 넘어간다. 플레이어는 제자리에 남고, 잠깐(기본 1초) 모든 틈이 닫히며
-      // 눈치 바는 0으로 돌아가 그동안 오르지 않는다. 연속 Perfect는 끊긴다
-      const kind = this.pardons.shift()!;
-      this.pardonsUsed.push(kind);
+      // 면죄부: 틈으로 들어갔다가 들켰지만 애교로 넘어간다(아래에서 새치기는 그대로 성공 처리)
+      pardon = this.pardons.shift()!;
+      this.pardonsUsed.push(pardon);
       judge.nextGaze = null;
       this.perfectStreak = 0;
-      this.mult = comboMultiplier(0);
-      this.buffered = null;
-      this.nunchi = 0;
-      for (const g of [...this.gaps].sort((a, b) => b.slot - a.slot)) this.fillGap(g);
-      this.pardonT = TUNING.pardonSec;
-      this.emit({ type: "pardon", kind, side, by: judge, duration: this.pardonT });
-      return;
     } else if (caught && judge) {
       this.gameOver("caught", judge, this.rng.pick(this.theme.protests));
       this.emit({ type: "caught", side, by: judge, line: this.overLine });
@@ -455,7 +448,7 @@ export class Game {
     const n = Math.max(1, passed.length);
 
     // 틈이 생긴 직후(기본 0.3초 이내)에 들어가면 Perfect
-    const perfect = target.age <= diff("perfectSec", this.count);
+    const perfect = !pardon && target.age <= diff("perfectSec", this.count);
     if (perfect) {
       this.perfectStreak++;
       this.perfects++;
@@ -465,7 +458,7 @@ export class Game {
     }
     this.mult = comboMultiplier(this.perfectStreak);
     // 아슬아슬: 고개 돌리는 중에 들어갔거나 눈치 바가 거의 찬 채로 성공
-    const nearMiss = (turning || (this.nunchiActive && this.nunchi >= TUNING.nearMissNunchi));
+    const nearMiss = !pardon && (turning || (this.nunchiActive && this.nunchi >= TUNING.nearMissNunchi));
     if (nearMiss) this.nearMisses++;
     const gained = n * this.mult + (nearMiss ? TUNING.nearMissBonus : 0);
     this.score += gained;
@@ -489,6 +482,15 @@ export class Game {
     this.fillAhead();
     this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden, nearMiss });
     this.advanceSkill(side);
+
+    if (pardon && judge) {
+      // 애교 시간(기본 1초): 남은 틈이 모두 닫히고, 눈치 바는 0에서 오르지 않으며, 입력을 받지 않는다
+      this.buffered = null;
+      this.nunchi = 0;
+      for (const g of [...this.gaps].sort((a, b) => b.slot - a.slot)) this.fillGap(g);
+      this.pardonT = target.golden ? 0 : TUNING.pardonSec;
+      this.emit({ type: "pardon", kind: pardon, side, by: judge, duration: TUNING.pardonSec });
+    }
 
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
     if (target.golden) this.startRush();
