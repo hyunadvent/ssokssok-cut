@@ -1,7 +1,11 @@
 import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
 import helpIcon from "../assets/icons/help.svg?raw";
-import { SKILL_NAMES, type Game, type Side } from "../game/Game";
+import shoveIcon from "../assets/icons/skill-shove.svg?raw";
+import { SKILL_NAMES, type SkillKind, type Game, type Side } from "../game/Game";
+
+/** 버튼으로 쓰는 스킬의 아이콘. 새 스킬 캐릭터는 여기에 아이콘을 넣으면 같은 버튼을 쓴다 */
+const SKILL_ICONS: Partial<Record<SkillKind, string>> = { shove: shoveIcon };
 import { comboMultiplier } from "../config/tuning";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/profile";
 import { THEMES } from "../game/themes";
@@ -74,6 +78,9 @@ export class Ui {
   private skillName!: HTMLElement;
   private skillPips!: HTMLElement;
   private skillPrompt!: HTMLElement;
+  private skillBtn!: HTMLButtonElement;
+  /** 스킬 버튼을 눌렀을 때(main이 연결한다) */
+  onSkill: (() => void) | null = null;
   private skillKey = "";
 
   constructor(root: HTMLElement) {
@@ -97,6 +104,12 @@ export class Ui {
     this.skillName = this.hud.querySelector("[data-skn]")!;
     this.skillPips = this.hud.querySelector("[data-skp]")!;
     this.skillPrompt = h(`<div class="skill-prompt" role="status" aria-live="polite" hidden></div>`);
+    this.skillBtn = h(`<button class="skill-btn" data-skill hidden></button>`) as HTMLButtonElement;
+    this.skillBtn.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.onSkill?.();
+    });
     this.countEl = this.hud.querySelector("[data-c]")!;
     this.scoreEl = this.hud.querySelector("[data-s]")!;
     this.multEl = this.hud.querySelector("[data-m]")!;
@@ -108,7 +121,7 @@ export class Ui {
     this.scrim = h(`<div class="hud-scrim" aria-hidden="true"></div>`);
     this.speed = h(`<div class="speedlines" aria-hidden="true"></div>`);
     this.showHud(false);
-    root.append(this.speed, this.vignette, this.scrim, this.hud, this.hintL, this.hintR, this.skillPrompt);
+    root.append(this.speed, this.vignette, this.scrim, this.hud, this.hintL, this.hintR, this.skillPrompt, this.skillBtn);
     // 판 중에 처음 뜨는 효과 글자(큰 한글·외곽선)를 미리 한 번 그려 글꼴·스타일 계산을 끝내 둔다
     setTimeout(() => this.warmDom(), 300);
   }
@@ -133,21 +146,20 @@ export class Ui {
   showHud(on: boolean) {
     this.hud.style.display = this.scrim.style.display = on ? "" : "none";
     this.hintL.style.display = this.hintR.style.display = on ? "" : "none";
-    if (!on) this.skillPrompt.hidden = true;
+    if (!on) this.skillPrompt.hidden = this.skillBtn.hidden = true;
   }
 
   /** 스킬 캐릭터: 게이지(● 5칸)와 준비됐을 때 안내 */
   private updateSkill(g: Game) {
     const skill = g.opts.skill;
     const ready = g.skillReady && (g.phase === "playing" || g.phase === "rush");
-    const key = skill ? `${skill}:${g.skillCharge}:${ready}:${g.phase}` : "";
+    const hasGap = g.gaps.some((x) => x.slot > g.playerSlot);
+    const key = skill ? `${skill}:${g.skillCharge}:${ready}:${g.phase}:${hasGap}` : "";
     if (key === this.skillKey) return;
     this.skillKey = key;
     this.skillEl.hidden = !skill;
     if (!skill) {
-      this.skillPrompt.hidden = true;
-      this.hintL.classList.remove("both");
-      this.hintR.classList.remove("both");
+      this.skillPrompt.hidden = this.skillBtn.hidden = true;
       return;
     }
     const max = g.skillChargeMax;
@@ -156,10 +168,19 @@ export class Ui {
     this.skillEl.classList.toggle("ready", ready);
     const show = ready && g.phase === "playing";
     this.skillPrompt.hidden = !show;
-    this.skillPrompt.textContent = skill === "shove" ? "어깨빵 준비! 양쪽을 같이 눌러요" : "파랑새 마법 준비! 다음에 이동한 쪽으로 새가 날아가요";
-    const both = show && skill === "shove";
-    this.hintL.classList.toggle("both", both);
-    this.hintR.classList.toggle("both", both);
+    this.skillPrompt.textContent = skill === "shove" ? "어깨빵 준비! 버튼을 눌러요" : "파랑새 마법 준비! 다음에 이동한 쪽으로 새가 날아가요";
+    // 버튼으로 쓰는 스킬: 아이콘이 있는 스킬만 화면 아래 가운데에 버튼을 띄운다(이름 대신 아이콘이라 크기가 일정하다)
+    const icon = SKILL_ICONS[skill];
+    const btn = show && !!icon;
+    this.skillBtn.hidden = !btn;
+    this.skillPrompt.classList.toggle("with-btn", btn);
+    if (btn && this.skillBtn.dataset.kind !== skill) {
+      this.skillBtn.dataset.kind = skill;
+      this.skillBtn.innerHTML = icon!;
+      this.skillBtn.setAttribute("aria-label", `${SKILL_NAMES[skill]} 쓰기`);
+    }
+    // 앞에 틈이 없으면 눌러도 쓸 수 없어 흐리게 보인다
+    this.skillBtn.classList.toggle("wait", btn && !hasGap);
   }
 
   private deadlineEl: HTMLElement | null = null;

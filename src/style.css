@@ -1286,6 +1286,58 @@ body {
   pointer-events: none;
   animation: skillPop 0.25s ease-out;
 }
+.skill-prompt.with-btn {
+  bottom: calc(var(--sa-bottom) + 34px + 72px + var(--space-3));
+}
+/* 스킬 버튼: 화면 아래 가운데. 아이콘만 넣어 스킬이 달라도 크기가 같다 */
+.skill-btn {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--sa-bottom) + 34px);
+  width: 72px;
+  height: 72px;
+  margin-left: -36px;
+  padding: 0;
+  border: 3px solid #5a2d00;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #ffd43b, #ff9f1a);
+  color: #5a2d00;
+  box-shadow: 0 4px 0 #5a2d00, 0 0 18px rgba(255, 190, 40, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  animation: skillBtnIn 0.25s ease-out, skillBtnPulse 0.9s ease-in-out 0.25s infinite;
+}
+.skill-btn[hidden] {
+  display: none;
+}
+.skill-btn svg {
+  width: 40px;
+  height: 40px;
+}
+.skill-btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #5a2d00;
+}
+.skill-btn.wait {
+  filter: grayscale(0.7) brightness(0.9);
+  animation: none;
+  opacity: 0.75;
+}
+@keyframes skillBtnIn {
+  from {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+}
+@keyframes skillBtnPulse {
+  50% {
+    transform: scale(1.08);
+  }
+}
 .skill-prompt[hidden] {
   display: none;
 }

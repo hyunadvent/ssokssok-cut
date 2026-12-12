@@ -275,39 +275,24 @@ window.addEventListener(
   "pointerdown",
   (ev) => {
     unlockAudio();
-    if ((ev.target as HTMLElement).closest?.("button")) sfx.click();
+    if ((ev.target as HTMLElement).closest?.("button:not([data-skill])")) sfx.click();
   },
   { capture: true },
 );
 
-// 건달 '어깨빵'이 준비되면 양쪽을 같이 누르는 입력을 받는다.
-// 한쪽만 누르면 BOTH_MS만큼 기다렸다가 보통 새치기로 처리한다(그 사이 반대쪽이 눌리면 어깨빵)
-const BOTH_MS = 120;
-let pendingTap: { side: Side; timer: number } | null = null;
-
-function shoveArmed() {
-  return screen === "play" && !paused && countT <= 0 && !rulesOpen && game.opts.skill === "shove" && game.skillReady && game.phase === "playing";
+// 스킬 버튼(건달 '어깨빵' 등): 화면 아래 가운데 버튼으로 쓴다. 좌우 터치는 기다리지 않고 바로 움직인다
+function useSkill() {
+  if (screen !== "play" || paused || countT > 0 || rulesOpen || game.phase !== "playing" || !game.skillReady) return;
+  if (game.opts.skill === "shove") {
+    if (game.tapBoth()) return;
+    const ps = world.playerScreen();
+    ui.floatText("틈이 생기면 써요", ps.x, ps.y - 0.12, "broken");
+  }
 }
+ui.onSkill = useSkill;
 
 function press(side: Side) {
-  if (!shoveArmed()) return tap(side);
-  const other: Side = side === "left" ? "right" : "left";
-  if (pendingTap && pendingTap.side === other) {
-    clearTimeout(pendingTap.timer);
-    pendingTap = null;
-    ui.flashHint("left");
-    ui.flashHint("right");
-    if (!game.tapBoth()) tap(side); // 앞에 틈이 없으면 보통 입력으로
-    return;
-  }
-  if (pendingTap) return; // 같은 쪽 연타는 무시
-  pendingTap = {
-    side,
-    timer: window.setTimeout(() => {
-      pendingTap = null;
-      tap(side);
-    }, BOTH_MS),
-  };
+  tap(side);
 }
 canvas.addEventListener("pointerdown", (ev) => {
   ev.preventDefault();
@@ -319,6 +304,7 @@ window.addEventListener("keydown", (ev) => {
   if (ev.repeat || stale(ev.timeStamp)) return;
   if (ev.key === "ArrowLeft" || ev.key === "a") press("left");
   if (ev.key === "ArrowRight" || ev.key === "d") press("right");
+  if (ev.key === "ArrowUp" || ev.key === "w" || ev.key === " ") useSkill();
 });
 
 // ───────── 화면 흐름 ─────────
