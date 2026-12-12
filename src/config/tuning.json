@@ -46,7 +46,7 @@
   "ticketGap": [40, 60],
   "ticketRushSec": 5.0,
   "$muscleRushBonus": "초록 근육맨: 모든 질주(황금 티켓·콤보 질주·이후 추가될 질주) 시간을 이 비율만큼 늘린다. 0.2면 20% 더 길다",
-  "muscleRushBonus": 0.2,
+  "muscleRushBonus": 0.4,
   "$rushEndNoGap": "황금 티켓 질주가 끝난 뒤 새 틈이 생기지 않는 시간(초)",
   "rushEndNoGapSec": 1.0,
   "arrivalCount": 50,
