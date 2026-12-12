@@ -36,8 +36,12 @@ export function gapLifeSec(count: number): number {
   return v;
 }
 
+/** 눈치 바가 가득 차는 시간(초): 일정 인원마다 계단식으로 줄고 하한에서 멈춘다. slowFactor는 고양이 옷 등 */
 export function nunchiFillSec(count: number, slowFactor = 1): number {
-  return Math.max(TUNING.nunchiFillFloorSec, diff("nunchiFillSec", count)) * slowFactor;
+  const steps = Math.floor(Math.max(0, count) / TUNING.nunchiStepCount);
+  // 0.2 같은 소수 누적 오차를 없애려고 소수 둘째 자리에서 맞춘다
+  const sec = Math.round((TUNING.nunchiStartSec - steps * TUNING.nunchiStepSec) * 100) / 100;
+  return Math.max(TUNING.nunchiFillFloorSec, sec) * slowFactor;
 }
 
 export function comboMultiplier(streak: number): number {
