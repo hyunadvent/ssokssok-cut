@@ -245,6 +245,9 @@ interface CrowdMember {
 const AEGYO_ARM_X = -0.45;
 const AEGYO_ARM_Z = 2.85;
 
+/** 어깨빵 돌진 연출이 남아 있는 시간(초) */
+const SHOVE_FX_SEC = 0.55;
+
 export class World {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -255,6 +258,13 @@ export class World {
   private playerSkinId = "basic";
   private flyers: Flyer[] = [];
   private birds: Bird[] = [];
+  // 어깨빵 돌진 연출: 속도선, 발밑 흙먼지, 앞쪽 충격파 고리
+  private shoveT = SHOVE_FX_SEC;
+  private shoving = false;
+  private dashLines: { m: THREE.Mesh; x: number; y: number; off: number; speed: number }[] = [];
+  private dashPuffs: { m: THREE.Mesh; v: THREE.Vector3; t: number }[] = [];
+  private dashRings: THREE.Mesh[] = [];
+  private puffAcc = 0;
   private crowd: CrowdMember[] = [];
   private props = new THREE.Group();
   private ground: THREE.Mesh | null = null;
@@ -366,6 +376,7 @@ export class World {
     sp.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
     this.sparkles = new THREE.Points(sp, new THREE.PointsMaterial({ color: 0xffe066, size: 0.09, transparent: true, opacity: 0 }));
     this.scene.add(this.sparkles);
+    this.buildDashFx();
     this.glow = new THREE.Mesh(new THREE.SphereGeometry(0.75, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0, depthWrite: false }));
     this.scene.add(this.glow);
 
@@ -669,6 +680,9 @@ export class World {
     this.flyers = [];
     for (const b of this.birds) this.scene.remove(b.obj);
     this.birds = [];
+    this.shoveT = SHOVE_FX_SEC;
+    this.shoving = false;
+    this.updateDashFx(0);
     for (const c of this.crowd) this.release(c.rig);
     this.crowd = [];
     for (const m of this.gapMarkers.values()) {
@@ -755,6 +769,7 @@ export class World {
           });
         }
         setExpression(this.player, "happy", 0.8);
+        this.startDashFx();
         this.shake = 0.14;
         this.punch = 1;
         this.squash = 1;
@@ -1231,10 +1246,22 @@ export class World {
       this.player.body.rotation.z = this.moveT < 1 ? (this.moveSide === "left" ? 1 : -1) * 0.25 * Math.sin(Math.PI * this.moveT) : 0;
       this.player.body.rotation.x = 0;
     }
+    if (this.shoving && this.moveT >= 1) this.shoving = false;
+    this.player.body.rotation.y = 0;
+    if (this.shoving) {
+      const s = Math.sin(Math.PI * this.moveT);
+      this.player.body.rotation.x = -0.4 * Math.min(1, this.moveT * 4);
+      this.player.body.rotation.y = 0.55;
+      this.player.body.rotation.z = 0.12 * s;
+    }
     const walking = (this.caughtSide ? this.caughtMoveT < 1 : this.moveT < 1) || (!this.caughtSide && Math.abs(slotZ(g.playerSlot) - this.pz) > 0.02);
     this.animateWalk(this.player, walking, 1.6);
     tickRig(this.player, dt);
-    if (this.caughtSide) {
+    if (this.shoving) {
+      // 어깨빵: 앞쪽 팔은 몸에 붙여 어깨를 세우고, 뒤쪽 팔은 뒤로 젖힌다
+      this.player.armL.rotation.set(-0.5, 0, -0.35);
+      this.player.armR.rotation.set(0.9, 0, 0.5);
+    } else if (this.caughtSide) {
       // 붙잡혀 버둥거린다: 두 팔을 위로
       this.player.armL.rotation.set(0, 0, -2.4 - Math.sin(this.time * 22) * 0.3);
       this.player.armR.rotation.set(0, 0, 2.4 + Math.sin(this.time * 22 + 1) * 0.3);
@@ -1313,6 +1340,7 @@ export class World {
     this.updateFlyers(dt);
     this.updateBirds(dt);
     this.updateSparkles(dt);
+    this.updateDashFx(dt);
     this.poseShowcase(dt);
   }
 
@@ -1660,6 +1688,87 @@ export class World {
         return false;
       }
       return true;
+    });
+  }
+
+  private buildDashFx() {
+    const lineGeo = new THREE.BoxGeometry(0.09, 0.09, 2.2);
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(lineGeo, new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xff7a00 : 0xffffff, transparent: true, opacity: 0, depthWrite: false, depthTest: false }));
+      m.visible = false;
+      m.renderOrder = 5;
+      this.scene.add(m);
+      const side = i % 2 === 0 ? -1 : 1;
+      this.dashLines.push({ m, x: side * (0.45 + Math.random() * 0.6), y: 0.25 + Math.random() * 1.3, off: Math.random(), speed: 2.2 + Math.random() * 1.6 });
+    }
+    const puffGeo = new THREE.SphereGeometry(1, 8, 6);
+    for (let i = 0; i < 18; i++) {
+      const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xcdb68e, transparent: true, opacity: 0, depthWrite: false }));
+      m.visible = false;
+      this.scene.add(m);
+      this.dashPuffs.push({ m, v: new THREE.Vector3(), t: 1 });
+    }
+    const ringGeo = new THREE.RingGeometry(0.62, 0.8, 36);
+    for (let i = 0; i < 2; i++) {
+      const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: i ? 0xffffff : 0xffd23f, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+      m.visible = false;
+      m.renderOrder = 6;
+      this.scene.add(m);
+      this.dashRings.push(m);
+    }
+  }
+  private startDashFx() {
+    this.shoveT = 0;
+    this.shoving = true;
+    this.puffAcc = 0;
+  }
+  private updateDashFx(dt: number) {
+    const active = this.shoveT < SHOVE_FX_SEC;
+    if (active) this.shoveT += dt;
+    const t = this.shoveT;
+    const fade = Math.max(0, 1 - t / SHOVE_FX_SEC);
+    // 속도선: 플레이어 양옆을 앞에서 뒤로 빠르게 스쳐 간다
+    for (const l of this.dashLines) {
+      const on = active && t < SHOVE_FX_SEC * 0.8;
+      l.m.visible = on;
+      if (!on) continue;
+      l.off = (l.off + dt * l.speed) % 1;
+      l.m.position.set(this.px + l.x, l.y, this.pz - 2.2 + l.off * 4.4);
+      (l.m.material as THREE.MeshBasicMaterial).opacity = fade * Math.min(1, Math.sin(Math.PI * l.off) * 2);
+    }
+    // 흙먼지: 달리는 동안 발밑에서 뒤로 뭉게뭉게 퍼진다
+    if (active && this.shoving) {
+      this.puffAcc += dt * 60;
+      while (this.puffAcc >= 1) {
+        this.puffAcc--;
+        const p = this.dashPuffs.find((q) => q.t >= 1);
+        if (!p) break;
+        p.t = 0;
+        p.m.position.set(this.px + (Math.random() - 0.5) * 0.5, 0.08, this.pz + 0.15);
+        p.v.set((Math.random() - 0.5) * 2.2, 0.6 + Math.random() * 0.9, 1.6 + Math.random() * 1.6);
+      }
+    }
+    for (const p of this.dashPuffs) {
+      if (p.t >= 1) {
+        p.m.visible = false;
+        continue;
+      }
+      p.t = Math.min(1, p.t + dt / 0.5);
+      p.m.visible = p.t < 1;
+      p.m.position.addScaledVector(p.v, dt);
+      p.v.multiplyScalar(Math.pow(0.05, dt));
+      p.m.scale.setScalar(0.08 + p.t * 0.26);
+      (p.m.material as THREE.MeshBasicMaterial).opacity = 0.75 * (1 - p.t);
+    }
+    // 충격파: 앞을 향해 고리 두 개가 차례로 퍼진다
+    this.dashRings.forEach((m, i) => {
+      const rt = (t - i * 0.09) / 0.32;
+      const on = active && rt > 0 && rt < 1;
+      m.visible = on;
+      if (!on) return;
+      m.position.set(this.px, 0.85, this.pz - 0.8 - rt * 0.9);
+      m.scale.setScalar(0.35 + rt * 1.5);
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - rt);
     });
   }
 
