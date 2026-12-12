@@ -8,10 +8,10 @@
     "phoneRatio":         [0.3, 0.3, 0.2, 0.2, 0.1],
     "perfectSec":         [0.39, 0.39, 0.39, 0.39, 0.325]
   },
-  "$nunchi": "눈치 바가 가득 차는 시간: nunchiStartSec에서 시작해 nunchiStepCount명마다 nunchiStepSec씩 줄고(계단식), nunchiFillFloorSec 아래로는 줄지 않는다. 기본값이면 280명에서 하한",
+  "$nunchi": "눈치 바가 가득 차는 시간: nunchiStartSec에서 시작해 nunchiStepCount명마다 nunchiStepSec씩 줄고(계단식), nunchiFillFloorSec 아래로는 줄지 않는다. 기본값이면 560명에서 하한",
   "nunchiStartSec": 4.0,
   "nunchiStepCount": 20,
-  "nunchiStepSec": 0.2,
+  "nunchiStepSec": 0.1,
   "nunchiFillFloorSec": 1.2,
   "telegraphSec": 0.5,
   "turnNunchi": 0.5,
