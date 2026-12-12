@@ -170,8 +170,12 @@ export class Game {
 
   /** 스킬 게이지: 마지막으로 스킬을 쓰거나 놓친 뒤 틈으로 이동한 횟수 */
   skillCharge = 0;
+  /** 스킬이 준비되기까지 필요한 이동 횟수. 마법사(파랑새)는 따로 잡는다 */
+  get skillChargeMax(): number {
+    return this.opts.skill === "bird" ? TUNING.skillChargeBird : TUNING.skillCharge;
+  }
   get skillReady(): boolean {
-    return !!this.opts.skill && this.skillCharge >= TUNING.skillCharge;
+    return !!this.opts.skill && this.skillCharge >= this.skillChargeMax;
   }
 
   private moveT = 0; // 이동 연출 잔여 시간(입력 버퍼 기준)

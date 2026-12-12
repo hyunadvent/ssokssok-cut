@@ -149,7 +149,7 @@ export class Ui {
       this.hintR.classList.remove("both");
       return;
     }
-    const max = TUNING.skillCharge;
+    const max = g.skillChargeMax;
     this.skillName.textContent = SKILL_NAMES[skill];
     this.skillPips.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < Math.min(max, g.skillCharge) ? "on" : ""}"></i>`).join("");
     this.skillEl.classList.toggle("ready", ready);
