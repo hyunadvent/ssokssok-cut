@@ -113,14 +113,11 @@ function onGameEvent(e: GameEvent) {
       const streak = game.perfectStreak;
       sfx.cut(streak);
       const comboUp = e.perfect && TUNING.comboSteps.some((c) => c.streak === streak);
-      if (comboUp) {
-        // 배율이 오르는 순간: Perfect 문구 대신 콤보 팝 하나로 크게(같은 자리에 겹쳐 쌓이지 않게)
+      if (e.perfect) {
+        // 배율 문구는 화면을 가려 띄우지 않는다. 배율이 오르는 순간은 소리로만 알린다
         sfx.perfect(streak);
-        sfx.combo();
-        ui.comboPop(`${streak}연속 Perfect! ×${e.mult}`, land.x, land.y - 0.02);
-      } else if (e.perfect) {
-        sfx.perfect(streak);
-        ui.floatText(e.mult > 1 ? `Perfect! ×${e.mult}` : "Perfect!", land.x, land.y, "perfect");
+        if (comboUp) sfx.combo();
+        ui.floatText("Perfect!", land.x, land.y, "perfect");
       } else {
         ui.floatText(`+${Math.floor(e.gained)}`, land.x, land.y);
       }
