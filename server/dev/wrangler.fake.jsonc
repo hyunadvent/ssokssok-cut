@@ -1,0 +1,11 @@
+// 로컬 전용 가짜 파트너 API·Access 워커. 배포하지 않는다.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "ssokssok-fake-toss",
+  "main": "fake-toss.ts",
+  "compatibility_date": "2026-12-01",
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "https://ssokssok-dev.cloudflareaccess.com",
+    "ACCESS_AUD": "dev-aud"
+  }
+}

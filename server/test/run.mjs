@@ -1,0 +1,280 @@
+// 서버 통합 테스트: 워커의 fetch를 직접 부르고, 파트너 API(TOSS_MTLS)와 Access 공개키는 가짜 워커로 바꾼다.
+// D1은 wrangler getPlatformProxy의 로컬 D1(임시 폴더)을 쓴다. 실행: npm test
+import { build } from "esbuild";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { getPlatformProxy } from "wrangler";
+
+const out = ".test-build";
+await build({ entryPoints: { worker: "src/index.ts", fake: "dev/fake-toss.ts" }, bundle: true, format: "esm", platform: "neutral", target: "es2022", outdir: out, outExtension: { ".js": ".mjs" }, logLevel: "warning" });
+const worker = (await import(pathToFileURL(join(out, "worker.mjs")).href)).default;
+const fake = (await import(pathToFileURL(join(out, "fake.mjs")).href)).default;
+
+const persist = mkdtempSync(join(tmpdir(), "ssokssok-test-"));
+const proxy = await getPlatformProxy({ configPath: "wrangler.jsonc", environment: "dev", persist: { path: persist } });
+const DB = proxy.env.DB;
+for (const stmt of readFileSync("migrations/0001_init.sql", "utf8").replace(/--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean)) {
+  await DB.prepare(stmt).run();
+}
+
+const fakeEnv = { ACCESS_TEAM_DOMAIN: "https://ssokssok-dev.cloudflareaccess.com", ACCESS_AUD: "dev-aud" };
+const partnerCalls = [];
+const TOSS_MTLS = {
+  fetch: async (input, init) => {
+    const req = new Request(input, init);
+    partnerCalls.push({ url: req.url, method: req.method, contentType: req.headers.get("content-type"), anon: req.headers.get("x-anon-key") });
+    return fake.fetch(req, fakeEnv);
+  },
+};
+const ACCESS_CERTS = { fetch: async (input, init) => fake.fetch(new Request(input, init), fakeEnv) };
+const env = {
+  DB,
+  TOSS_MTLS,
+  ACCESS_CERTS,
+  ALLOWED_ORIGINS: "http://localhost:5280,http://127.0.0.1:5280",
+  ACCESS_TEAM_DOMAIN: fakeEnv.ACCESS_TEAM_DOMAIN,
+  ACCESS_AUD: "dev-aud",
+  ADMIN_EMAILS: "admin@example.com",
+};
+
+const ORIGIN = "http://localhost:5280";
+let failures = 0;
+let passes = 0;
+function check(name, cond, extra) {
+  if (cond) passes++;
+  else {
+    failures++;
+    console.log(`실패: ${name}`, extra === undefined ? "" : JSON.stringify(extra));
+  }
+}
+
+async function call(method, path, { body, token, headers = {}, origin = ORIGIN } = {}) {
+  const h = { ...headers };
+  if (origin) h.Origin = origin;
+  if (token) h.Authorization = `Bearer ${token}`;
+  if (body !== undefined) h["Content-Type"] = "application/json";
+  const res = await worker.fetch(new Request(`https://api.test${path}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }), env);
+  let json = null;
+  try {
+    json = await res.clone().json();
+  } catch {}
+  return { status: res.status, json, headers: res.headers };
+}
+
+let n = 0;
+const op = (o) => ({ id: `op-${++n}`, at: Date.now(), ...o });
+
+// ── 인증 ──
+let r = await call("POST", "/v1/auth", { body: { code: "nope" } });
+check("잘못된 코드 거부(FAIL 4011 봉투)", r.status === 401 && r.json.error === "invalid_code", r);
+r = await call("POST", "/v1/auth", { body: { code: "upstream-500" } });
+check("상류 500은 502", r.status === 502, r);
+r = await call("POST", "/v1/auth", { body: {} });
+check("코드 없음 400", r.status === 400);
+r = await call("POST", "/v1/auth", { body: { code: "test:alice:1" } });
+check("alice 로그인", r.status === 200 && /^[0-9a-f]{64}$/.test(r.json.token) && r.json.needsMigration === true, r.json);
+check("CORS 허용 origin 반영", r.headers.get("Access-Control-Allow-Origin") === ORIGIN);
+const alice = r.json.token;
+const aliceId = r.json.userId;
+r = await call("POST", "/v1/auth", { body: { code: "test:alice:1" } });
+check("같은 코드 재사용 거부", r.status === 401);
+const ex = partnerCalls.find((c) => c.url.endsWith("/anon-key/exchange"));
+check("교환 호출 경로·메서드·헤더", ex && ex.url === "https://apps-in-toss-api.toss.im/api-partner/v1/apps-in-toss/users/anon-key/exchange" && ex.method === "POST" && ex.contentType === "application/json", ex);
+
+r = await call("GET", "/v1/profile");
+check("토큰 없으면 401", r.status === 401);
+r = await call("GET", "/v1/profile", { token: "0".repeat(64) });
+check("모르는 토큰 401", r.status === 401);
+
+// ── 기기 데이터 이전 ──
+r = await call("POST", "/v1/migrate", { token: alice, body: { snapshot: { coins: 999999, bestScore: 900000, bestCount: 40, unlocked: ["basic", "cat", "bogus"], selected: "cat", unlockedThemes: ["amusement", "nope"], phoneItems: 9, runs: 12, grantedOrders: ["o1"], seenRules: true } } });
+check("이전 성공", r.status === 200 && r.json.migrated === true, r.json);
+const mp = r.json.profile;
+check("코인 상한 적용", mp.coins === 20000, mp.coins);
+check("점수 상한(인원×3+1)", mp.bestScore === 121, mp.bestScore);
+check("없는 캐릭터 제거", JSON.stringify(mp.unlocked) === JSON.stringify(["basic", "cat"]), mp.unlocked);
+check("테마 걸러냄 + 기본 테마 보충", mp.unlockedThemes.includes("amusement") && !mp.unlockedThemes.includes("nope") && mp.unlockedThemes.includes("openrun"), mp.unlockedThemes);
+check("아이템 상한 3", mp.phoneItems === 3);
+check("선택 캐릭터 유지", mp.selected === "cat");
+r = await call("POST", "/v1/migrate", { token: alice, body: { snapshot: { coins: 5 } } });
+check("두 번째 이전은 무시", r.status === 200 && r.json.migrated === false && r.json.profile.coins === 20000, r.json);
+
+// ── 작업 동기화 ──
+const ops1 = [
+  op({ t: "run", mode: "normal", score: 50, count: 30, rushCount: 0, playTime: 20, linesCleared: 0, perfects: 5 }),
+  op({ t: "run", mode: "normal", score: 5000, count: 500, rushCount: 0, playTime: 5, linesCleared: 0, perfects: 0 }),
+  op({ t: "run", mode: "normal", score: 500, count: 30, rushCount: 0, playTime: 20, linesCleared: 0, perfects: 0 }),
+  op({ t: "buy", kind: "character", item: "panda" }),
+  op({ t: "buy", kind: "character", item: "panda" }),
+  op({ t: "buy", kind: "theme", item: "toilet" }),
+  op({ t: "itemUse" }),
+  op({ t: "buy", kind: "item" }),
+  op({ t: "select", character: "panda", theme: "toilet" }),
+  op({ t: "select", character: "wizard" }),
+  op({ t: "viral", amount: 50 }),
+  op({ t: "viral", amount: 5000 }),
+  op({ t: "iap", orderId: "fake:PURCHASED:ssokssok.char.wizard:anon-alice", sku: "ssokssok.char.cat" }),
+  op({ t: "iap", orderId: "fake:PURCHASED:ssokssok.char.thug:anon-bob", sku: "ssokssok.char.thug" }),
+  op({ t: "iap", orderId: "fake:ORDER_IN_PROGRESS:ssokssok.remove_ads:anon-alice", sku: "ssokssok.remove_ads" }),
+  op({ t: "iap", orderId: "fake:UPSTREAM:ssokssok.remove_ads:anon-alice", sku: "ssokssok.remove_ads" }),
+  op({ t: "iap", orderId: "fake:REFUNDED:ssokssok.theme.amusement:anon-alice", sku: "ssokssok.theme.amusement" }),
+  op({ t: "promo", code: "DAILY_FIRST", amount: 10, result: "granted", key: "rk-1" }),
+  op({ t: "run", mode: "daily", date: "2001-01-01", score: 10, count: 5, rushCount: 0, playTime: 10, linesCleared: 0, perfects: 0 }),
+  op({ t: "bogus" }),
+];
+r = await call("POST", "/v1/sync", { token: alice, body: { ops: ops1 } });
+check("동기화 200", r.status === 200, r.json);
+const res = Object.fromEntries(r.json.results.map((x, i) => [i, x]));
+const p1 = r.json.profile;
+check("타당한 판: 코인 +30", res[0].ok === true);
+check("너무 빠른 판 거부", res[1].ok === false && res[1].reason === "too_fast", res[1]);
+check("점수 상한 초과 거부", res[2].ok === false && res[2].reason === "score_over_limit", res[2]);
+check("판다 구매", res[3].ok === true);
+check("중복 구매 거부", res[4].ok === false && res[4].reason === "owned", res[4]);
+check("테마 구매", res[5].ok === true);
+check("아이템 사용", res[6].ok === true);
+check("아이템 구매", res[7].ok === true);
+check("선택", res[8].ok === true);
+check("안 가진 캐릭터 선택 거부", res[9].ok === false && res[9].reason === "not_owned");
+check("공유 보상 50", res[10].ok === true);
+check("공유 보상 과다 거부", res[11].ok === false, res[11]);
+check("결제 확인 후 지급(응답 sku 기준)", res[12].ok === true, res[12]);
+check("남의 주문 거부", res[13].ok === false && res[13].reason === "purchaser_mismatch", res[13]);
+check("진행 중 주문은 재시도", res[14].ok === false && res[14].retry === true, res[14]);
+check("상류 오류 주문은 재시도", res[15].ok === false && res[15].retry === true, res[15]);
+check("환불 주문 거부", res[16].ok === false && res[16].reason === "status_REFUNDED", res[16]);
+check("프로모션 기록", res[17].ok === true && p1.dailyPromoDone === true);
+check("오래된 오늘의 줄 날짜 거부", res[18].ok === false && res[18].reason === "bad_date", res[18]);
+check("모르는 작업 거부", res[19].ok === false && res[19].reason === "unknown_op");
+// 20000 + 30 - 300 - 400 - 60 + 50
+check("코인 계산", p1.coins === 19320, p1.coins);
+check("해금: 판다·마법사(결제), 고양이는 결제 sku를 믿지 않음 확인", p1.unlocked.includes("panda") && p1.unlocked.includes("wizard"), p1.unlocked);
+check("아이템 3→2→3", p1.phoneItems === 3, p1.phoneItems);
+check("최고 기록 갱신은 타당한 판만", p1.bestCount === 40 && p1.bestScore === 121, [p1.bestCount, p1.bestScore]);
+check("판 수(거부 포함) 12+4", p1.runs === 16, p1.runs);
+check("광고 제거는 아직 아님", p1.adFree === false);
+const os = partnerCalls.find((c) => c.url.endsWith("/order/get-order-status"));
+check("주문 조회 경로·x-anon-key(교환 받은 키)", os && os.url === "https://apps-in-toss-api.toss.im/api-partner/v1/apps-in-toss/order/get-order-status" && os.anon === "anon-alice", os);
+
+// 같은 작업 다시 보내기(재전송): 결과 같고 코인 그대로
+r = await call("POST", "/v1/sync", { token: alice, body: { ops: ops1.slice(0, 13) } });
+check("재전송 멱등", r.status === 200 && r.json.profile.coins === 19320 && r.json.results[0].ok === true && r.json.results[1].reason === "too_fast", r.json.profile.coins);
+
+// 재시도 주문이 나중에 완료됨: 같은 주문 번호 다른 상태는 가짜에서 표현이 다르므로 새 주문으로 확인
+r = await call("POST", "/v1/sync", { token: alice, body: { ops: [op({ t: "iap", orderId: "fake:PAYMENT_COMPLETED:ssokssok.remove_ads:anon-alice", sku: "x" })] } });
+check("PAYMENT_COMPLETED 지급", r.json.results[0].ok === true && r.json.profile.adFree === true, r.json.results);
+
+// 일일 코인 상한
+const big = [];
+for (let i = 0; i < 30; i++) big.push(op({ t: "run", mode: "normal", score: 300, count: 200, rushCount: 0, playTime: 60, linesCleared: 3, perfects: 0 }));
+r = await call("POST", "/v1/sync", { token: alice, body: { ops: big } });
+const capped = r.json.results.filter((x) => x.reason === "daily_coin_cap").length;
+check("하루 판 코인 상한 5000", r.json.profile.coins === 19320 + 4970 && capped > 0, [r.json.profile.coins, capped]);
+
+r = await call("POST", "/v1/sync", { token: alice, body: { ops: new Array(101).fill(0).map(() => op({ t: "seenRules" })) } });
+check("한 번에 100개 초과 거부", r.status === 400);
+
+// ── 두 번째 사용자 ──
+r = await call("POST", "/v1/auth", { body: { code: "test:bob:1" } });
+const bob = r.json.token;
+const bobId = r.json.userId;
+r = await call("POST", "/v1/sync", { token: bob, body: { ops: [op({ t: "iap", orderId: "fake:PURCHASED:ssokssok.char.thug:anon-bob", sku: "ssokssok.char.thug" })] } });
+check("bob 자기 주문 지급", r.json.results[0].ok === true && r.json.profile.unlocked.includes("thug"), r.json.results);
+r = await call("POST", "/v1/sync", { token: alice, body: { ops: [op({ t: "iap", orderId: "fake:PURCHASED:ssokssok.char.thug:anon-bob", sku: "ssokssok.char.thug" })] } });
+check("이미 남에게 지급된 주문 거부", r.json.results[0].reason === "order_owned_by_other", r.json.results);
+r = await call("POST", "/v1/sync", { token: bob, body: { ops: [op({ t: "buy", kind: "character", item: "cat" })] } });
+check("bob 코인 없이 구매 거부", r.json.results[0].reason === "not_enough_coins");
+
+// ── 다시 로그인하면 같은 사용자 ──
+r = await call("POST", "/v1/auth", { body: { code: "test:alice:2" } });
+check("재로그인 같은 사용자·이전 완료", r.json.userId === aliceId && r.json.needsMigration === false && r.json.profile.coins === 24290, r.json.profile?.coins);
+
+// ── CORS ──
+r = await call("OPTIONS", "/v1/sync", { headers: { "Access-Control-Request-Method": "POST" } });
+check("preflight 허용", r.status === 204 && r.headers.get("Access-Control-Allow-Origin") === ORIGIN && r.headers.get("Access-Control-Allow-Headers").includes("Authorization"));
+r = await call("OPTIONS", "/v1/sync", { origin: "https://evil.example" });
+check("다른 origin preflight 거부", r.status === 403 && !r.headers.get("Access-Control-Allow-Origin"));
+r = await call("GET", "/v1/profile", { token: alice, origin: "https://evil.example" });
+check("다른 origin 응답에 ACAO 없음", !r.headers.get("Access-Control-Allow-Origin"));
+r = await call("GET", "/health", { origin: "https://ssokssok-cut.apps.tossmini.com.evil.example" });
+check("비슷한 origin도 거부", !r.headers.get("Access-Control-Allow-Origin"));
+
+// ── 백오피스 ──
+const tok = async (q = "") => (await fake.fetch(new Request(`https://fake/dev/access-token${q}`), fakeEnv)).text();
+const adminTok = await tok();
+const A = (method, path, body, t = adminTok, extra = {}) =>
+  call(method, `/admin${path}`, { body, origin: null, headers: { ...(t ? { "Cf-Access-Jwt-Assertion": t } : {}), ...(method === "POST" ? { "X-Admin-Request": "1" } : {}), ...extra } });
+r = await A("GET", "/users", undefined, null);
+check("Access 토큰 없으면 401", r.status === 401);
+r = await A("GET", "/users", undefined, await tok("?aud=other"));
+check("다른 AUD 거부", r.status === 401);
+r = await A("GET", "/users", undefined, await tok("?email=intruder@example.com"));
+check("허용 목록 밖 이메일 거부", r.status === 401);
+r = await A("GET", "/users", undefined, await tok("?ttl=-10"));
+check("만료 토큰 거부", r.status === 401);
+r = await A("GET", "/users", undefined, adminTok.slice(0, -4) + "AAAA");
+check("서명 변조 거부", r.status === 401);
+r = await A("GET", "/me");
+check("관리자 확인", r.status === 200 && r.json.email === "admin@example.com");
+r = await A("GET", "/users");
+check("사용자 목록", r.status === 200 && r.json.total === 2 && r.json.users.every((u) => !u.anonKey.startsWith("anon-alice") || u.anonKey.includes("…")), r.json);
+r = await A("GET", `/users?q=${aliceId}`);
+check("ID 검색", r.json.users.length === 1 && r.json.users[0].id === aliceId);
+r = await A("GET", "/users?flagged=1");
+check("이상 징후 사용자", r.json.users.some((u) => u.id === aliceId && u.flags > 0), r.json.users);
+r = await A("GET", `/users/${aliceId}`);
+check("상세: 원장·판·주문·거절", r.status === 200 && r.json.ledger.length > 0 && r.json.runs.length > 0 && r.json.orders.length === 2 && r.json.iapRejects.length >= 2 && r.json.promotions.length === 1, Object.keys(r.json));
+r = await call("POST", `/admin/users/${aliceId}/coins`, { body: { delta: 100, reason: "x" }, origin: null, headers: { "Cf-Access-Jwt-Assertion": adminTok } });
+check("X-Admin-Request 없는 POST 거부", r.status === 400);
+r = await A("POST", `/users/${aliceId}/coins`, { delta: 100 });
+check("사유 없는 지급 거부", r.status === 400 && r.json.error === "reason_required");
+r = await A("POST", `/users/${aliceId}/coins`, { delta: -100, reason: "테스트 회수" });
+check("코인 회수", r.status === 200 && r.json.profile.coins === 24190 && r.json.audit.length === 1, r.json.profile?.coins);
+r = await A("POST", `/users/${aliceId}/coins`, { delta: -999999, reason: "x" });
+check("잔액 음수 거부", r.json.error === "negative_balance");
+r = await A("POST", `/users/${bobId}/grant`, { kind: "character", id: "wizard" });
+check("캐릭터 지급", r.json.profile.unlocked.includes("wizard"));
+r = await A("POST", `/users/${bobId}/grant`, { kind: "character", id: "wizard", revoke: true });
+check("캐릭터 회수", !r.json.profile.unlocked.includes("wizard"));
+r = await A("POST", `/users/${bobId}/items`, { phoneItems: 2 });
+check("아이템 수정", r.json.profile.phoneItems === 2);
+r = await A("POST", `/users/${bobId}/ban`, { banned: true, reason: "테스트 차단" });
+check("차단", r.json.user.banned === true);
+r = await call("GET", "/v1/profile", { token: bob });
+check("차단 사용자 세션 무효", r.status === 401 || r.status === 403, r.status);
+r = await call("POST", "/v1/auth", { body: { code: "test:bob:2" } });
+check("차단 사용자 로그인 거부", r.status === 403 && r.json.error === "banned");
+r = await A("POST", `/users/${bobId}/ban`, { banned: false });
+check("차단 해제", r.json.user.banned === false);
+r = await A("GET", "/payments");
+check("결제 내역", r.status === 200 && r.json.orders.length === 3 && r.json.iapRejects.some((x) => x.reason === "order_owned_by_other") && r.json.promotions.length === 1, r.json);
+r = await A("POST", `/iap/${encodeURIComponent("fake:PURCHASED:ssokssok.char.thug:anon-bob")}/revoke`, {});
+check("주문 지급 회수", r.json.ok === true);
+r = await A("GET", `/users/${bobId}`);
+check("회수 반영", !r.json.profile.unlocked.includes("thug") && r.json.orders[0].granted === 0);
+r = await call("POST", "/v1/auth", { body: { code: "test:bob:3" } });
+r = await call("POST", "/v1/sync", { token: r.json.token, body: { ops: [op({ t: "iap", orderId: "fake:PURCHASED:ssokssok.char.thug:anon-bob", sku: "ssokssok.char.thug" })] } });
+check("회수한 주문 재지급 안 됨", r.json.results[0].reason === "revoked", r.json.results);
+r = await A("GET", "/stats?days=7");
+const today = r.json.days.at(-1);
+check("통계", r.status === 200 && r.json.days.length === 7 && today.dau === 2 && today.newUsers === 2 && today.plays > 30 && today.orders >= 2, today);
+check("캐릭터 판매 순위", r.json.characterRanking[0].total >= 1 && r.json.characterRanking.some((c) => c.id === "panda" && c.coin === 1) && r.json.characterRanking.some((c) => c.id === "wizard" && c.iap === 1), r.json.characterRanking);
+
+// ── 동시 저장 충돌 ──
+const u = await DB.prepare("SELECT rev FROM users WHERE id = ?").bind(aliceId).first();
+await DB.prepare("UPDATE users SET rev = rev + 1 WHERE id = ?").bind(aliceId).run();
+// rev 감지 확인: 읽은 rev가 낡은 상태로 저장 문을 직접 실행
+let conflict = false;
+try {
+  await DB.batch([DB.prepare("UPDATE users SET rev = CASE WHEN rev = ? THEN rev + 1 ELSE NULL END WHERE id = ?").bind(u.rev, aliceId)]);
+} catch (e) {
+  conflict = /NOT NULL constraint failed: users\.rev/i.test(String(e));
+}
+check("낡은 rev 저장은 충돌로 되돌림", conflict);
+
+await proxy.dispose();
+rmSync(persist, { recursive: true, force: true });
+console.log(`\n통과 ${passes}개, 실패 ${failures}개`);
+process.exit(failures ? 1 : 0);

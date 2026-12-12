@@ -1,24 +1,14 @@
 import { IAP, type CompletedOrRefundedOrdersResult, type IapProductListItem } from "@apps-in-toss/web-framework";
-import { profile, saveProfile } from "../state/profile";
+import { IAP_SKUS, type Grant } from "../state/model";
+import { profile } from "../state/profile";
+import { act } from "../state/sync";
 
 /**
  * 인앱 결제(비소모품): 캐릭터·테마 줄 즉시 해금, 광고 제거.
- * SKU는 콘솔에 등록한 값으로 바꿀 것. 목록에 없는 SKU는 화면에 노출하지 않는다.
+ * SKU 표(IAP_SKUS)는 state/model.ts에 있다(서버도 같은 표로 지급한다). 목록에 없는 SKU는 화면에 노출하지 않는다.
  * 토스 포인트와 결합하거나 현금성으로 바꿀 수 있는 상품은 만들지 않는다.
  */
-export type Grant = { kind: "character"; id: string } | { kind: "theme"; id: string } | { kind: "adFree" };
-
-export const IAP_SKUS: Record<string, Grant> = {
-  "ssokssok.char.cat": { kind: "character", id: "cat" },
-  "ssokssok.char.panda": { kind: "character", id: "panda" },
-  "ssokssok.char.muscle": { kind: "character", id: "muscle" },
-  "ssokssok.char.thug": { kind: "character", id: "thug" },
-  "ssokssok.char.wizard": { kind: "character", id: "wizard" },
-  "ssokssok.theme.amusement": { kind: "theme", id: "amusement" },
-  "ssokssok.theme.blackfriday": { kind: "theme", id: "blackfriday" },
-  "ssokssok.theme.toilet": { kind: "theme", id: "toilet" },
-  "ssokssok.remove_ads": { kind: "adFree" },
-};
+export { IAP_SKUS, type Grant } from "../state/model";
 
 /** 판매 중인 상품(콘솔 목록 ∩ IAP_SKUS) */
 let products: IapProductListItem[] = [];
@@ -55,21 +45,12 @@ export function productFor(kind: Grant["kind"], id?: string): IapProductListItem
   return null;
 }
 
-function applyGrant(g: Grant) {
-  if (g.kind === "character" && !profile.unlocked.includes(g.id)) profile.unlocked.push(g.id);
-  if (g.kind === "theme" && !profile.unlockedThemes.includes(g.id)) profile.unlockedThemes.push(g.id);
-  if (g.kind === "adFree") profile.adFree = true;
-}
-
 /** 주문 하나를 지급하고 저장까지 끝낸다. 이미 지급한 주문이면 다시 주지 않는다. */
 async function grantOrder(orderId: string, sku: string): Promise<boolean> {
   const g = IAP_SKUS[sku];
   if (!g) return false;
-  if (!profile.grantedOrders.includes(orderId)) {
-    applyGrant(g);
-    profile.grantedOrders.push(orderId);
-    await saveProfile();
-  }
+  // 기기에 바로 반영·저장하고, 서버는 주문 상태 조회로 확인한 뒤 확정한다(sync.ts)
+  if (!profile.grantedOrders.includes(orderId)) await act({ t: "iap", orderId, sku }).saved;
   for (const fn of onGrantedListeners) fn(g);
   return true;
 }

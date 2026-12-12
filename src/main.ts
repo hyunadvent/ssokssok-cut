@@ -4,7 +4,8 @@ import { Game, type GameEvent, type Side } from "./game/Game";
 import { TUNING } from "./config/tuning";
 import { World } from "./render/World";
 import { Ui } from "./ui/Ui";
-import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfile, profile, saveProfile, themeOrder } from "./state/profile";
+import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfile, profile, themeOrder } from "./state/profile";
+import { act, initSync, onSynced } from "./state/sync";
 import { THEMES } from "./game/themes";
 import { nextTitle, titleFor } from "./state/titles";
 import { rollDaily, today, type DailyInfo } from "./state/daily";
@@ -200,8 +201,7 @@ function onGameEvent(e: GameEvent) {
         ui.bubble("귀여우니까 봐줄게요…", p.x, p.y, 1400);
         ui.floatText("판다라서 봐줬어요!", ps.x, ps.y - 0.12, "perfect");
       } else {
-        profile.phoneItems = Math.max(0, profile.phoneItems - 1);
-        void saveProfile();
+        act({ t: "itemUse" });
         ui.bubble("아, 통화 중이시구나…", p.x, p.y, 1400);
         ui.floatText("📞 전화 받는 척!", ps.x, ps.y - 0.12, "perfect");
       }
@@ -336,8 +336,13 @@ function frameShowcase() {
   world.setShowcaseFrame(top / vh, bottom / vh);
 }
 
+/** 타이틀을 그릴 때의 선택값(동기화 뒤 다시 그릴지 판단) */
+const titleShown = { selected: "", theme: "" };
+
 function showTitle() {
   screen = "title";
+  titleShown.selected = profile.selected;
+  titleShown.theme = profile.selectedTheme;
   bgm.stop(0.3);
   mode = "normal";
   newGame();
@@ -360,8 +365,7 @@ function showTitle() {
     onRank: () => void openLeaderboard(),
     onSelect: (id) => {
       if (profile.selected !== id) {
-        profile.selected = id;
-        void saveProfile();
+        act({ t: "select", character: id });
         world.setPlayerSkin(id);
       }
     },
@@ -369,27 +373,21 @@ function showTitle() {
     onBuy: (id) => {
       const c = CHARACTERS.find((x) => x.id === id);
       if (!c || profile.unlocked.includes(id) || profile.coins < c.price) return;
-      profile.coins -= c.price;
-      profile.unlocked.push(id);
-      profile.selected = id;
-      void saveProfile();
+      if (!act({ t: "buy", kind: "character", item: id }).ok) return;
       world.setPlayerSkin(id);
       haptic("success");
       track("character_unlock", { id, via: "coin" });
     },
     onSelectTheme: (id) => {
       if (profile.selectedTheme !== id) {
-        profile.selectedTheme = id;
-        void saveProfile();
+        act({ t: "select", theme: id });
         newGame(); // 타이틀 뒤 배경도 고른 줄로
       }
     },
     onBuyTheme: (id) => {
       const t = THEMES.find((x) => x.id === id);
       if (!t || profile.unlockedThemes.includes(id) || profile.coins < t.price) return;
-      profile.coins -= t.price;
-      profile.unlockedThemes.push(id);
-      void saveProfile();
+      if (!act({ t: "buy", kind: "theme", item: id }).ok) return;
       haptic("success");
       track("theme_unlock", { id, via: "coin" });
     },
@@ -415,8 +413,7 @@ function showTitle() {
       const r = await showAd(AD_IDS.rewardedItem);
       pauseForAd(false);
       if (r.rewarded) {
-        profile.phoneItems = Math.min(PHONE_ITEM_MAX, profile.phoneItems + 1);
-        void saveProfile();
+        act({ t: "itemAd" });
         haptic("success");
         ui.toast("전화 받는 척 1개를 받았어요. 들켜도 한 번 넘어가요");
         track("item_ad", { items: profile.phoneItems });
@@ -425,9 +422,7 @@ function showTitle() {
     },
     onItemBuy: () => {
       if (profile.phoneItems >= PHONE_ITEM_MAX || profile.coins < PHONE_ITEM_PRICE) return;
-      profile.coins -= PHONE_ITEM_PRICE;
-      profile.phoneItems += 1;
-      void saveProfile();
+      if (!act({ t: "buy", kind: "item" }).ok) return;
       haptic("success");
       track("item_buy", { items: profile.phoneItems });
     },
@@ -462,8 +457,7 @@ function startPlay() {
     rulesOpen = true;
     ui.rulesSheet(() => {
       rulesOpen = false;
-      profile.seenRules = true;
-      void saveProfile();
+      act({ t: "seenRules" });
       if (screen === "play") startCountdown();
     });
     return;
@@ -554,24 +548,27 @@ async function showResult() {
   ui.showHud(false);
   ui.hideBanner();
   const score = Math.floor(game.score);
-  const coins = game.count * TUNING.coinPerCut;
   const prevBest = profile.bestScore;
-  const best = score > prevBest;
   const prevTitle = titleFor(profile.bestCount).name;
-  profile.coins += coins;
-  profile.runs += 1;
-  if (best) profile.bestScore = score;
-  profile.bestCount = Math.max(profile.bestCount, game.count);
+  // 코인·기록 반영은 model.ts 규칙(서버와 같음). 타당성에서 떨어진 판은 코인·기록을 주지 않는다
+  const run = act({
+    t: "run",
+    mode,
+    date: mode === "daily" ? dailyInfo?.date : undefined,
+    score,
+    count: game.count,
+    rushCount: game.rushCount,
+    playTime: game.playTime,
+    linesCleared: game.linesCleared,
+    perfects: game.perfects,
+  });
+  const coins = run.ok ? run.coins : 0;
+  const best = run.ok && score > prevBest;
   let dailyText = "";
   if (mode === "daily" && dailyInfo) {
-    rollDaily(dailyInfo.date);
     const d = profile.daily;
-    d.plays += 1;
-    d.best = Math.max(d.best, score);
-    d.bestCount = Math.max(d.bestCount, game.count);
     dailyText = `오늘의 줄 최고 ${fmt(d.best)}점 · 오늘 ${d.plays}번째 도전`;
   }
-  void saveProfile();
 
   const ttl = titleFor(profile.bestCount).name;
   if (ttl !== prevTitle) setTimeout(() => ui.toast(`새 칭호를 얻었어요: ${ttl}`), 300);
@@ -582,11 +579,8 @@ async function showResult() {
 
   // 오늘의 줄 첫 플레이: 토스 포인트(1인 1회, 프로모션 코드가 설정된 경우만)
   if (mode === "daily" && !profile.dailyPromoDone && game.count > 0) {
-    void grantPromotion(PROMOTIONS.dailyFirstPlay).then((r) => {
-      if (r === "granted" || r === "already") {
-        profile.dailyPromoDone = true;
-        void saveProfile();
-      }
+    void grantPromotion(PROMOTIONS.dailyFirstPlay).then(({ result: r, key }) => {
+      if (r === "granted" || r === "already") act({ t: "promo", code: PROMOTIONS.dailyFirstPlay.code, amount: PROMOTIONS.dailyFirstPlay.amount, result: r, key });
       if (r === "granted") ui.toast(`오늘의 줄 첫 도전 보상으로 토스 포인트 ${PROMOTIONS.dailyFirstPlay.amount}원을 받았어요`, 2600);
     });
   }
@@ -634,9 +628,7 @@ function openShare(score: number, title: string, summary: string) {
       let got = 0;
       await openViral((amount) => {
         // 콘솔 공유 리워드의 보상 단위를 코인으로 설정해 둔다
-        got += amount;
-        profile.coins += amount;
-        void saveProfile();
+        if (act({ t: "viral", amount }).ok) got += amount;
       });
       if (got > 0) {
         haptic("success");
@@ -751,11 +743,19 @@ onAdReady((id) => {
 onGranted(() => {
   if (screen === "title") ui.refreshTitle();
 });
+onSynced(() => {
+  if (screen !== "title") return;
+  // 서버 값으로 선택 캐릭터·테마가 바뀌었으면 타이틀을 새로 그린다(넘기기 위치가 예전 선택을 다시 저장하지 않게)
+  if (titleShown.selected !== profile.selected || titleShown.theme !== profile.selectedTheme) showTitle();
+  else ui.refreshTitle();
+});
 
 async function boot() {
   resize();
   await Promise.all([initPlatform(), loadProfile()]);
   showTitle();
+  // 서버 저장: 연결되면 서버 프로필을 불러오고, 첫 접속이면 기기 데이터를 옮긴다(오프라인이면 기기 저장소로 계속)
+  void initSync();
   requestAnimationFrame(frame);
   // 결제: 미결 주문 복구 → 완료 주문 복원 → 판매 상품 목록
   await recoverPendingOrders();

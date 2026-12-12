@@ -1,0 +1,51 @@
+// 쏙쏙 새치기 게임 서버(Cloudflare Workers + D1)
+// 배포: npx wrangler deploy  (최상위 설정만 배포한다. env.dev는 로컬 전용)
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ssokssok-cut-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+
+  "vars": {
+    // 미니앱 origin(SDK 3.1.0 이상: apps / private-apps). appName이 바뀌면 같이 바꾼다
+    "ALLOWED_ORIGINS": "https://ssokssok-cut.apps.tossmini.com,https://ssokssok-cut.private-apps.tossmini.com",
+    // Cloudflare Access 팀 도메인과 백오피스 애플리케이션 AUD 태그(콘솔에서 확인해 넣는다)
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    // 백오피스를 쓸 수 있는 관리자 이메일(쉼표 구분). 비우면 Access 정책만 따른다
+    "ADMIN_EMAILS": ""
+  },
+
+  "d1_databases": [
+    // database_id는 `npx wrangler d1 create ssokssok-cut` 출력값으로 바꾼다
+    { "binding": "DB", "database_name": "ssokssok-cut", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+
+  // 파트너 API(mTLS). certificate_id는 `npx wrangler mtls-certificate upload` 출력값으로 바꾼다
+  "mtls_certificates": [
+    { "binding": "TOSS_MTLS", "certificate_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+
+  "env": {
+    // 로컬 전용: `npm run dev`. 파트너 API와 Access 인증서는 dev/fake-toss 워커가 대신 답한다
+    "dev": {
+      "name": "ssokssok-cut-api-dev",
+      "vars": {
+        "ALLOWED_ORIGINS": "http://localhost:5280,http://127.0.0.1:5280,http://localhost:5281,http://127.0.0.1:5281",
+        "ACCESS_TEAM_DOMAIN": "https://ssokssok-dev.cloudflareaccess.com",
+        "ACCESS_AUD": "dev-aud",
+        "ADMIN_EMAILS": "admin@example.com"
+      },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "ssokssok-cut-dev", "database_id": "00000000-0000-0000-0000-000000000001", "migrations_dir": "migrations" }
+      ],
+      "mtls_certificates": [],
+      "services": [
+        { "binding": "TOSS_MTLS", "service": "ssokssok-fake-toss" },
+        { "binding": "ACCESS_CERTS", "service": "ssokssok-fake-toss" }
+      ]
+    }
+  }
+}

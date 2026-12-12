@@ -1,0 +1,9 @@
+// 쏙쏙 새치기 백오피스(Cloudflare Pages). 반드시 Cloudflare Access로 이 프로젝트 전체를 막은 뒤 쓴다.
+// 배포: npm run build && npx wrangler pages deploy
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ssokssok-cut-admin",
+  "pages_build_output_dir": "dist",
+  "compatibility_date": "2026-12-01",
+  "services": [{ "binding": "API", "service": "ssokssok-cut-api" }]
+}

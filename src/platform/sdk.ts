@@ -10,6 +10,7 @@ import {
   SafeArea,
   Screen,
   Storage,
+  User,
   getUserKeyForGame,
   loadFullScreenAd,
   showFullScreenAd,
@@ -65,6 +66,17 @@ export async function initPlatform() {
     if (r && typeof r === "object" && r.type === "HASH") userHash = r.hash;
   }, undefined);
   track("app_open");
+}
+
+/**
+ * 서버 로그인용 일회용 익명 인증 코드(5분, 1회). 서버가 파트너 API로 교환해 사용자를 확인한다.
+ * 이 코드 말고 getAnonymousKey 값을 서버에 보내 사용자를 증명하지 않는다.
+ */
+export async function createAuthCode(): Promise<string | null> {
+  return safe(async () => {
+    const r = await User.createAnonymousKeyAuthCode();
+    return typeof r?.code === "string" && r.code ? r.code : null;
+  }, null);
 }
 
 // ───────── Safe Area ─────────
@@ -305,17 +317,17 @@ export function openViral(onReward: (amount: number, unit: string) => void): Pro
 
 export type PromoResult = "granted" | "already" | "skipped" | "failed";
 
-/** 프로모션 코드로 토스 포인트를 지급한다. 이미 받은 경우(4113)도 완료로 본다. */
-export async function grantPromotion(p: { code: string; amount: number }): Promise<PromoResult> {
-  if (!p.code) return "skipped";
+/** 프로모션 코드로 토스 포인트를 지급한다. 이미 받은 경우(4113)도 완료로 본다. key는 지급 키(서버 기록용) */
+export async function grantPromotion(p: { code: string; amount: number }): Promise<{ result: PromoResult; key?: string }> {
+  if (!p.code) return { result: "skipped" };
   try {
-    if (!Promotion.grantReward.isSupported()) return "skipped";
+    if (!Promotion.grantReward.isSupported()) return { result: "skipped" };
     const r = await Promotion.grantReward({ promotionCode: p.code, amount: p.amount });
-    return r && typeof r === "object" && "key" in r ? "granted" : "failed";
+    return r && typeof r === "object" && "key" in r ? { result: "granted", key: String(r.key) } : { result: "failed" };
   } catch (e) {
     const code = String((e as { code?: string })?.code ?? (e as { errorCode?: string })?.errorCode ?? "");
-    if (code === "4113") return "already";
+    if (code === "4113") return { result: "already" };
     console.warn("[promotion]", e);
-    return "failed";
+    return { result: "failed" };
   }
 }

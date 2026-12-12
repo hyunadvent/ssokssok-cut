@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc && vite build && ait build",
     "preview": "vite preview",
-    "deploy": "ait deploy"
+    "deploy": "ait deploy",
+    "dev:sync": "vite --mode localsync --port 5281"
   },
   "devDependencies": {
     "@apps-in-toss/devtools": "^3.12.0",

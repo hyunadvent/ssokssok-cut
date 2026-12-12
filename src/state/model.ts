@@ -1,0 +1,275 @@
+import { THEMES } from "../game/themes";
+import { TUNING } from "../config/tuning";
+
+/**
+ * 진행 데이터 모델과 변경 규칙. 클라이언트(낙관적 반영)와 서버(검증·확정)가 같은 파일을 쓴다.
+ * 그래서 이 파일은 DOM·SDK를 가져오지 않는다(themes, tuning만).
+ */
+
+/** 진행 데이터: 재화, 해금, 최고 기록, 아이템, 결제 지급 기록 */
+export interface Profile {
+  coins: number;
+  bestScore: number;
+  bestCount: number;
+  unlocked: string[];
+  selected: string;
+  runs: number;
+  /** 해금한 테마 줄 id */
+  unlockedThemes: string[];
+  /** 일반 모드에서 처음 설 줄 */
+  selectedTheme: string;
+  /** '전화 받는 척' 보유 수 */
+  phoneItems: number;
+  /** 광고 제거 구매 여부(전면 광고만 끈다. 이어하기 같은 선택형 리워드 광고는 남긴다) */
+  adFree: boolean;
+  /** 인앱 결제 지급을 끝낸 주문 ID(중복 지급 방지) */
+  grantedOrders: string[];
+  /** 오늘의 줄 기록 */
+  daily: { date: string; best: number; bestCount: number; plays: number };
+  /** 오늘의 줄 첫 플레이 토스 포인트를 받았는지 */
+  dailyPromoDone: boolean;
+  /** 게임 방법 안내를 본 적 있는지(첫 게임 시작 전에 한 번 띄운다) */
+  seenRules?: boolean;
+}
+
+export interface CharacterDef {
+  id: string;
+  name: string;
+  price: number;
+  desc: string;
+  /** 고유 능력(랭킹 공정성을 위해 작게 잡는다) */
+  ability: string;
+}
+
+export const CHARACTERS: CharacterDef[] = [
+  { id: "basic", name: "기본", price: 0, desc: "평범한 새치기꾼", ability: "능력 없음" },
+  { id: "cat", name: "고양이 옷", price: 150, desc: "살금살금 다가가요", ability: "눈치 바가 10% 느리게 차요" },
+  { id: "panda", name: "판다", price: 300, desc: "귀여우면 다 용서돼요", ability: "한 판에 한 번, 들켜도 봐줘요" },
+  { id: "muscle", name: "초록 근육맨", price: 500, desc: "힘으로 밀고 나가요", ability: "황금 티켓 질주가 2초 길어요" },
+  { id: "thug", name: "건달", price: 700, desc: "어깨에 힘 좀 줬어요", ability: "5번 새치기하면 ‘어깨빵’! 양쪽을 같이 눌러 다음 틈까지 밀고 가요" },
+  { id: "wizard", name: "마법사", price: 900, desc: "지팡이 한 번이면 다들 딴 데 봐요", ability: "5번 새치기하면 ‘파랑새 마법’! 이동한 쪽으로 새가 날아가 다들 그쪽을 봐요" },
+];
+
+/** 전화 받는 척: 코인 가격과 최대 보유 수 */
+export const PHONE_ITEM_PRICE = 60;
+export const PHONE_ITEM_MAX = 3;
+
+/**
+ * 인앱 결제(비소모품): 캐릭터·테마 줄 즉시 해금, 광고 제거.
+ * SKU는 콘솔에 등록한 값으로 바꿀 것. 서버도 이 표로 지급 대상을 정한다.
+ */
+export type Grant = { kind: "character"; id: string } | { kind: "theme"; id: string } | { kind: "adFree" };
+
+export const IAP_SKUS: Record<string, Grant> = {
+  "ssokssok.char.cat": { kind: "character", id: "cat" },
+  "ssokssok.char.panda": { kind: "character", id: "panda" },
+  "ssokssok.char.muscle": { kind: "character", id: "muscle" },
+  "ssokssok.char.thug": { kind: "character", id: "thug" },
+  "ssokssok.char.wizard": { kind: "character", id: "wizard" },
+  "ssokssok.theme.amusement": { kind: "theme", id: "amusement" },
+  "ssokssok.theme.blackfriday": { kind: "theme", id: "blackfriday" },
+  "ssokssok.theme.toilet": { kind: "theme", id: "toilet" },
+  "ssokssok.remove_ads": { kind: "adFree" },
+};
+
+export function defaultProfile(): Profile {
+  return {
+    coins: 0,
+    bestScore: 0,
+    bestCount: 0,
+    unlocked: ["basic"],
+    selected: "basic",
+    runs: 0,
+    unlockedThemes: THEMES.filter((t) => t.price === 0).map((t) => t.id),
+    selectedTheme: THEMES[0].id,
+    phoneItems: 0,
+    adFree: false,
+    grantedOrders: [],
+    daily: { date: "", best: 0, bestCount: 0, plays: 0 },
+    dailyPromoDone: false,
+    seenRules: false,
+  };
+}
+
+/** 깨진 값·없는 id를 걸러 기본 규칙에 맞춘다(기기 데이터, 서버 이전 데이터 모두) */
+export function normalizeProfile(p: Profile): Profile {
+  if (!p.unlocked.includes("basic")) p.unlocked.push("basic");
+  if (!p.unlocked.includes(p.selected)) p.selected = "basic";
+  for (const t of THEMES) if (t.price === 0 && !p.unlockedThemes.includes(t.id)) p.unlockedThemes.push(t.id);
+  if (!p.unlockedThemes.includes(p.selectedTheme)) p.selectedTheme = THEMES[0].id;
+  return p;
+}
+
+// ───────── 변경 작업(op) ─────────
+
+export interface RunStats {
+  mode: "normal" | "daily";
+  /** 오늘의 줄 날짜(KST, YYYY-MM-DD) */
+  date?: string;
+  score: number;
+  count: number;
+  rushCount: number;
+  /** 실제 플레이 시간(초) */
+  playTime: number;
+  linesCleared: number;
+  perfects: number;
+}
+
+export type Op =
+  | ({ t: "run" } & RunStats)
+  | { t: "buy"; kind: "character" | "theme" | "item"; item?: string }
+  | { t: "select"; character?: string; theme?: string }
+  | { t: "seenRules" }
+  | { t: "itemUse" }
+  | { t: "itemAd" }
+  | { t: "viral"; amount: number }
+  | { t: "iap"; orderId: string; sku: string }
+  | { t: "promo"; code: string; amount: number; result: "granted" | "already"; key?: string };
+
+/** 서버로 보내는 작업. id로 중복 반영을 막는다 */
+export type QueuedOp = Op & { id: string; at: number };
+
+export type ApplyResult = { ok: true; coins: number } | { ok: false; reason: string };
+
+const isInt = (v: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+
+/** 콤보 최대 배율 */
+const MAX_MULT = Math.max(1, ...TUNING.comboSteps.map((s) => s.mult));
+
+/**
+ * 판 결과 타당성. 문제가 없으면 null, 있으면 사유.
+ * 게임의 isScorePlausible과 같은 기준에 점수 상한을 더했다.
+ */
+export function checkRun(r: RunStats): string | null {
+  if (r.mode !== "normal" && r.mode !== "daily") return "bad_mode";
+  if (!isInt(r.count, 0, 100000) || !isInt(r.rushCount, 0, 100000) || !isInt(r.linesCleared, 0, 10000) || !isInt(r.perfects, 0, 100000)) return "bad_number";
+  if (!isInt(r.score, 0, 10_000_000)) return "bad_score";
+  if (typeof r.playTime !== "number" || !Number.isFinite(r.playTime) || r.playTime < 0 || r.playTime > 3 * 3600) return "bad_time";
+  if (r.rushCount > r.count) return "rush_over_count";
+  const normal = r.count - r.rushCount;
+  if (r.perfects > normal) return "perfects_over_count";
+  if (r.playTime < 1) {
+    if (r.count > 3) return "too_fast";
+  } else if (normal / r.playTime > TUNING.maxCutsPerSec) return "too_fast";
+  if (r.rushCount > (r.linesCleared + 1) * 200) return "rush_too_long";
+  if (r.linesCleared > Math.floor(r.count / TUNING.arrivalCount) + 1) return "lines_over_count";
+  // 보통 새치기 1번당 최대: 인원×최대 배율 + 간발 보너스. 질주는 1명당 1점
+  const maxScore = normal * (MAX_MULT + TUNING.nearMissBonus) + r.rushCount;
+  if (r.score > maxScore + 1) return "score_over_limit";
+  if (r.mode === "daily" && !/^\d{4}-\d{2}-\d{2}$/.test(r.date ?? "")) return "bad_date";
+  return null;
+}
+
+export function runCoins(r: RunStats) {
+  return r.count * TUNING.coinPerCut;
+}
+
+/** 공유 리워드 1회 상한(코인). 콘솔 공유 리워드 보상을 이보다 크게 잡으면 같이 올린다 */
+export const VIRAL_MAX_PER_SEND = 100;
+
+function grantFor(sku: string): Grant | null {
+  return IAP_SKUS[sku] ?? null;
+}
+
+export function applyGrant(p: Profile, g: Grant) {
+  if (g.kind === "character" && !p.unlocked.includes(g.id)) p.unlocked.push(g.id);
+  if (g.kind === "theme" && !p.unlockedThemes.includes(g.id)) p.unlockedThemes.push(g.id);
+  if (g.kind === "adFree") p.adFree = true;
+}
+
+/**
+ * 작업 하나를 프로필에 반영한다(p를 바꾼다). 규칙에 맞지 않으면 바꾸지 않고 사유를 돌려준다.
+ * 서버 전용 검증(결제 확인, 하루 상한, 차단)은 서버가 이 함수를 부르기 전에 한다.
+ */
+export function applyOp(p: Profile, op: Op): ApplyResult {
+  switch (op.t) {
+    case "run": {
+      const bad = checkRun(op);
+      const coins = bad ? 0 : runCoins(op);
+      p.runs += 1;
+      if (bad) return { ok: false, reason: bad };
+      p.coins += coins;
+      p.bestScore = Math.max(p.bestScore, op.score);
+      p.bestCount = Math.max(p.bestCount, op.count);
+      if (op.mode === "daily" && op.date) {
+        if (p.daily.date !== op.date) {
+          // 지난 날짜 기록이 늦게 도착하면 오늘 기록을 덮지 않는다
+          if (p.daily.date > op.date) return { ok: true, coins };
+          p.daily = { date: op.date, best: 0, bestCount: 0, plays: 0 };
+        }
+        p.daily.plays += 1;
+        p.daily.best = Math.max(p.daily.best, op.score);
+        p.daily.bestCount = Math.max(p.daily.bestCount, op.count);
+      }
+      return { ok: true, coins };
+    }
+    case "buy": {
+      if (op.kind === "character") {
+        const c = CHARACTERS.find((x) => x.id === op.item);
+        if (!c || c.price <= 0) return { ok: false, reason: "unknown_item" };
+        if (p.unlocked.includes(c.id)) return { ok: false, reason: "owned" };
+        if (p.coins < c.price) return { ok: false, reason: "not_enough_coins" };
+        p.coins -= c.price;
+        p.unlocked.push(c.id);
+        p.selected = c.id;
+        return { ok: true, coins: -c.price };
+      }
+      if (op.kind === "theme") {
+        const t = THEMES.find((x) => x.id === op.item);
+        if (!t || t.price <= 0) return { ok: false, reason: "unknown_item" };
+        if (p.unlockedThemes.includes(t.id)) return { ok: false, reason: "owned" };
+        if (p.coins < t.price) return { ok: false, reason: "not_enough_coins" };
+        p.coins -= t.price;
+        p.unlockedThemes.push(t.id);
+        return { ok: true, coins: -t.price };
+      }
+      if (op.kind === "item") {
+        if (p.phoneItems >= PHONE_ITEM_MAX) return { ok: false, reason: "item_full" };
+        if (p.coins < PHONE_ITEM_PRICE) return { ok: false, reason: "not_enough_coins" };
+        p.coins -= PHONE_ITEM_PRICE;
+        p.phoneItems += 1;
+        return { ok: true, coins: -PHONE_ITEM_PRICE };
+      }
+      return { ok: false, reason: "bad_kind" };
+    }
+    case "select": {
+      if (op.character !== undefined) {
+        if (!p.unlocked.includes(op.character)) return { ok: false, reason: "not_owned" };
+        p.selected = op.character;
+      }
+      if (op.theme !== undefined) {
+        if (!p.unlockedThemes.includes(op.theme)) return { ok: false, reason: "not_owned" };
+        p.selectedTheme = op.theme;
+      }
+      return { ok: true, coins: 0 };
+    }
+    case "seenRules":
+      p.seenRules = true;
+      return { ok: true, coins: 0 };
+    case "itemUse":
+      if (p.phoneItems <= 0) return { ok: false, reason: "no_item" };
+      p.phoneItems -= 1;
+      return { ok: true, coins: 0 };
+    case "itemAd":
+      if (p.phoneItems >= PHONE_ITEM_MAX) return { ok: false, reason: "item_full" };
+      p.phoneItems += 1;
+      return { ok: true, coins: 0 };
+    case "viral":
+      if (!isInt(op.amount, 1, VIRAL_MAX_PER_SEND)) return { ok: false, reason: "bad_amount" };
+      p.coins += op.amount;
+      return { ok: true, coins: op.amount };
+    case "iap": {
+      const g = grantFor(op.sku);
+      if (!g) return { ok: false, reason: "unknown_sku" };
+      if (p.grantedOrders.includes(op.orderId)) return { ok: true, coins: 0 };
+      applyGrant(p, g);
+      p.grantedOrders.push(op.orderId);
+      return { ok: true, coins: 0 };
+    }
+    case "promo":
+      p.dailyPromoDone = true;
+      return { ok: true, coins: 0 };
+  }
+  return { ok: false, reason: "unknown_op" };
+}

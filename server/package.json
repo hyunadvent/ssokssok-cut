@@ -1,0 +1,19 @@
+{
+  "name": "ssokssok-cut-server",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.173.1"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "db:migrate:local": "wrangler d1 migrations apply ssokssok-cut-dev --local --env dev",
+    "dev:fake": "wrangler dev -c dev/wrangler.fake.jsonc --port 8790",
+    "dev": "wrangler dev --env dev --port 8787",
+    "test": "node test/run.mjs",
+    "db:migrate:remote": "wrangler d1 migrations apply ssokssok-cut --remote",
+    "deploy": "wrangler deploy"
+  }
+}
