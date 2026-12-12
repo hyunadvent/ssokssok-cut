@@ -49,6 +49,8 @@ let timeScale = 1;
 let slowT = 0;
 let heartT = 0;
 /** 판정자를 따라다니는 항의 말풍선 */
+/** 애교부리기·판다로 봐줄 때 새치기당한 사람의 대사 */
+const PARDON_LINES = ["귀여우니까 봐줄게요~", "아유 귀여워라… 이번만이에요!", "그 애교엔 못 이기지. 봐줄게요"];
 let followBubble: { el: HTMLElement; slot: number } | null = null;
 /** 시작 카운트다운 남은 시간(초). 0 이하면 진행 중이 아님. 일시정지 중에는 멈춘다 */
 let countT = 0;
@@ -196,15 +198,15 @@ function onGameEvent(e: GameEvent) {
     case "pardon": {
       haptic("success");
       sfx.aegyo();
-      const p = world.project(e.by.slot, 2.0);
       const ms = Math.round(e.duration * 1000) + 300;
-      const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
+      // 새치기당한 사람은 이미 제쳐져 플레이어 바로 뒤(화면 아래 끝)에 있다. 말풍선은 플레이어 발밑 쪽에 띄운다
+      const line = PARDON_LINES[Math.floor(Math.random() * PARDON_LINES.length)];
+      const rest = world.restScreen(0);
+      ui.bubble(line, rest.x, Math.min(0.9, rest.y + 0.06), ms);
       if (e.kind === "panda") {
-        ui.bubble(pick(["판다는 못 참지… 봐줄게요!", "어머, 판다잖아! 이번만이에요", "귀여우니까 봐줄게요~"]), p.x, p.y, ms);
         ui.floatText("🐼 판다 애교!", ps.x, ps.y - 0.12, "perfect");
       } else {
         act({ t: "itemUse" });
-        ui.bubble(pick(["귀여우니까 이번만 봐줄게요~", "아유, 애교는… 한 번만이에요!", "어머 귀여워라. 다음엔 안 돼요!", "그 눈빛엔 못 이기지… 봐줄게요"]), p.x, p.y, ms);
         ui.floatText("💕 애교부리기!", ps.x, ps.y - 0.12, "perfect");
       }
       track("pardon", { kind: e.kind, count: game.count });
