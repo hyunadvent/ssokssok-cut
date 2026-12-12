@@ -1524,7 +1524,8 @@ export class World {
     gold: { beam: World.beamMat(0xffb800), spot: World.spotMat("rgba(255,184,0,A)", "#ffb300") },
   };
   private beamGeo = new THREE.CylinderGeometry(0.4, 0.46, 1.25, 20, 1, true).translate(0, 0.625, 0);
-  private spotGeo = new THREE.PlaneGeometry(1.1, 1.1);
+  // 바닥 틈 자리: 앞뒤 사람에 가려지지 않게 양옆으로 길게 늘린 타원(가로 2.1 × 세로 1.1)
+  private spotGeo = new THREE.PlaneGeometry(2.1, 1.1);
   private ticketGeo = new THREE.PlaneGeometry(0.62, 0.35);
   private ticketMat = new THREE.MeshBasicMaterial({ map: TICKET_TEX, transparent: true, depthTest: false, side: THREE.DoubleSide });
 
