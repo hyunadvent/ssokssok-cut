@@ -152,7 +152,8 @@ export function checkRun(r: RunStats): string | null {
   if (r.playTime < 1) {
     if (r.count > 3) return "too_fast";
   } else if (normal / r.playTime > TUNING.maxCutsPerSec) return "too_fast";
-  if (r.rushCount > (r.linesCleared + 1) * 200) return "rush_too_long";
+  // 황금 티켓 질주는 줄마다 최대 200명, Perfect 연속으로 나오는 콤보 질주는 1번에 comboRushMaxBlast명까지 인정
+  if (r.rushCount > (r.linesCleared + 1) * 200 + Math.floor(r.perfects / TUNING.comboRushStreak) * TUNING.comboRushMaxBlast) return "rush_too_long";
   if (r.linesCleared > Math.floor(r.count / TUNING.arrivalCount) + 1) return "lines_over_count";
   // 보통 새치기 1번당 최대: 인원×최대 배율 + 간발 보너스. 질주는 1명당 1점
   const maxScore = normal * (MAX_MULT + TUNING.nearMissBonus) + r.rushCount;

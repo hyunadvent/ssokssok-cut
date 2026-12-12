@@ -1,7 +1,7 @@
 import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
 import { SKILL_NAMES, type Game, type Side } from "../game/Game";
-import { TUNING, comboMultiplier } from "../config/tuning";
+import { comboMultiplier } from "../config/tuning";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/profile";
 import { THEMES } from "../game/themes";
 import { titleFor } from "../state/titles";
@@ -282,7 +282,7 @@ export class Ui {
     }
     this.updateSkill(g);
     if (this.rushFill && g.phase === "rush") {
-      const rk = Math.round(Math.max(0, g.rushT / (TUNING.ticketRushSec + g.opts.rushBonusSec)) * 200) / 200;
+      const rk = Math.round(Math.max(0, g.rushT / (g.rushMax || 1)) * 200) / 200;
       if (rk !== P.rush) {
         P.rush = rk;
         this.rushFill.style.transform = `scaleX(${rk})`;

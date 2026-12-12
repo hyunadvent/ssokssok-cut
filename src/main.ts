@@ -150,7 +150,8 @@ function onGameEvent(e: GameEvent) {
       haptic("confetti");
       sfx.rushStart();
       bgm.setRush(true);
-      ui.showBanner("황금 티켓! 질주 모드", "좌우를 마구 연타하세요!", true, true);
+      if (e.combo) ui.showBanner(`Perfect ${TUNING.comboRushStreak}연속! 황금 질주`, `${e.duration}초 동안 좌우를 마구 연타하세요!`, true, true);
+      else ui.showBanner("황금 티켓! 질주 모드", "좌우를 마구 연타하세요!", true, true);
       ui.speedLines(true);
       break;
     case "rushBlast":

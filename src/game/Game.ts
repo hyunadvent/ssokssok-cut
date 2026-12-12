@@ -69,7 +69,7 @@ export type GameEvent =
   | { type: "nunchiOver"; line: string }
   /** 시작하고 firstMoveSec 안에 한 번도 새치기하지 않아 줄이 마감됨 */
   | { type: "closed"; line: string }
-  | { type: "rushStart"; duration: number }
+  | { type: "rushStart"; duration: number; combo: boolean }
   | { type: "rushBlast"; person: Person; side: Side; fromSlot: number; toSlot: number }
   | { type: "rushEnd" }
   /** 줄 도착: 멈추지 않고 그 자리에서 다음 테마 줄로 이어진다 */
@@ -142,6 +142,8 @@ export class Game {
   linesCleared = 0;
 
   rushT = 0;
+  /** 이번 질주의 전체 길이(게이지 표시용) */
+  rushMax = 0;
   rushCount = 0;
   sinceTicket = 0;
   /** 다음 황금 티켓까지 제쳐야 하는 인원 */
@@ -498,6 +500,8 @@ export class Game {
 
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
     if (target.golden) this.startRush();
+    // Perfect 5연속마다 짧은 황금 질주
+    else if (perfect && this.perfectStreak % TUNING.comboRushStreak === 0) this.startRush(TUNING.comboRushSec, true);
   }
 
   /** 보통 새치기 한 번이 끝난 뒤 스킬 게이지 처리 */
@@ -535,11 +539,11 @@ export class Game {
 
   // ───────────────────────── 황금 티켓 질주 ─────────────────────────
 
-  private startRush() {
+  private startRush(duration = TUNING.ticketRushSec + this.opts.rushBonusSec, combo = false) {
     this.phase = "rush";
-    this.rushT = TUNING.ticketRushSec + this.opts.rushBonusSec;
+    this.rushT = this.rushMax = duration;
     this.buffered = null;
-    this.emit({ type: "rushStart", duration: this.rushT });
+    this.emit({ type: "rushStart", duration, combo });
   }
 
   private rushTap(side: Side) {

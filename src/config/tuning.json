@@ -38,6 +38,10 @@
     { "streak": 3, "mult": 1.5 }
   ],
   "$ticket": "황금 티켓: 보통 새치기로 ticketFirst명을 제치면 처음 나오고, 그 뒤로는 ticketGap 범위에서 매번 무작위 인원마다 나온다(질주 인원은 세지 않는다)",
+  "$comboRush": "콤보 질주: Perfect를 comboRushStreak번 연속할 때마다(5·10·15…) comboRushSec초짜리 황금 질주가 바로 시작된다. 근육맨 보너스는 붙지 않는다. comboRushMaxBlast는 서버 검증에서 콤보 질주 1번에 인정하는 최대 인원",
+  "comboRushStreak": 5,
+  "comboRushSec": 2.0,
+  "comboRushMaxBlast": 60,
   "ticketFirst": 40,
   "ticketGap": [40, 60],
   "ticketRushSec": 5.0,
