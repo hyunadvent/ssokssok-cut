@@ -381,6 +381,8 @@ export class Ui {
             <button class="btn gold" data-char-buy></button>
             <button class="btn secondary" data-char-iap></button>
           </div>
+          <!-- 줄 선택: 모바일에서 카드가 캐릭터를 가려 잠시 숨긴다(저장된 줄로 시작). 다시 쓰려면 style을 지운다 -->
+          <div data-theme-picker style="display:none">
           <div class="chars">
             <button class="icon-btn" data-tprev aria-label="이전 줄">${chevronLeft}</button>
             <div class="char-info"><b data-tname></b><span data-tdesc></span></div>
@@ -390,9 +392,10 @@ export class Ui {
             <button class="btn gold" data-theme-buy></button>
             <button class="btn secondary" data-theme-iap></button>
           </div>
+          </div>
           <div class="item-row">
             <span class="item-name">💕 애교부리기 <b data-items></b></span>
-            <span class="item-desc">새치기하다 들켜도 애교로 한 번 넘어가요. 틈에 들어간 뒤 1초 동안 다른 틈이 모두 닫히고 눈치 바가 멈춰요.</span>
+            <span class="item-desc">새치기하다 들켜도 애교로 한 번 넘어가요.</span>
             <button class="btn sm secondary" data-item-ad>광고 보고 +1</button>
             <button class="btn sm secondary" data-item-buy></button>
           </div>
