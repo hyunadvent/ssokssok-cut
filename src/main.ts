@@ -132,9 +132,9 @@ function onGameEvent(e: GameEvent) {
         ui.floatText(`간발! +${TUNING.nearMissBonus}`, land.x, land.y - 0.07, "near");
       }
       if (e.perfect && TUNING.perfectMilestones.includes(streak)) {
+        // 연속 Perfect 축하는 화면을 가려 문구 없이 소리와 진동으로만 알린다
         haptic("confetti");
         sfx.milestone();
-        ui.milestone(`Perfect ${streak}연속!`);
       }
       checkGoals();
       break;
