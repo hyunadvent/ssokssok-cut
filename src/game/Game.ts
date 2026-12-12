@@ -75,7 +75,8 @@ export type GameEvent =
   /** 줄 도착: 멈추지 않고 그 자리에서 다음 테마 줄로 이어진다 */
   | { type: "themeChange"; prev: Theme; theme: Theme; next: Theme; time: TimeOfDay; timeChanged: boolean }
   | { type: "revive" }
-  | { type: "pardon"; kind: PardonKind; side: Side; by: Person }
+  /** 애교부리기(아이템) 또는 판다 능력으로 들킨 걸 봐줌: duration초 동안 틈이 모두 닫히고 눈치 바가 멈춘다 */
+  | { type: "pardon"; kind: PardonKind; side: Side; by: Person; duration: number }
   /** 스킬 게이지가 다 차서 스킬을 쓸 수 있게 됨 / 쓰지 않고 지나가 사라짐 */
   | { type: "skillReady"; skill: SkillKind }
   | { type: "skillCancel"; skill: SkillKind }
@@ -88,7 +89,7 @@ export type GameEvent =
 export type SkillKind = "shove" | "bird";
 export const SKILL_NAMES: Record<SkillKind, string> = { shove: "어깨빵", bird: "파랑새 마법" };
 
-/** 들켜도 넘어가는 면죄부: 판다 능력(한 판 1회) 또는 '전화 받는 척' 아이템 */
+/** 들켜도 애교로 넘어가는 면죄부: 판다 능력(한 판 1회) 또는 '애교부리기' 아이템(저장 키는 예전 이름 phone 그대로) */
 export type PardonKind = "panda" | "phone";
 
 export interface GameOptions {
@@ -99,7 +100,7 @@ export interface GameOptions {
   rushBonusSec?: number;
   /** 판다 능력: 한 판에 1회 들켜도 봐줌 */
   pandaPardon?: boolean;
-  /** '전화 받는 척' 아이템을 이번 판에 들고 들어왔는지(쓰면 사라진다) */
+  /** '애교부리기' 아이템을 이번 판에 들고 들어왔는지(쓰면 사라진다) */
   phonePardon?: boolean;
   /** 줄 순서(THEMES 인덱스). 비우면 전체 테마를 순서대로 */
   themeOrder?: number[];
@@ -161,9 +162,11 @@ export class Game {
   overBy: Person | null = null;
   overLine = "";
 
-  /** 남은 면죄부(판다 → 전화 받는 척 순서로 쓴다) */
+  /** 남은 면죄부(판다 → 애교부리기 순서로 쓴다) */
   pardons: PardonKind[] = [];
   pardonsUsed: PardonKind[] = [];
+  /** 애교 중 남은 시간: 이 동안은 틈이 없고, 눈치 바가 0에서 멈추며, 입력을 받지 않는다 */
+  pardonT = 0;
 
   /** 스킬 게이지: 마지막으로 스킬을 쓰거나 놓친 뒤 틈으로 이동한 횟수 */
   skillCharge = 0;
@@ -349,6 +352,7 @@ export class Game {
     if (this.phase === "ready") this.start();
     if (this.phase === "rush") return this.rushTap(side);
     if (this.phase !== "playing") return;
+    if (this.pardonT > 0) return;
     if (this.moveT > 0) {
       // 입력 버퍼 1회: 이동이 거의 끝났을 때(BUFFER_SEC 안) 누른 것만 받는다.
       // 그보다 이른 입력은 아직 화면에 보이지 않은 다음 틈에서 실행될 수 있어 버린다
@@ -365,7 +369,7 @@ export class Game {
 
   /** 양쪽을 같이 누름: 건달 스킬 '어깨빵'(준비됐을 때만). 쓰지 못하면 false */
   tapBoth(): boolean {
-    if (this.phase !== "playing" || this.opts.skill !== "shove" || !this.skillReady) return false;
+    if (this.phase !== "playing" || this.pardonT > 0 || this.opts.skill !== "shove" || !this.skillReady) return false;
     const p = this.playerSlot;
     const target = this.gaps.filter((g) => g.slot > p).sort((a, b) => a.slot - b.slot)[0];
     if (!target) return false;
@@ -417,17 +421,20 @@ export class Game {
     // 고개를 돌리는 중(예고 동작)이면 어느 쪽이든 들어갈 수 있다. 대신 눈치 바가 절반 찬 채로 시작한다
     const turning = !!judge && !judge.phone && judge.nextGaze != null && judge.nextGaze !== judge.gaze;
     const caught = !turning && (gaze === "left" || gaze === "right") && gaze === side;
-    let pardoned = false;
     if (caught && judge && this.pardons.length) {
-      // 면죄부: 판정자는 못 본 척(폰을 보기 시작) 하고, 플레이어는 그대로 틈에 들어간다(눈치 게이지도 초기화)
+      // 면죄부: 들켰지만 애교로 넘어간다. 플레이어는 제자리에 남고, 잠깐(기본 1초) 모든 틈이 닫히며
+      // 눈치 바는 0으로 돌아가 그동안 오르지 않는다. 연속 Perfect는 끊긴다
       const kind = this.pardons.shift()!;
       this.pardonsUsed.push(kind);
-      judge.gaze = "phone";
-      judge.phone = true;
       judge.nextGaze = null;
       this.perfectStreak = 0;
-      pardoned = true;
-      this.emit({ type: "pardon", kind, side, by: judge });
+      this.mult = comboMultiplier(0);
+      this.buffered = null;
+      this.nunchi = 0;
+      for (const g of [...this.gaps].sort((a, b) => b.slot - a.slot)) this.fillGap(g);
+      this.pardonT = TUNING.pardonSec;
+      this.emit({ type: "pardon", kind, side, by: judge, duration: this.pardonT });
+      return;
     } else if (caught && judge) {
       this.gameOver("caught", judge, this.rng.pick(this.theme.protests));
       this.emit({ type: "caught", side, by: judge, line: this.overLine });
@@ -448,7 +455,7 @@ export class Game {
     const n = Math.max(1, passed.length);
 
     // 틈이 생긴 직후(기본 0.3초 이내)에 들어가면 Perfect
-    const perfect = !pardoned && target.age <= diff("perfectSec", this.count);
+    const perfect = target.age <= diff("perfectSec", this.count);
     if (perfect) {
       this.perfectStreak++;
       this.perfects++;
@@ -457,8 +464,8 @@ export class Game {
       this.perfectStreak = 0;
     }
     this.mult = comboMultiplier(this.perfectStreak);
-    // 아슬아슬: 고개 돌리는 중에 들어갔거나 눈치 바가 거의 찬 채로 성공. 면죄부로 넘어간 건 치지 않는다
-    const nearMiss = !pardoned && (turning || (this.nunchiActive && this.nunchi >= TUNING.nearMissNunchi));
+    // 아슬아슬: 고개 돌리는 중에 들어갔거나 눈치 바가 거의 찬 채로 성공
+    const nearMiss = (turning || (this.nunchiActive && this.nunchi >= TUNING.nearMissNunchi));
     if (nearMiss) this.nearMisses++;
     const gained = n * this.mult + (nearMiss ? TUNING.nearMissBonus : 0);
     this.score += gained;
@@ -604,6 +611,7 @@ export class Game {
       this.overBy.nextGaze = null;
     }
     this.nunchi = 0;
+    this.pardonT = 0;
     this.idleT = 0; // 마감으로 끝났다면 이어하기 후 다시 10초를 준다
     this.crowd = Math.floor(this.crowd / 2);
     this.overReason = null;
@@ -640,6 +648,17 @@ export class Game {
         this.spawnT = 0.4;
         this.buffered = null;
         this.emit({ type: "rushEnd" });
+      }
+      return;
+    }
+
+    // 애교 중: 틈이 생기지 않고 눈치 바·마감 시간이 멈춘다
+    if (this.pardonT > 0) {
+      this.pardonT -= dt;
+      this.nunchi = 0;
+      if (this.pardonT <= 0) {
+        this.pardonT = 0;
+        this.spawnT = Math.min(this.spawnT, 0.3);
       }
       return;
     }

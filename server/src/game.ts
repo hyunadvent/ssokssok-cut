@@ -12,7 +12,7 @@ export const LIMITS = {
   dailyRunCoins: 5000,
   /** 공유 리워드로 하루에 받을 수 있는 코인 */
   dailyViralCoins: 500,
-  /** 리워드 광고로 하루에 받을 수 있는 전화 받는 척 */
+  /** 리워드 광고로 하루에 받을 수 있는 애교부리기(저장 키는 phoneItems) */
   dailyItemAds: 20,
   /** 기기 데이터 이전 때 인정하는 코인 상한 */
   migrateMaxCoins: 20000,

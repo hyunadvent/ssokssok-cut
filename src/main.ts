@@ -197,13 +197,15 @@ function onGameEvent(e: GameEvent) {
       haptic("success");
       sfx.combo();
       const p = world.project(e.by.slot, 2.0);
+      const ms = Math.round(e.duration * 1000) + 300;
+      const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
       if (e.kind === "panda") {
-        ui.bubble("귀여우니까 봐줄게요…", p.x, p.y, 1400);
-        ui.floatText("판다라서 봐줬어요!", ps.x, ps.y - 0.12, "perfect");
+        ui.bubble(pick(["판다는 못 참지… 봐줄게요!", "어머, 판다잖아! 이번만이에요", "귀여우니까 봐줄게요~"]), p.x, p.y, ms);
+        ui.floatText("🐼 판다 애교!", ps.x, ps.y - 0.12, "perfect");
       } else {
         act({ t: "itemUse" });
-        ui.bubble("아, 통화 중이시구나…", p.x, p.y, 1400);
-        ui.floatText("📞 전화 받는 척!", ps.x, ps.y - 0.12, "perfect");
+        ui.bubble(pick(["귀여우니까 이번만 봐줄게요~", "아유, 애교는… 한 번만이에요!", "어머 귀여워라. 다음엔 안 돼요!", "그 눈빛엔 못 이기지… 봐줄게요"]), p.x, p.y, ms);
+        ui.floatText("💕 애교부리기!", ps.x, ps.y - 0.12, "perfect");
       }
       track("pardon", { kind: e.kind, count: game.count });
       break;
@@ -415,7 +417,7 @@ function showTitle() {
       if (r.rewarded) {
         act({ t: "itemAd" });
         haptic("success");
-        ui.toast("전화 받는 척 1개를 받았어요. 들켜도 한 번 넘어가요");
+        ui.toast("애교부리기 1개를 받았어요. 들켜도 애교로 한 번 넘어가요");
         track("item_ad", { items: profile.phoneItems });
       }
       ui.refreshTitle();

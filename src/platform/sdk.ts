@@ -25,7 +25,7 @@ import {
 /** 콘솔에서 발급받은 광고 그룹 ID로 바꿀 것. 개발 중에는 반드시 테스트 ID를 쓴다. */
 export const AD_IDS = {
   rewardedContinue: "ait-ad-test-rewarded-id",
-  /** 게임 시작 전 '전화 받는 척' 지급 */
+  /** 게임 시작 전 '애교부리기' 지급 */
   rewardedItem: "ait-ad-test-rewarded-id",
   interstitial: "ait-ad-test-interstitial-id",
 };

@@ -777,6 +777,14 @@ body {
   word-break: keep-all;
 }
 
+.item-desc {
+  flex: 1 0 100%;
+  margin-top: calc(var(--space-1) * -1);
+  font-size: var(--font-size-caption);
+  color: var(--color-text-subtle);
+  word-break: keep-all;
+}
+
 .item-row .btn.sm {
   flex: 1;
 }

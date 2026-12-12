@@ -241,6 +241,10 @@ interface CrowdMember {
   anger: THREE.Sprite;
 }
 
+/** 애교 자세: 팔을 앞으로 모아 들어 손이 볼에 닿게 */
+const AEGYO_ARM_X = -0.45;
+const AEGYO_ARM_Z = 2.85;
+
 export class World {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -274,6 +278,11 @@ export class World {
   private shake = 0;
   private time = 0;
   private caughtT = -1;
+  /** 애교부리기: 경과 시간과 길이(aegyoT >= aegyoDur면 끝) */
+  private aegyoT = 1;
+  private aegyoDur = 0;
+  /** 애교할 때 카메라 쪽으로 돌아서는 정도(0~1) */
+  private aegyoTurn = 0;
   private theme!: Theme;
   private crowdNear = 0;
   private crowdDist = 2.6;
@@ -778,6 +787,17 @@ export class World {
         this.shake = 0.15;
         setExpression(this.player, "shock");
         break;
+      case "pardon": {
+        // 들켰지만 애교로 넘어간다: 플레이어는 제자리에서 애교, 판정자는 웃으며 봐준다
+        this.aegyoT = 0;
+        this.aegyoDur = e.duration;
+        setExpression(this.player, "happy", e.duration);
+        const v = this.views.get(e.by.id);
+        if (v) setExpression(v.rig, "happy", e.duration);
+        this.burst(0xff8fc0);
+        this.punch = 0.5;
+        break;
+      }
       case "nunchiOver":
         setExpression(this.player, "shock");
         this.caughtT = 0;
@@ -787,6 +807,7 @@ export class World {
         setExpression(this.player, "normal");
         for (const v of this.views.values()) if (v.rig.state.expr !== "normal") setExpression(v.rig, "normal");
         this.caughtT = -1;
+        this.aegyoT = this.aegyoDur;
         this.caughtById = -1;
         this.caughtSide = null;
         this.exclaim.visible = false;
@@ -1230,6 +1251,18 @@ export class World {
     } else {
       this.glow.visible = false;
     }
+    if (this.aegyoT < this.aegyoDur) {
+      // 애교: 카메라 쪽으로 휙 돌아서서 두 손을 볼에 대고, 몸을 좌우로 흔들며 콩콩 뛴다
+      this.aegyoT += dt;
+      const t = this.aegyoT;
+      this.aegyoTurn = Math.max(0, Math.min(1, t / 0.12, (this.aegyoDur - t) / 0.12));
+      const wig = Math.sin(t * 11);
+      this.player.armL.rotation.set(AEGYO_ARM_X, 0, -AEGYO_ARM_Z + wig * 0.08);
+      this.player.armR.rotation.set(AEGYO_ARM_X, 0, AEGYO_ARM_Z + wig * 0.08);
+      this.player.body.rotation.z = wig * 0.17;
+      this.player.body.position.y = Math.abs(Math.sin(t * 11)) * 0.05;
+    }
+    if (this.aegyoT >= this.aegyoDur) this.aegyoTurn = 0;
     if (this.caughtT >= 0) {
       this.caughtT += dt;
       this.player.body.rotation.z = Math.sin(this.caughtT * 30) * 0.08 * Math.max(0, 1 - this.caughtT);
@@ -1288,7 +1321,7 @@ export class World {
     const k = this.sc;
     const pr = this.player.root;
     const ks = k * k * (3 - 2 * k);
-    pr.rotation.y = Math.PI * ks;
+    pr.rotation.y = Math.PI * Math.max(ks, this.aegyoTurn);
     pr.position.x += SHOW_PLAYER_X * ks;
     const showing = k > 0.02;
     for (const c of this.crowd) c.rig.root.visible = !showing;

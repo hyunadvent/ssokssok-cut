@@ -164,7 +164,7 @@ async function showUser(id: number, data?: Json) {
       <h2>사용자 ${u.id} ${u.banned ? `<span class="tag bad">차단: ${esc(u.banReason ?? "")}</span>` : ""}</h2>
       <div class="grid">
         <div><b>${num(p.coins)}</b><span>코인</span></div>
-        <div><b>${num(p.phoneItems)}/3</b><span>전화 받는 척</span></div>
+        <div><b>${num(p.phoneItems)}/3</b><span>애교부리기</span></div>
         <div><b>${num(p.bestScore)}</b><span>최고 점수(${num(p.bestCount)}명)</span></div>
         <div><b>${num(p.runs)}</b><span>판 수</span></div>
         <div><b>${p.adFree ? "예" : "아니요"}</b><span>광고 제거</span></div>
@@ -180,7 +180,7 @@ async function showUser(id: number, data?: Json) {
 
       <div class="actions">
         <form data-act="coins"><b>코인 지급·회수</b><input name="delta" type="number" placeholder="+100 또는 -100" required /><input name="reason" placeholder="사유(필수)" required /><button>적용</button></form>
-        <form data-act="items"><b>전화 받는 척</b><input name="phoneItems" type="number" min="0" max="3" value="${p.phoneItems}" /><button>저장</button></form>
+        <form data-act="items"><b>애교부리기</b><input name="phoneItems" type="number" min="0" max="3" value="${p.phoneItems}" /><button>저장</button></form>
         <form data-act="ban"><b>${u.banned ? "차단 해제" : "차단"}</b>${u.banned ? "" : `<input name="reason" placeholder="차단 사유" required />`}<button class="${u.banned ? "" : "danger"}">${u.banned ? "해제" : "차단"}</button></form>
         <form data-act="memo"><b>메모</b><input name="memo" value="${esc(u.memo ?? "")}" /><button>저장</button></form>
       </div>
