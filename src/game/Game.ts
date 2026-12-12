@@ -647,7 +647,7 @@ export class Game {
       if (this.rushT <= 0) {
         this.phase = "playing";
         this.nunchi = 0;
-        this.spawnT = 0.4;
+        this.spawnT = TUNING.rushEndNoGapSec; // 질주가 끝나고 잠깐(기본 1초)은 새 틈이 생기지 않는다
         this.buffered = null;
         this.emit({ type: "rushEnd" });
       }

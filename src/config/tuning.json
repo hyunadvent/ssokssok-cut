@@ -40,6 +40,8 @@
   "ticketFirst": 40,
   "ticketGap": [40, 60],
   "ticketRushSec": 5.0,
+  "$rushEndNoGap": "황금 티켓 질주가 끝난 뒤 새 틈이 생기지 않는 시간(초)",
+  "rushEndNoGapSec": 1.0,
   "arrivalCount": 50,
   "$nearMiss": "아슬아슬 판정('간발!'): 판정자가 고개를 돌리는 중에 들어가거나, 눈치 바가 nearMissNunchi 이상 찬 채로 성공하면 점수 nearMissBonus를 더한다(새치기 인원에는 넣지 않는다)",
   "nearMissNunchi": 0.85,
