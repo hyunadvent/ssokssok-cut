@@ -1,5 +1,6 @@
 import { loadJSON, saveJSON } from "../platform/sdk";
 import { THEMES } from "../game/themes";
+import { TUNING } from "../config/tuning";
 import { defaultProfile, normalizeProfile, type Profile } from "./model";
 
 /**
@@ -13,7 +14,7 @@ export function abilityOptions(id: string) {
   return {
     nunchiSlow: id === "cat" ? 1.1 : 1,
     pandaPardon: id === "panda",
-    rushBonusSec: id === "muscle" ? 2 : 0,
+    rushBonusRatio: id === "muscle" ? TUNING.muscleRushBonus : 0,
     skill: id === "thug" ? ("shove" as const) : id === "wizard" ? ("bird" as const) : null,
   };
 }

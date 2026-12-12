@@ -96,8 +96,8 @@ export interface GameOptions {
   seed?: number;
   /** 눈치 바 차는 시간 배율(고양이 옷 능력: 1.1). 1차 출시는 1. */
   nunchiSlow?: number;
-  /** 황금 티켓 지속 시간 추가(초록 근육맨: +2) */
-  rushBonusSec?: number;
+  /** 모든 질주 시간 추가 비율(초록 근육맨: 0.2 = 20% 더 길게). 황금 티켓·콤보 질주 등 질주 전부에 붙는다 */
+  rushBonusRatio?: number;
   /** 판다 능력: 한 판에 1회 들켜도 봐줌 */
   pandaPardon?: boolean;
   /** '애교부리기' 아이템을 이번 판에 들고 들어왔는지(쓰면 사라진다) */
@@ -191,7 +191,7 @@ export class Game {
     this.opts = {
       seed: opts.seed ?? (Math.random() * 2 ** 32) >>> 0,
       nunchiSlow: opts.nunchiSlow ?? 1,
-      rushBonusSec: opts.rushBonusSec ?? 0,
+      rushBonusRatio: opts.rushBonusRatio ?? 0,
       pandaPardon: opts.pandaPardon ?? false,
       phonePardon: opts.phonePardon ?? false,
       themeOrder: order.length ? order : THEMES.map((_, i) => i),
@@ -539,7 +539,9 @@ export class Game {
 
   // ───────────────────────── 황금 티켓 질주 ─────────────────────────
 
-  private startRush(duration = TUNING.ticketRushSec + this.opts.rushBonusSec, combo = false) {
+  /** base: 질주 기본 시간(초). 근육맨 등 질주 보너스 비율은 여기서 한 번에 붙인다 */
+  private startRush(base: number = TUNING.ticketRushSec, combo = false) {
+    const duration = Math.round(base * (1 + this.opts.rushBonusRatio) * 100) / 100;
     this.phase = "rush";
     this.rushT = this.rushMax = duration;
     this.buffered = null;
