@@ -506,9 +506,7 @@ export class Game {
     if (!skill) return;
     if (this.skillReady) {
       if (skill === "shove") {
-        // 어깨빵을 쓰지 않고 그냥 이동하면 준비가 사라진다
-        this.skillCharge = 0;
-        this.emit({ type: "skillCancel", skill });
+        // 어깨빵은 쓰기 전까지 준비된 채로 남는다. 쓰면(tapBoth) 다시 0부터 센다
       } else {
         this.skillCharge = 0;
         this.releaseBird(side);
