@@ -317,11 +317,9 @@ function frameShowcase() {
   const above = document.querySelector<HTMLElement>("#ui .screen .tagline");
   const top = above ? above.getBoundingClientRect().bottom + 6 : Math.max(24, vh * 0.05);
   const bottom = card.getBoundingClientRect().top - 2;
-  if (bottom - top < 80) {
-    world.setShowcaseFrame(Math.max(0, (bottom - 120) / vh), bottom / vh); // 빈 곳이 좁으면 카드 위로 머리만이라도
-    return;
-  }
-  world.setShowcaseFrame(top / vh, bottom / vh);
+  // 빈 곳이 좁으면 머리가 문구에 조금 겹치더라도 최소 높이는 지킨다(높이가 계단처럼 튀지 않게)
+  const h = Math.max(bottom - top, 100);
+  world.setShowcaseFrame(Math.max(0, (bottom - h) / vh), bottom / vh);
 }
 
 /** 타이틀을 그릴 때의 선택값(동기화 뒤 다시 그릴지 판단) */

@@ -561,6 +561,10 @@ body {
 }
 
 .char-info span {
+  display: block;
+  /* 설명이 한 줄이든 두 줄이든 카드 높이가 같아야 캐릭터 크기가 그대로다 */
+  min-height: 2.8em;
+  line-height: 1.4;
   font-size: var(--font-size-caption);
   color: var(--color-text-hint);
 }
