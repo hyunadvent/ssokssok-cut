@@ -283,44 +283,40 @@ window.addEventListener(
 );
 
 // 건달 '어깨빵'이 준비되면 양쪽을 같이 누르는 입력을 받는다.
-// 한쪽만 누르면 BOTH_MS만큼 기다렸다가 보통 새치기로 처리한다(그 사이 반대쪽이 눌리면 어깨빵)
+// 한쪽 터치는 기다리지 않고 바로 보통 새치기로 움직이고, BOTH_MS 안에 반대쪽이 눌리면 거기서 어깨빵을 쓴다
 const BOTH_MS = 120;
-let pendingTap: { side: Side; timer: number } | null = null;
+let lastPress: { side: Side; at: number } | null = null;
 
 function shoveArmed() {
   return screen === "play" && !paused && countT <= 0 && !rulesOpen && game.opts.skill === "shove" && game.skillReady && game.phase === "playing";
 }
 
-function press(side: Side) {
-  if (!shoveArmed()) return tap(side);
-  const other: Side = side === "left" ? "right" : "left";
-  if (pendingTap && pendingTap.side === other) {
-    clearTimeout(pendingTap.timer);
-    pendingTap = null;
+function press(side: Side, at: number) {
+  if (!shoveArmed()) {
+    lastPress = null;
+    return tap(side);
+  }
+  const prev = lastPress;
+  lastPress = { side, at };
+  if (prev && prev.side !== side && at - prev.at <= BOTH_MS) {
+    lastPress = null;
     ui.flashHint("left");
     ui.flashHint("right");
     if (!game.tapBoth()) tap(side); // 앞에 틈이 없으면 보통 입력으로
     return;
   }
-  if (pendingTap) return; // 같은 쪽 연타는 무시
-  pendingTap = {
-    side,
-    timer: window.setTimeout(() => {
-      pendingTap = null;
-      tap(side);
-    }, BOTH_MS),
-  };
+  tap(side);
 }
 canvas.addEventListener("pointerdown", (ev) => {
   ev.preventDefault();
   if (stale(ev.timeStamp)) return;
   const r = canvas.getBoundingClientRect();
-  press(ev.clientX - r.left < r.width / 2 ? "left" : "right");
+  press(ev.clientX - r.left < r.width / 2 ? "left" : "right", ev.timeStamp);
 });
 window.addEventListener("keydown", (ev) => {
   if (ev.repeat || stale(ev.timeStamp)) return;
-  if (ev.key === "ArrowLeft" || ev.key === "a") press("left");
-  if (ev.key === "ArrowRight" || ev.key === "d") press("right");
+  if (ev.key === "ArrowLeft" || ev.key === "a") press("left", ev.timeStamp);
+  if (ev.key === "ArrowRight" || ev.key === "d") press("right", ev.timeStamp);
 });
 
 // ───────── 화면 흐름 ─────────
@@ -694,7 +690,7 @@ function frame(now: number) {
       visSlowT -= dt;
       wdt = sdt * 0.35;
     }
-    world.update(wdt);
+    world.update(wdt, sdt); // 플레이어 이동은 멈춤·슬로 없이 바로 보이게
     if (screen === "play" || screen === "over") ui.update(game);
     ui.tapGuide(screen === "play" && countT <= 0 ? world.tapGuide() : null);
     // 첫 새치기 전 마지막 5초는 마감 카운트를 띄운다

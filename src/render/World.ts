@@ -1191,7 +1191,8 @@ export class World {
     }
   }
 
-  update(dt: number) {
+  /** moveDt: 플레이어 이동에 쓰는 시간. 화면 멈춤·슬로 중에도 터치한 이동은 바로 보이게 실제 시간을 넘긴다 */
+  update(dt: number, moveDt = dt) {
     const g = this.game;
     this.time += dt;
     this.stepWarm();
@@ -1214,9 +1215,10 @@ export class World {
       // 붙잡힌 자세 유지
       this.pz = this.caughtZ;
     } else if (this.moveT < 1) {
-      this.moveT = Math.min(1, this.moveT + dt / this.moveDur);
+      this.moveT = Math.min(1, this.moveT + moveDt / this.moveDur);
       const t = this.moveT;
-      const e = t * t * (3 - 2 * t);
+      // 출발이 빠른 곡선: 터치한 다음 프레임부터 눈에 띄게 움직인다(첫 프레임 약 30%)
+      const e = 1 - (1 - t) * (1 - t) * (1 - t);
       this.pz = this.moveFrom + (this.moveTo - this.moveFrom) * e;
       this.px = (this.moveSide === "left" ? -1 : 1) * 0.62 * Math.sin(Math.PI * t);
     } else {
