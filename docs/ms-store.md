@@ -23,26 +23,28 @@
 
 ## 2. 앱 이름 예약과 패키지 만들기
 
-1. Partner Center > 앱 및 게임 > 새 제품 > **MSIX 또는 PWA 앱**을 고르고, 이름 '쏙쏙 새치기'를 예약한다.
+1. Partner Center > 앱 및 게임 > 신상품 > **MSIX 또는 PWA 게임**을 고르고(GDK game 아님), 이름 '쏙쏙 새치기'를 예약한다.
 2. PWABuilder(https://www.pwabuilder.com)에 웹 버전 주소를 넣고 점검 결과를 본다.
 3. **Windows** 패키지를 만든다.
    - Partner Center '제품 ID' 화면의 패키지 ID, 게시자 ID, 게시자 표시 이름을 그대로 넣는다.
    - 받은 `.msixbundle`(과 `.classic.appxbundle`)을 보관한다.
 
-### 예약한 제품 ID (2026-12-13, 개인 개발자 계정)
+### 예약한 제품 ID (2026-12-13, 개인 개발자 계정, 'MSIX 또는 PWA 게임' 유형)
+
+처음에 'MSIX 또는 PWA 앱'으로 예약했다가 범주에 게임이 없어 지우고 게임 유형으로 다시 만들었다. 게임 범주로 출시하면 이후 다른 범주로 바꿀 수 없다.
 
 | 항목 | 값 |
 |---|---|
 | 앱 이름 | 쏙쏙 새치기 |
-| Package/Identity/Name (패키지 ID) | `wevery.11838352942EC` |
+| Package/Identity/Name (패키지 ID) | `wevery.639299240451` |
 | Package/Identity/Publisher (게시자 ID) | `CN=31D1A2A1-CBED-473A-9A1A-1C5289D58959` |
 | PublisherDisplayName (게시자 표시 이름) | `wevery` (앱인토스 콘솔 '제작자 이름'과 같다) |
-| Package Family Name | `wevery.11838352942EC_558s6jc6h68ep` |
-| Store ID | `9P3GT9SJJDFV` |
-| 스토어 링크 | https://apps.microsoft.com/detail/9P3GT9SJJDFV (출시 후 열린다) |
+| Package Family Name | `wevery.639299240451_558s6jc6h68ep` |
+| Store ID | `9NCW6HV0S20B` |
+| 스토어 링크 | https://apps.microsoft.com/detail/9NCW6HV0S20B (출시 후 열린다) |
 
 PWABuilder Windows 패키지 입력값:
-- Package ID: `wevery.11838352942EC`
+- Package ID: `wevery.639299240451`
 - Publisher display name: `wevery`
 - Publisher ID: `CN=31D1A2A1-CBED-473A-9A1A-1C5289D58959`
 - App name: `쏙쏙 새치기`, Language: `ko`
