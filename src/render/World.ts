@@ -366,8 +366,8 @@ export class World {
     phone: World.hintMat("phone"),
   };
   static readonly HINT_GAPS = 3;
-  /** 처음 다섯 틈은 튜토리얼을 꺼도 틈 뒷사람 외곽선을 초록으로 빛낸다 */
-  static readonly GLOW_GAPS = 5;
+  /** 처음 여섯 틈은 튜토리얼을 꺼도 틈 뒷사람 외곽선을 초록으로 빛낸다 */
+  static readonly GLOW_GAPS = 6;
   private glowCount = 0;
   private glowGapIds = new Set<number>();
   private glowRigs = new Set<CharacterRig>();
@@ -629,7 +629,7 @@ export class World {
     for (const l of lines) l.m.material = on ? World.GLOW_MAT : l.orig;
   }
 
-  /** 처음 다섯 틈의 틈 뒷사람 외곽선을 초록으로 맥동시킨다 */
+  /** 처음 여섯 틈의 틈 뒷사람 외곽선을 초록으로 맥동시킨다 */
   private syncGlow() {
     const g = this.game;
     const want = new Set<CharacterRig>();

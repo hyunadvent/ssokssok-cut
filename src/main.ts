@@ -182,8 +182,9 @@ function onGameEvent(e: GameEvent) {
       slowT = 0.7;
       const p = world.project(e.by.slot, 2.0);
       // 카메라가 붙잡히는 플레이어를 따라가도 말풍선은 판정자 머리 위에 붙어 있게 한다
-      followBubble = { el: ui.bubble(e.line, p.x, p.y, 1400), slot: e.by.slot };
-      setTimeout(() => showGameOver(), 900);
+      followBubble = { el: ui.bubble(e.line, p.x, p.y, 2300), slot: e.by.slot };
+      // 화난 표정과 말풍선을 충분히 보여 준 뒤 팝업을 띄운다
+      setTimeout(() => showGameOver(), 1800);
       break;
     }
     case "closed": {
@@ -203,8 +204,8 @@ function onGameEvent(e: GameEvent) {
       bgm.gameOver();
       sfx.caught();
       slowT = 0.5;
-      ui.bubble(e.line, ps.x, ps.y + 0.02, 1400);
-      setTimeout(() => showGameOver(), 900);
+      ui.bubble(e.line, ps.x, ps.y + 0.02, 2300);
+      setTimeout(() => showGameOver(), 1800);
       break;
     }
     case "pardon": {
