@@ -181,9 +181,14 @@ export function runCoins(r: Pick<RunStats, "count">) {
   return r.count * TUNING.coinPerCut;
 }
 
-/** 칭호 효과로 더 받는 코인: 판을 시작할 때 가진 칭호(그 판 전 최고 기록) 기준, 소수점은 버린다 */
+/**
+ * 칭호 효과로 더 받는 코인: 판을 시작할 때 가진 칭호(그 판 전 최고 기록) 기준, 소수점은 버린다.
+ * 코인을 받은 판이면 꿈나무가 아닌 칭호는 최소 1코인을 더 준다
+ */
 export function titleBonusCoins(base: number, bestCount: number) {
-  return Math.floor((base * titleBonusPct(bestCount)) / 100);
+  const pct = titleBonusPct(bestCount);
+  if (base <= 0 || pct <= 0) return 0;
+  return Math.max(1, Math.floor((base * pct) / 100));
 }
 
 /** 코인 2배 1회 상한(코인). 판 보상 하루 상한과 같다 */
