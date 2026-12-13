@@ -3,7 +3,7 @@
   --sa-bottom: env(safe-area-inset-bottom, 0px);
   --sa-left: env(safe-area-inset-left, 0px);
   --sa-right: env(safe-area-inset-right, 0px);
-  --brand-primary: #3182f6;
+  --brand-primary: #2b3352;
   --gold: #ffc21a;
   --angry: #f04452;
 }
@@ -1007,7 +1007,7 @@ body {
 
 /* ───────── 튜토리얼: 눌러야 할 쪽 안내 ───────── */
 .touch-hint.guide {
-  color: #3182f6;
+  color: var(--brand-primary);
   filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.95));
   animation: guideNudge 0.8s ease-in-out infinite;
 }
@@ -1051,11 +1051,11 @@ body {
 }
 
 .tap-guide.l .tap-glow {
-  background: linear-gradient(90deg, rgba(49, 130, 246, 0.28), rgba(49, 130, 246, 0) 70%);
+  background: linear-gradient(90deg, rgba(43, 51, 82, 0.22), rgba(43, 51, 82, 0) 70%);
 }
 
 .tap-guide.r .tap-glow {
-  background: linear-gradient(270deg, rgba(49, 130, 246, 0.28), rgba(49, 130, 246, 0) 70%);
+  background: linear-gradient(270deg, rgba(43, 51, 82, 0.22), rgba(43, 51, 82, 0) 70%);
 }
 
 .tap-label {
@@ -1063,13 +1063,13 @@ body {
   bottom: calc(var(--sa-bottom) + 18% + 76px);
   padding: 8px 14px;
   border-radius: 999px;
-  background: #3182f6;
+  background: var(--brand-primary);
   color: #fff;
   font-size: 15px;
   font-weight: 700;
   white-space: nowrap;
   word-break: keep-all;
-  box-shadow: 0 4px 12px rgba(49, 130, 246, 0.4);
+  box-shadow: 0 4px 12px rgba(43, 51, 82, 0.4);
   animation: guideBob 0.8s ease-in-out infinite;
 }
 

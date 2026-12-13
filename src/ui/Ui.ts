@@ -49,7 +49,7 @@ const SPEAKER_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const RULE_ICONS = {
   gap: `<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="13" fill="none" stroke="#3fb8f0" stroke-width="6"/></svg>`,
   look: `<svg viewBox="0 0 40 40"><circle cx="20" cy="21" r="14" fill="#ffe0cc" stroke="#4a3236" stroke-width="2.5"/><ellipse cx="27" cy="19" rx="3" ry="4" fill="#2a1d22"/><circle cx="35" cy="23" r="3" fill="#ffd0b5" stroke="#4a3236" stroke-width="2"/><path d="M6 12 q14 -12 28 -2" fill="none" stroke="#4a3236" stroke-width="5" stroke-linecap="round"/></svg>`,
-  tap: `<svg viewBox="0 0 40 40" fill="none" stroke="#3182f6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10 L6 20 L15 30"/><path d="M25 10 L34 20 L25 30" stroke="#c9ced6"/></svg>`,
+  tap: `<svg viewBox="0 0 40 40" fill="none" stroke="#2b3352" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 10 L6 20 L15 30"/><path d="M25 10 L34 20 L25 30" stroke="#c9ced6"/></svg>`,
   phone: `<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="none" stroke="#4cd964" stroke-width="5"/><rect x="15" y="11" width="10" height="18" rx="2.5" fill="#3a3a48"/><rect x="17" y="14" width="6" height="11" rx="1" fill="#9fe6ff"/></svg>`,
   bar: `<svg viewBox="0 0 40 40"><rect x="4" y="15" width="32" height="10" rx="5" fill="#eef0f3"/><rect x="4" y="15" width="22" height="10" rx="5" fill="#ff9f43"/></svg>`,
 };

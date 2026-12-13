@@ -1058,7 +1058,7 @@ export function tickRig(rig: CharacterRig, dt: number) {
 }
 
 export const PLAYER_SKINS: Record<string, PlayerSkin> = {
-  basic: { id: "basic", skin: 0xffe4d2, top: 0x3182f6, bottom: 0x2b3352, hair: 0x4a3022, shoe: 0xff5a5f },
+  basic: { id: "basic", skin: 0xffe4d2, top: 0x3fb8f0, bottom: 0x2b3352, hair: 0x4a3022, shoe: 0xff5a5f },
   cat: { id: "cat", skin: 0xffe4d2, top: 0xf8a145, bottom: 0xf8a145, hair: 0xf8a145, shoe: 0xfff3e0, extra: "cat" },
   panda: { id: "panda", skin: 0xffe9dc, top: 0xffffff, bottom: 0x2b2b35, hair: 0xffffff, shoe: 0x2b2b35, extra: "panda" },
   muscle: { id: "muscle", skin: 0x7ccf5a, top: 0x8a4fd0, bottom: 0x3b3170, hair: 0x2e5a26, shoe: 0xffffff, extra: "muscle" },
