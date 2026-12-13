@@ -1356,3 +1356,52 @@ body {
   filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.95));
   animation: guideNudge 0.55s ease-in-out infinite;
 }
+
+/* ───────── 무지개 티켓·무지개 질주 ───────── */
+.rainbow-chip {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px var(--space-3);
+  border-radius: 999px;
+  background: rgba(25, 31, 40, 0.55);
+  border: 2px solid rgba(25, 31, 40, 0.9);
+  color: #fff;
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  word-break: keep-all;
+}
+.rainbow-chip[hidden] {
+  display: none;
+}
+.rainbow-pips {
+  display: flex;
+  gap: 4px;
+}
+.rainbow-pips i {
+  width: 16px;
+  height: 10px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.rainbow-pips i.on {
+  background: linear-gradient(90deg, #ff5a5a, #ffb020, #ffe14d, #4cd964, #3fa9ff, #9b6bff);
+}
+.banner.rainbow {
+  background: linear-gradient(90deg, #ff6b6b, #ffb020, #ffe14d, #5fe07a, #4fb4ff, #a07bff, #ff6b6b);
+  background-size: 200% 100%;
+  color: var(--color-text-strong);
+  animation: pulse 0.3s infinite alternate, rainbowSlide 1.2s linear infinite;
+}
+.speedlines.rainbow {
+  background: repeating-conic-gradient(from 0deg at 50% 58%, rgba(255, 90, 90, 0) 0deg 4deg, rgba(255, 90, 90, 0.85) 4.6deg 5.4deg, rgba(255, 176, 32, 0) 6deg 9deg, rgba(255, 225, 77, 0.85) 9.6deg 10.4deg, rgba(76, 217, 100, 0) 11deg 14deg, rgba(76, 217, 100, 0.85) 14.6deg 15.4deg, rgba(63, 169, 255, 0) 16deg 19deg, rgba(63, 169, 255, 0.85) 19.6deg 20.4deg, rgba(155, 107, 255, 0) 21deg 24deg, rgba(155, 107, 255, 0.85) 24.6deg 25.4deg, rgba(155, 107, 255, 0) 26deg 30deg);
+  /* 전체 화면 필터 애니메이션은 휴대폰에서 무거워 쓰지 않는다 */
+}
+.speedlines.rainbow::after {
+  box-shadow: inset 0 0 70px 22px rgba(255, 120, 220, 0.55);
+}
+@keyframes rainbowSlide {
+  from { background-position: 0% 50%; }
+  to { background-position: 200% 50%; }
+}

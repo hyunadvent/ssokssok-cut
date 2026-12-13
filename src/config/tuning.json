@@ -6,7 +6,7 @@
     "gazeChangeMaxSec":   [6.0, 6.0, 3.0, 3.0, 2.0],
     "maxGaps":            [1, 1, 2, 2, 3],
     "phoneRatio":         [0.3, 0.3, 0.2, 0.2, 0.1],
-    "perfectSec":         [0.5, 0.5, 0.5, 0.5, 0.42]
+    "perfectSec":         [0.6, 0.6, 0.6, 0.6, 0.6]
   },
   "$nunchi": "눈치 바가 가득 차는 시간: nunchiStartSec에서 시작해 nunchiStepCount명마다 nunchiStepSec씩 줄고(계단식), nunchiFillFloorSec 아래로는 줄지 않는다. 기본값이면 560명에서 하한",
   "nunchiStartSec": 4.0,
@@ -45,6 +45,12 @@
   "ticketFirst": 40,
   "ticketGap": [40, 60],
   "ticketRushSec": 5.0,
+  "$rainbow": "무지개 티켓: 판정자가 폰을 보는 초록 틈이 생길 때 rainbowTicketChance 확률로 왼쪽·오른쪽 중 한쪽에 놓인다. 그쪽으로 들어가면 1장. rainbowTicketNeed장을 모으면 rainbowRushSec초 무지개 질주(황금 질주와 같고, 1명당 점수 rainbowRushPointMult배). rainbowRushMaxBlast는 서버 검증에서 무지개 질주 1번에 인정하는 최대 인원",
+  "rainbowTicketChance": 0.7,
+  "rainbowTicketNeed": 3,
+  "rainbowRushSec": 8.0,
+  "rainbowRushPointMult": 2,
+  "rainbowRushMaxBlast": 200,
   "$muscleRushBonus": "초록 근육맨: 모든 질주(황금 티켓·콤보 질주·이후 추가될 질주) 시간을 이 비율만큼 늘린다. 0.2면 20% 더 길다",
   "muscleRushBonus": 0.4,
   "$rushEndNoGap": "황금 티켓 질주가 끝난 뒤 새 틈이 생기지 않는 시간(초)",

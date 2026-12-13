@@ -132,6 +132,49 @@ const TICKET_TEX = canvasTex(256, 144, (x) => {
   x.restore();
 });
 
+/** 무지개 티켓: 초록 틈 한쪽에 떠 있다 */
+const RAINBOW_TICKET_TEX = canvasTex(256, 144, (x) => {
+  const notch = (cx: number) => {
+    x.beginPath();
+    x.arc(cx, 72, 16, 0, Math.PI * 2);
+    x.fill();
+  };
+  x.fillStyle = "#3b2a6b";
+  x.beginPath();
+  x.roundRect(4, 8, 248, 128, 18);
+  x.fill();
+  x.save();
+  x.beginPath();
+  x.roundRect(12, 16, 232, 112, 12);
+  x.clip();
+  const cols = ["#ff5a5a", "#ffa630", "#ffe14d", "#4cd964", "#3fa9ff", "#9b6bff"];
+  cols.forEach((c, i) => {
+    x.fillStyle = c;
+    x.fillRect(12, 16 + (112 / cols.length) * i, 232, 112 / cols.length + 1);
+  });
+  x.restore();
+  x.globalCompositeOperation = "destination-out";
+  notch(4);
+  notch(252);
+  x.globalCompositeOperation = "source-over";
+  // 가운데 흰 별
+  x.save();
+  x.translate(128, 72);
+  x.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? 17 : 40;
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+    x.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  x.closePath();
+  x.fillStyle = "#fff";
+  x.strokeStyle = "#3b2a6b";
+  x.lineWidth = 6;
+  x.stroke();
+  x.fill();
+  x.restore();
+});
+
 /** 화난 군중 머리 위 분노 마크(빨간 핏대) */
 const ANGER_MAT = (() => {
   const t = canvasTex(128, 128, (x) => {
@@ -273,6 +316,10 @@ export class World {
   private moteV: number[] = [];
   private gapMarkers = new Map<number, THREE.Mesh>();
   private ticketMeshes = new Map<number, THREE.Object3D>();
+  /** 무지개 티켓(틈 id → 메시) */
+  private rainbowMeshes = new Map<number, THREE.Mesh>();
+  /** 반짝이를 무지개색으로 바꿔 가며 그릴지 */
+  private sparkRainbow = false;
   private sparkles: THREE.Points;
   private glow: THREE.Mesh;
 
@@ -692,6 +739,8 @@ export class World {
     this.gapMarkers.clear();
     for (const m of this.ticketMeshes.values()) this.scene.remove(m);
     this.ticketMeshes.clear();
+    for (const m of this.rainbowMeshes.values()) this.scene.remove(m);
+    this.rainbowMeshes.clear();
     for (const [id, sp] of this.hintSprites) this.dropHint(id, sp);
     this.hintGapIds.clear();
     this.hintCount = 0;
@@ -748,7 +797,7 @@ export class World {
         }
         this.shake = 0.08;
         this.punch = 0.6;
-        this.burst(0xffd23f);
+        this.burst(0xffd23f, this.game.rushKind === "rainbow");
         break;
       }
       case "skillShove": {
@@ -786,8 +835,12 @@ export class World {
         this.punch = 0.6;
         break;
       }
+      case "rainbowTicket":
+        this.burst(0xffffff, true);
+        this.punch = Math.max(this.punch, 0.6);
+        break;
       case "rushStart":
-        this.burst(0xffd23f);
+        this.burst(0xffd23f, e.kind === "rainbow");
         this.punch = 1;
         break;
       case "caught":
@@ -1275,7 +1328,11 @@ export class World {
     if (g.phase === "rush") {
       this.player.body.position.y = Math.abs(Math.sin(this.time * 18)) * 0.08;
       this.glow.visible = true;
-      (this.glow.material as THREE.MeshBasicMaterial).opacity = 0.25 + Math.sin(this.time * 20) * 0.1;
+      const gm = this.glow.material as THREE.MeshBasicMaterial;
+      gm.opacity = 0.25 + Math.sin(this.time * 20) * 0.1;
+      // 무지개 질주: 몸을 감싼 빛이 무지개색으로 바뀌어 간다
+      if (g.rushKind === "rainbow") gm.color.setHSL((this.time * 1.5) % 1, 1, 0.6);
+      else gm.color.setHex(0xffd23f);
       this.glow.position.set(this.px, 0.6, this.pz);
     } else {
       this.glow.visible = false;
@@ -1528,6 +1585,7 @@ export class World {
   private spotGeo = new THREE.PlaneGeometry(2.1, 1.1);
   private ticketGeo = new THREE.PlaneGeometry(0.62, 0.35);
   private ticketMat = new THREE.MeshBasicMaterial({ map: TICKET_TEX, transparent: true, depthTest: false, side: THREE.DoubleSide });
+  private rainbowMat = new THREE.MeshBasicMaterial({ map: RAINBOW_TICKET_TEX, transparent: true, depthTest: false, side: THREE.DoubleSide });
 
   private syncGaps() {
     const g = this.game;
@@ -1553,6 +1611,12 @@ export class World {
           this.scene.add(tk);
           this.ticketMeshes.set(gap.id, tk);
         }
+        if (gap.rainbow) {
+          const rb = new THREE.Mesh(this.ticketGeo, this.rainbowMat);
+          rb.renderOrder = 21;
+          this.scene.add(rb);
+          this.rainbowMeshes.set(gap.id, rb);
+        }
       }
       // 쇼케이스(타이틀·결과) 중에는 줄이 옆으로 비켜서므로 틈 표시를 숨긴다
       const hide = this.sc > 0.02;
@@ -1576,6 +1640,15 @@ export class World {
       floor.position.set(0, 0.025, z);
       floor.scale.setScalar((0.55 + 0.45 * ease) * pulse);
       (floor.material as THREE.MeshBasicMaterial).opacity = late ? 0.5 + 0.5 * Math.abs(Math.sin(this.time * 13)) : 1;
+      const rb = this.rainbowMeshes.get(gap.id);
+      if (rb) {
+        // 틈 옆, 티켓이 놓인 쪽 허리 높이에 떠서 빙글 돈다
+        rb.visible = !hide;
+        rb.position.set((gap.rainbow === "left" ? -1 : 1) * 0.62, 0.95 + Math.sin(this.time * 5 + 1) * 0.07, z);
+        rb.quaternion.copy(this.camera.quaternion);
+        rb.rotateY(Math.sin(this.time * 3) * 0.5);
+        rb.scale.setScalar(ease * 1.05 * (1 + Math.sin(this.time * 9) * 0.05));
+      }
       const tk = this.ticketMeshes.get(gap.id);
       if (tk) {
         tk.position.set(0, 1.05 + Math.sin(this.time * 5) * 0.07, z);
@@ -1593,6 +1666,11 @@ export class World {
         if (tk) {
           this.scene.remove(tk);
           this.ticketMeshes.delete(id);
+        }
+        const rb = this.rainbowMeshes.get(id);
+        if (rb) {
+          this.scene.remove(rb);
+          this.rainbowMeshes.delete(id);
         }
       }
     }
@@ -1777,7 +1855,8 @@ export class World {
 
   private sparkV: number[] = [];
   private sparkT = 0;
-  private burst(color: number) {
+  private burst(color: number, rainbow = false) {
+    this.sparkRainbow = rainbow;
     const pos = this.sparkles.geometry.getAttribute("position") as THREE.BufferAttribute;
     this.sparkV = [];
     for (let i = 0; i < pos.count; i++) {
@@ -1798,6 +1877,7 @@ export class World {
     }
     this.sparkT -= dt;
     mat.opacity = Math.max(0, this.sparkT / 0.6);
+    if (this.sparkRainbow) mat.color.setHSL((this.time * 3) % 1, 1, 0.6);
     const pos = this.sparkles.geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       this.sparkV[i * 3 + 1] -= 9 * dt;

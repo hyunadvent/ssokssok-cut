@@ -6,7 +6,7 @@ import { SKILL_NAMES, type SkillKind, type Game, type Side } from "../game/Game"
 
 /** 버튼으로 쓰는 스킬의 아이콘. 새 스킬 캐릭터는 여기에 아이콘을 넣으면 같은 버튼을 쓴다 */
 const SKILL_ICONS: Partial<Record<SkillKind, string>> = { shove: shoveIcon };
-import { comboMultiplier } from "../config/tuning";
+import { TUNING, comboMultiplier } from "../config/tuning";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/profile";
 import { THEMES } from "../game/themes";
 import { titleFor } from "../state/titles";
@@ -78,6 +78,9 @@ export class Ui {
   private skillName!: HTMLElement;
   private skillPips!: HTMLElement;
   private skillPrompt!: HTMLElement;
+  private rainbowEl!: HTMLElement;
+  private rainbowPips!: HTMLElement;
+  private rainbowPrev = -1;
   private skillBtn!: HTMLButtonElement;
   /** 스킬 버튼을 눌렀을 때(main이 연결한다) */
   onSkill: (() => void) | null = null;
@@ -98,9 +101,12 @@ export class Ui {
           <span class="nunchi-label">눈치</span>
           <div class="nunchi-track"><div class="nunchi-fill" data-nf></div></div>
         </div>
+        <div class="rainbow-chip" data-rb hidden><span>무지개</span><span class="rainbow-pips" data-rbp></span></div>
         <div class="skill-chip" data-sk hidden><span class="skill-name" data-skn></span><span class="skill-pips" data-skp></span></div>
       </div>`);
     this.skillEl = this.hud.querySelector("[data-sk]")!;
+    this.rainbowEl = this.hud.querySelector("[data-rb]")!;
+    this.rainbowPips = this.hud.querySelector("[data-rbp]")!;
     this.skillName = this.hud.querySelector("[data-skn]")!;
     this.skillPips = this.hud.querySelector("[data-skp]")!;
     this.skillPrompt = h(`<div class="skill-prompt" role="status" aria-live="polite" hidden></div>`);
@@ -245,9 +251,10 @@ export class Ui {
     this.vignette.style.animationDuration = `${0.62 - 0.32 * q}s`;
   }
 
-  /** 질주 모드 집중선·금빛 테두리 */
-  speedLines(on: boolean) {
+  /** 질주 모드 집중선·금빛 테두리(무지개 질주는 무지개빛) */
+  speedLines(on: boolean, rainbow = false) {
     this.speed.classList.toggle("on", on);
+    this.speed.classList.toggle("rainbow", on && rainbow);
   }
 
   comboPop(text: string, x = 0.5, y = 0.22) {
@@ -304,6 +311,7 @@ export class Ui {
       this.nunchiFill.style.transform = `scaleX(${nk})`;
     }
     this.updateSkill(g);
+    this.updateRainbow(g);
     if (this.rushFill && g.phase === "rush") {
       const rk = Math.round(Math.max(0, g.rushT / (g.rushMax || 1)) * 200) / 200;
       if (rk !== P.rush) {
@@ -311,6 +319,18 @@ export class Ui {
         this.rushFill.style.transform = `scaleX(${rk})`;
       }
     }
+  }
+
+  /** 무지개 티켓 칸: 1장 이상 모았을 때만 보인다. 늘면 한 번 튕긴다 */
+  private updateRainbow(g: Game) {
+    const n = g.rainbowTickets;
+    if (n === this.rainbowPrev) return;
+    const up = n > this.rainbowPrev && this.rainbowPrev >= 0;
+    this.rainbowPrev = n;
+    const need = TUNING.rainbowTicketNeed;
+    this.rainbowEl.hidden = n <= 0;
+    this.rainbowPips.innerHTML = Array.from({ length: need }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("");
+    if (up) this.rainbowEl.animate([{ transform: "scale(1)" }, { transform: "scale(1.2)", offset: 0.4 }, { transform: "scale(1)" }], { duration: 260, easing: "ease-out" });
   }
 
   floatText(text: string, x: number, y: number, cls = "") {
@@ -337,9 +357,9 @@ export class Ui {
     el.style.top = `${y * 100}%`;
   }
 
-  showBanner(title: string, sub = "", gold = false, rush = false, top = false) {
+  showBanner(title: string, sub = "", gold = false, rush = false, top = false, rainbow = false) {
     this.hideBanner();
-    this.banner = h(`<div class="banner ${gold ? "gold" : ""} ${top ? "top" : ""}"><span data-t></span><span class="sub" data-sub></span>${rush ? '<div class="rush-bar"><div></div></div>' : ""}</div>`);
+    this.banner = h(`<div class="banner ${gold ? "gold" : ""} ${top ? "top" : ""} ${rainbow ? "rainbow" : ""}"><span data-t></span><span class="sub" data-sub></span>${rush ? '<div class="rush-bar"><div></div></div>' : ""}</div>`);
     this.banner.querySelector("[data-t]")!.textContent = title;
     const subEl = this.banner.querySelector("[data-sub]") as HTMLElement;
     subEl.textContent = sub;

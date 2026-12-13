@@ -56,7 +56,12 @@ export interface Gap {
   /** 생성 후 경과 */
   age: number;
   golden: boolean;
+  /** 무지개 티켓이 놓인 쪽(초록 틈에만 생긴다). 그쪽으로 들어가면 티켓을 얻는다. 없으면 null */
+  rainbow: Side | null;
 }
+
+/** 질주 종류: 황금 티켓 / Perfect 연속(콤보) / 무지개 티켓 */
+export type RushKind = "golden" | "combo" | "rainbow";
 
 export type GameEvent =
   | { type: "start" }
@@ -69,7 +74,9 @@ export type GameEvent =
   | { type: "nunchiOver"; line: string }
   /** 시작하고 firstMoveSec 안에 한 번도 새치기하지 않아 줄이 마감됨 */
   | { type: "closed"; line: string }
-  | { type: "rushStart"; duration: number; combo: boolean }
+  | { type: "rushStart"; duration: number; kind: RushKind }
+  /** 무지개 티켓을 주움. count: 지금 모은 장수(다 모으면 0으로 돌아가며 무지개 질주가 시작된다) */
+  | { type: "rainbowTicket"; side: Side; slot: number; count: number }
   | { type: "rushBlast"; person: Person; side: Side; fromSlot: number; toSlot: number }
   | { type: "rushEnd" }
   /** 줄 도착: 멈추지 않고 그 자리에서 다음 테마 줄로 이어진다 */
@@ -149,6 +156,14 @@ export class Game {
   /** 다음 황금 티켓까지 제쳐야 하는 인원 */
   ticketNext: number = TUNING.ticketFirst;
   ticketPending = false;
+  /** 지금 모은 무지개 티켓(rainbowTicketNeed장이면 무지개 질주) */
+  rainbowTickets = 0;
+  /** 이번 판에 시작한 무지개 질주 횟수(서버 검증용) */
+  rainbowRushes = 0;
+  /** 지금(또는 마지막) 질주의 종류 */
+  rushKind: RushKind = "golden";
+  /** 질주 중 1명 제칠 때마다 얻는 점수(무지개 질주는 rainbowRushPointMult배) */
+  rushPoints = 1;
 
   playTime = 0;
   revived = false;
@@ -326,10 +341,12 @@ export class Game {
     this.shiftRange(s, Number.POSITIVE_INFINITY, 1);
     const golden = this.ticketPending;
     if (golden) this.ticketPending = false;
-    const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden };
+    // 무지개 티켓: 판정자가 폰을 보는 초록 틈(양쪽 다 안전)에만, rainbowTicketChance 확률로 한쪽에 놓인다
+    const judge = this.persons.get(s - 1);
+    const rainbow: Side | null = !golden && judge?.phone && this.rng.chance(TUNING.rainbowTicketChance) ? (this.rng.chance(0.5) ? "left" : "right") : null;
+    const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden, rainbow };
     this.gaps.push(gap);
     // 틈 뒷사람은 잠깐(기본 1초) 고개를 돌리지 않는다. 그 뒤로는 원래대로 무작위로 돌린다
-    const judge = this.persons.get(s - 1);
     if (judge) judge.lockT = TUNING.gapJudgeLockSec;
     this.fillAhead();
     this.emit({ type: "gapSpawn", gap });
@@ -453,7 +470,7 @@ export class Game {
     this.gaps = this.gaps.filter((g) => g !== target && g.slot > target.slot);
     const n = Math.max(1, passed.length);
 
-    // 틈이 생긴 직후(기본 0.3초 이내)에 들어가면 Perfect
+    // 틈이 생긴 직후(perfectSec, 기본 0.6초) 안에 들어가면 Perfect
     const perfect = !pardon && target.age <= diff("perfectSec", this.count);
     if (perfect) {
       this.perfectStreak++;
@@ -488,6 +505,16 @@ export class Game {
     this.fillAhead();
     this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden, nearMiss });
     this.advanceSkill(side);
+    // 무지개 티켓이 놓인 쪽으로 들어가면 줍는다
+    let rainbowRush = false;
+    if (target.rainbow && target.rainbow === side) {
+      this.rainbowTickets++;
+      if (this.rainbowTickets >= TUNING.rainbowTicketNeed) {
+        this.rainbowTickets = 0;
+        rainbowRush = true;
+      }
+      this.emit({ type: "rainbowTicket", side, slot: target.slot, count: rainbowRush ? TUNING.rainbowTicketNeed : this.rainbowTickets });
+    }
 
     if (pardon && judge) {
       // 애교 시간(기본 1초): 남은 틈이 모두 닫히고, 눈치 바는 0에서 오르지 않으며, 입력을 받지 않는다
@@ -500,8 +527,13 @@ export class Game {
 
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
     if (target.golden) this.startRush();
+    // 무지개 티켓을 다 모으면 무지개 질주(콤보 질주보다 먼저)
+    else if (rainbowRush) {
+      this.rainbowRushes++;
+      this.startRush(TUNING.rainbowRushSec, "rainbow");
+    }
     // Perfect 5연속마다 짧은 황금 질주
-    else if (perfect && this.perfectStreak % TUNING.comboRushStreak === 0) this.startRush(TUNING.comboRushSec, true);
+    else if (perfect && this.perfectStreak % TUNING.comboRushStreak === 0) this.startRush(TUNING.comboRushSec, "combo");
   }
 
   /** 보통 새치기 한 번이 끝난 뒤 스킬 게이지 처리 */
@@ -540,12 +572,14 @@ export class Game {
   // ───────────────────────── 황금 티켓 질주 ─────────────────────────
 
   /** base: 질주 기본 시간(초). 근육맨 등 질주 보너스 비율은 여기서 한 번에 붙인다 */
-  private startRush(base: number = TUNING.ticketRushSec, combo = false) {
+  private startRush(base: number = TUNING.ticketRushSec, kind: RushKind = "golden") {
     const duration = Math.round(base * (1 + this.opts.rushBonusRatio) * 100) / 100;
+    this.rushKind = kind;
+    this.rushPoints = kind === "rainbow" ? TUNING.rainbowRushPointMult : 1;
     this.phase = "rush";
     this.rushT = this.rushMax = duration;
     this.buffered = null;
-    this.emit({ type: "rushStart", duration, combo });
+    this.emit({ type: "rushStart", duration, kind });
   }
 
   private rushTap(side: Side) {
@@ -562,7 +596,7 @@ export class Game {
     this.count += 1;
     this.lineCount += 1;
     this.rushCount += 1;
-    this.score += 1;
+    this.score += this.rushPoints;
     this.fillAhead();
     this.emit({ type: "rushBlast", person: per, side, fromSlot: p, toSlot: q });
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme(); // 질주는 끊지 않고 이어 간다
@@ -636,7 +670,7 @@ export class Game {
   isScorePlausible(): boolean {
     const normal = this.count - this.rushCount;
     if (this.playTime < 1) return this.count <= 3;
-    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= (this.linesCleared + 1) * 200;
+    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= (this.linesCleared + 1) * 200 + this.rainbowRushes * TUNING.rainbowRushMaxBlast;
   }
 
   // ───────────────────────── 매 프레임 ─────────────────────────
@@ -654,6 +688,7 @@ export class Game {
       this.rushT -= dt;
       if (this.rushT <= 0) {
         this.phase = "playing";
+        this.rushPoints = 1;
         this.nunchi = 0;
         this.spawnT = TUNING.rushEndNoGapSec; // 질주가 끝나고 잠깐(기본 1초)은 새 틈이 생기지 않는다
         this.buffered = null;

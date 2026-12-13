@@ -147,14 +147,20 @@ function onGameEvent(e: GameEvent) {
       haptic("confetti");
       sfx.rushStart();
       bgm.setRush(true);
-      if (e.combo) ui.showBanner(`Perfect ${TUNING.comboRushStreak}연속! 황금 질주`, `${e.duration}초 동안 좌우를 마구 연타하세요!`, true, true);
+      if (e.kind === "combo") ui.showBanner(`Perfect ${TUNING.comboRushStreak}연속! 황금 질주`, `${e.duration}초 동안 좌우를 마구 연타하세요!`, true, true);
+      else if (e.kind === "rainbow") ui.showBanner("무지개 질주! 점수 2배", "좌우를 마구 연타하세요!", true, true, false, true);
       else ui.showBanner("황금 티켓! 질주 모드", "좌우를 마구 연타하세요!", true, true);
-      ui.speedLines(true);
+      ui.speedLines(true, e.kind === "rainbow");
       break;
     case "rushBlast":
       haptic("tap");
       sfx.blast(game.rushCount);
       checkGoals();
+      break;
+    case "rainbowTicket":
+      // 문구 없이 소리·진동과 HUD 티켓 칸으로 알린다(앞사람을 가리지 않게)
+      haptic("success");
+      sfx.milestone();
       break;
     case "rushEnd":
       bgm.setRush(false);
@@ -547,6 +553,7 @@ async function showResult() {
     playTime: game.playTime,
     linesCleared: game.linesCleared,
     perfects: game.perfects,
+    rainbowRushes: game.rainbowRushes,
   });
   const coins = run.ok ? run.coins : 0;
   const best = run.ok && score > prevBest;

@@ -113,6 +113,8 @@ export interface RunStats {
   playTime: number;
   linesCleared: number;
   perfects: number;
+  /** 무지개 질주 횟수(없으면 0으로 본다: 예전 클라이언트) */
+  rainbowRushes?: number;
 }
 
 export type Op =
@@ -146,17 +148,23 @@ export function checkRun(r: RunStats): string | null {
   if (!isInt(r.count, 0, 100000) || !isInt(r.rushCount, 0, 100000) || !isInt(r.linesCleared, 0, 10000) || !isInt(r.perfects, 0, 100000)) return "bad_number";
   if (!isInt(r.score, 0, 10_000_000)) return "bad_score";
   if (typeof r.playTime !== "number" || !Number.isFinite(r.playTime) || r.playTime < 0 || r.playTime > 3 * 3600) return "bad_time";
+  const rainbow = r.rainbowRushes ?? 0;
+  if (!isInt(rainbow, 0, 10000)) return "bad_number";
   if (r.rushCount > r.count) return "rush_over_count";
   const normal = r.count - r.rushCount;
+  // 무지개 질주 1번에 티켓 rainbowTicketNeed장(티켓 1장 = 보통 새치기 1번)
+  if (rainbow * TUNING.rainbowTicketNeed > normal) return "rainbow_over_count";
   if (r.perfects > normal) return "perfects_over_count";
   if (r.playTime < 1) {
     if (r.count > 3) return "too_fast";
   } else if (normal / r.playTime > TUNING.maxCutsPerSec) return "too_fast";
   // 황금 티켓 질주는 줄마다 최대 200명, Perfect 연속으로 나오는 콤보 질주는 1번에 comboRushMaxBlast명까지 인정
-  if (r.rushCount > (r.linesCleared + 1) * 200 + Math.floor(r.perfects / TUNING.comboRushStreak) * TUNING.comboRushMaxBlast) return "rush_too_long";
+  // 무지개 질주는 1번에 rainbowRushMaxBlast명까지 더 인정
+  if (r.rushCount > (r.linesCleared + 1) * 200 + Math.floor(r.perfects / TUNING.comboRushStreak) * TUNING.comboRushMaxBlast + rainbow * TUNING.rainbowRushMaxBlast) return "rush_too_long";
   if (r.linesCleared > Math.floor(r.count / TUNING.arrivalCount) + 1) return "lines_over_count";
-  // 보통 새치기 1번당 최대: 인원×최대 배율 + 간발 보너스. 질주는 1명당 1점
-  const maxScore = normal * (MAX_MULT + TUNING.nearMissBonus) + r.rushCount;
+  // 보통 새치기 1번당 최대: 인원×최대 배율 + 간발 보너스. 질주는 1명당 1점, 무지개 질주로 제친 인원은 rainbowRushPointMult점
+  const rainbowMax = Math.min(r.rushCount, rainbow * TUNING.rainbowRushMaxBlast);
+  const maxScore = normal * (MAX_MULT + TUNING.nearMissBonus) + r.rushCount + rainbowMax * (TUNING.rainbowRushPointMult - 1);
   if (r.score > maxScore + 1) return "score_over_limit";
   if (r.mode === "daily" && !/^\d{4}-\d{2}-\d{2}$/.test(r.date ?? "")) return "bad_date";
   return null;
