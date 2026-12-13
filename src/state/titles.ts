@@ -5,12 +5,33 @@ export interface TitleDef {
   min: number;
 }
 
+/** 100명마다 한 단계씩, 모두 10단계. 단계가 오를 때마다 판 코인이 1%씩 더 붙는다(꿈나무 0%) */
 export const TITLES: TitleDef[] = [
   { name: "새치기 꿈나무", min: 0 },
-  { name: "얌체", min: 30 },
-  { name: "뻔뻔왕", min: 100 },
-  { name: "전설의 새치기꾼", min: 200 },
+  { name: "얌체", min: 100 },
+  { name: "눈치 9단", min: 200 },
+  { name: "뻔뻔왕", min: 300 },
+  { name: "틈새 사냥꾼", min: 400 },
+  { name: "새치기 달인", min: 500 },
+  { name: "줄서기 파괴자", min: 600 },
+  { name: "새치기 명인", min: 700 },
+  { name: "새치기 황제", min: 800 },
+  { name: "전설의 새치기꾼", min: 900 },
 ];
+
+/** 칭호 단계(0..9). 판 코인 보너스(%)와 같다 */
+export function titleLevel(bestCount: number): number {
+  let lv = 0;
+  TITLES.forEach((x, i) => {
+    if (bestCount >= x.min) lv = i;
+  });
+  return lv;
+}
+
+/** 칭호 효과: 판 코인에 더하는 비율(%) */
+export function titleBonusPct(bestCount: number): number {
+  return titleLevel(bestCount);
+}
 
 export function titleFor(bestCount: number): TitleDef {
   let t = TITLES[0];

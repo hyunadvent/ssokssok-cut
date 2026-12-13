@@ -7,7 +7,8 @@ import { Ui } from "./ui/Ui";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfile, profile, themeOrder } from "./state/profile";
 import { act, initSync, onSynced } from "./state/sync";
 import { THEMES } from "./game/themes";
-import { nextTitle, titleFor } from "./state/titles";
+import { nextTitle, titleBonusPct, titleFor } from "./state/titles";
+import { runCoins } from "./state/model";
 import { rollDaily, today, type DailyInfo } from "./state/daily";
 import { bgm, isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
 import { isTutorialOff, setTutorialOff } from "./state/tutorial";
@@ -578,6 +579,8 @@ async function showResult() {
   const score = Math.floor(game.score);
   const prevBest = profile.bestScore;
   const prevTitle = titleFor(profile.bestCount).name;
+  // 칭호 효과는 판을 시작할 때 가진 칭호로 정한다(model.ts의 titleBonusCoins와 같은 기준)
+  const bonusPct = titleBonusPct(profile.bestCount);
   // 코인·기록 반영은 model.ts 규칙(서버와 같음). 타당성에서 떨어진 판은 코인·기록을 주지 않는다
   const run = act({
     t: "run",
@@ -593,6 +596,7 @@ async function showResult() {
     perks: game.perks,
   });
   const coins = run.ok ? run.coins : 0;
+  const titleBonus = run.ok && bonusPct > 0 ? { name: prevTitle, pct: bonusPct, coins: coins - runCoins({ count: game.count }) } : null;
   const best = run.ok && score > prevBest;
   let dailyText = "";
   if (mode === "daily" && dailyInfo) {
@@ -624,6 +628,7 @@ async function showResult() {
     best,
     prevBest,
     coins,
+    titleBonus,
     canDouble: coins > 0 && isAdReady(AD_IDS.rewardedDouble),
     onDouble: async () => {
       pauseForAd(true);

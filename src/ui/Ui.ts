@@ -521,14 +521,14 @@ export class Ui {
     let out = "";
     for (const pts of paths) {
       const [a, b, c, d] = pts.map(P);
-      const m = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
-      const path = `M${a[0]} ${a[1]} Q${b[0]} ${b[1]} ${m[0]} ${m[1]} Q${c[0]} ${c[1]} ${d[0]} ${d[1]}`;
-      // 끝 화살촉: 마지막 곡선의 끝 접선(c→d) 방향
+      // 한 번의 3차 곡선으로 이어 타원 호처럼 부드럽게 휘게 한다. 화살촉이 들어갈 만큼 끝을 조금 남긴다
       const ang = Math.atan2(d[1] - c[1], d[0] - c[0]);
-      const L = 16;
+      const L = 26;
+      const e = [Math.round(d[0] - Math.cos(ang) * L * 0.6), Math.round(d[1] - Math.sin(ang) * L * 0.6)];
+      const path = `M${a[0]} ${a[1]} C${b[0]} ${b[1]} ${c[0]} ${c[1]} ${e[0]} ${e[1]}`;
       const tip = (k: number) => `${Math.round(d[0] + Math.cos(ang + k) * -L)},${Math.round(d[1] + Math.sin(ang + k) * -L)}`;
-      const head = `${d[0] + Math.round(Math.cos(ang) * 4)},${d[1] + Math.round(Math.sin(ang) * 4)} ${tip(0.55)} ${tip(-0.55)}`;
-      out += `<path class="gp-under" d="${path}"/><path class="gp-line" d="${path}"/><polygon class="gp-head" points="${head}"/>`;
+      const head = `${d[0]},${d[1]} ${tip(0.6)} ${tip(-0.6)}`;
+      out += `<g class="gp"><path class="gp-under" d="${path}"/><path class="gp-line" d="${path}"/><polygon class="gp-head" points="${head}"/></g>`;
     }
     if (out === this.pathKey) return;
     this.pathKey = out;
@@ -734,6 +734,8 @@ export class Ui {
     canDouble: boolean;
     /** 광고를 끝까지 보고 지급되면 true */
     onDouble: () => Promise<boolean>;
+    /** 칭호 효과로 더 받은 코인(꿈나무면 null) */
+    titleBonus: { name: string; pct: number; coins: number } | null;
     summary: string;
     perfects: number;
     title: string;
@@ -762,6 +764,7 @@ export class Ui {
             <div class="stat"><b data-perf></b><span>Perfect</span></div>
             <div class="stat"><b data-coins></b><span>받은 코인</span></div>
           </div>
+          ${opts.titleBonus ? '<div class="title-bonus" data-tb></div>' : ""}
           <div class="summary" data-sum></div>
           <p style="margin-top:8px" data-daily></p>
           ${opts.canDouble ? '<button class="btn gold" data-double>광고 보고 코인 2배 받기</button><div class="ad-note" data-double-note></div>' : ""}
@@ -787,6 +790,12 @@ export class Ui {
     el.querySelector("[data-count]")!.textContent = `${fmt(opts.count)}명`;
     el.querySelector("[data-perf]")!.textContent = `${opts.perfects}회`;
     el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins)}`;
+    const tb = el.querySelector("[data-tb]");
+    if (tb && opts.titleBonus) {
+      const b = opts.titleBonus;
+      tb.innerHTML = `🏅 칭호 ‘<b></b>’ 효과 <b>+${b.pct}%</b> · 코인 <b>+${fmt(b.coins)}</b>`;
+      tb.querySelector("b")!.textContent = b.name;
+    }
     el.querySelector("[data-sum]")!.textContent = opts.summary;
     const d = el.querySelector("[data-daily]") as HTMLElement;
     d.textContent = opts.daily;

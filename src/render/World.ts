@@ -407,10 +407,11 @@ export class World {
   cam = { y: 5.6, back: 4.2, ahead: 3.0, lookY: 0.4, fov: 48 };
 
   constructor(canvas: HTMLCanvasElement) {
-    // 고해상도 폰(DPR 2 이상)은 안티앨리어싱 차이가 거의 안 보이고 비용만 커서 끈다
+    // 캐릭터 외곽이 계단처럼 보이지 않게 안티앨리어싱을 늘 켜고, 해상도는 DPR 2까지 올린다.
+    // 느린 폰은 adaptResolution이 1까지 낮춘다.
     const dpr = window.devicePixelRatio || 1;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: dpr < 2, powerPreference: "high-performance" });
-    this.maxRatio = Math.min(1.5, dpr);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.maxRatio = Math.min(2, dpr);
     this.ratio = this.maxRatio;
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -592,8 +593,8 @@ export class World {
     };
     return sides.map((side) => {
       const s = side === "left" ? -1 : 1;
-      // 틈 뒷사람을 가리지 않게 줄 바깥으로 크게 돌아 틈 옆에서 안쪽을 가리킨다
-      return [pr(this.px + s * 0.45, this.pz - 0.1), pr(s * 1.55, this.pz - SP * 0.45), pr(s * 1.55, gz + SP * 0.05), pr(s * 0.5, gz)];
+      // 틈 뒷사람을 가리지 않게 줄 바깥으로 크게 돌아 틈 원 테두리 바로 바깥에서 멈춘다(원 안까지 들어가면 뒷사람을 가리키는 것처럼 보인다)
+      return [pr(this.px + s * 0.45, this.pz - 0.1), pr(s * 1.55, this.pz - SP * 0.45), pr(s * 1.6, gz + SP * 0.15), pr(s * 1.15, gz)];
     });
   }
 
@@ -1232,7 +1233,7 @@ export class World {
 
   /** 동적 해상도: 프레임이 느리면 픽셀 비율을 0.1씩 낮추고(하한 1.0), 오래 여유 있으면 다시 올린다 */
   private maxRatio = 1.5;
-  private ratio = 1.5;
+  private ratio = 2;
   private frameAvg = 16;
   private fastFrames = 0;
   private ratioCool = 0;

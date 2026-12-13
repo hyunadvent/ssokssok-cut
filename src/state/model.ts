@@ -1,10 +1,11 @@
+import { titleBonusPct } from "./titles";
 import { THEMES } from "../game/themes";
 import { TUNING } from "../config/tuning";
 import { validPerks, rushAllowance } from "../game/perks";
 
 /**
  * 진행 데이터 모델과 변경 규칙. 클라이언트(낙관적 반영)와 서버(검증·확정)가 같은 파일을 쓴다.
- * 그래서 이 파일은 DOM·SDK를 가져오지 않는다(themes, perks, tuning만).
+ * 그래서 이 파일은 DOM·SDK를 가져오지 않는다(themes, perks, tuning, titles만).
  */
 
 /** 진행 데이터: 재화, 해금, 최고 기록, 아이템, 결제 지급 기록 */
@@ -176,8 +177,13 @@ export function checkRun(r: RunStats): string | null {
   return null;
 }
 
-export function runCoins(r: RunStats) {
+export function runCoins(r: Pick<RunStats, "count">) {
   return r.count * TUNING.coinPerCut;
+}
+
+/** 칭호 효과로 더 받는 코인: 판을 시작할 때 가진 칭호(그 판 전 최고 기록) 기준, 소수점은 버린다 */
+export function titleBonusCoins(base: number, bestCount: number) {
+  return Math.floor((base * titleBonusPct(bestCount)) / 100);
 }
 
 /** 코인 2배 1회 상한(코인). 판 보상 하루 상한과 같다 */
@@ -204,7 +210,8 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
   switch (op.t) {
     case "run": {
       const bad = checkRun(op);
-      const coins = bad ? 0 : runCoins(op);
+      const base = bad ? 0 : runCoins(op);
+      const coins = base + titleBonusCoins(base, p.bestCount);
       p.runs += 1;
       if (bad) return { ok: false, reason: bad };
       p.coins += coins;

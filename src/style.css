@@ -408,19 +408,23 @@ body {
   overflow: visible;
 }
 
+/* 반투명한 굵은 선: 뒤의 캐릭터와 바닥이 비쳐 보인다 */
+.guide-path .gp {
+  opacity: 0.72;
+}
+
 .guide-path .gp-under {
   fill: none;
   stroke: var(--brand-primary);
-  stroke-width: 11;
+  stroke-width: 17;
   stroke-linecap: round;
   stroke-linejoin: round;
-  opacity: 0.55;
 }
 
 .guide-path .gp-line {
   fill: none;
   stroke: #fff;
-  stroke-width: 5;
+  stroke-width: 10;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -428,7 +432,7 @@ body {
 .guide-path .gp-head {
   fill: #fff;
   stroke: var(--brand-primary);
-  stroke-width: 3;
+  stroke-width: 4;
   stroke-linejoin: round;
 }
 
@@ -1818,4 +1822,20 @@ body {
   font-size: 15px;
   line-height: 1.45;
   word-break: keep-all;
+}
+
+/* 결과: 칭호 효과로 더 받은 코인 */
+.title-bonus {
+  margin: var(--space-2) 0 0;
+  padding: 6px var(--space-3);
+  border-radius: 12px;
+  background: #fff6d6;
+  color: var(--color-text-default);
+  font-size: 15px;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.title-bonus b {
+  color: var(--color-text-strong);
 }
