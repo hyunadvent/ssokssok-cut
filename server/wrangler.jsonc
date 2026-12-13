@@ -25,7 +25,7 @@
 
   // 파트너 API(mTLS). certificate_id는 `npx wrangler mtls-certificate upload` 출력값으로 바꾼다
   "mtls_certificates": [
-    { "binding": "TOSS_MTLS", "certificate_id": "00000000-0000-0000-0000-000000000000" }
+    { "binding": "TOSS_MTLS", "certificate_id": "df2966cb-e9e5-4ad5-bc4f-30d67f96302f" }
   ],
 
   "env": {
