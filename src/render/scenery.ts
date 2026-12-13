@@ -973,15 +973,15 @@ function lamp(b: THREE.Group, st: Style, x: number, z: number) {
   put(b, GEO.cylLo, pole, [x, 0.08, z], [0.12, 0.16, 0.12]);
   put(b, GEO.cylLo, pole, [x, 1.25, z], [0.035, 2.4, 0.035]);
   put(b, GEO.torus, pole, [x, 2.2, z], [0.12, 0.12, 0.12], [Math.PI / 2, 0, 0]);
-  put(b, GEO.ball, basic(st.night ? 0xffe9a8 : 0xfff6dc), [x, 2.55, z], [0.17, 0.2, 0.17]);
+  put(b, GEO.ball, basic(st.night ? 0xfff4c8 : 0xfff6dc), [x, 2.55, z], [0.17, 0.2, 0.17]);
   put(b, GEO.cone, pole, [x, 2.78, z], [0.2, 0.14, 0.2]);
   if (st.night) {
     const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0xffd98a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     g.position.set(x, 2.55, z);
-    g.scale.setScalar(1.6);
+    g.scale.setScalar(2.3);
     g.userData.keep = true;
     b.add(g);
-    const pool = put(b, GEO.disc, basic(0xffd98a, { map: glow(), additive: true, opacity: 0.55 }), [x, 0.03, z], 1.3, [-Math.PI / 2, 0, 0]);
+    const pool = put(b, GEO.disc, basic(0xffd98a, { map: glow(), additive: true, opacity: 0.85 }), [x, 0.03, z], 2.2, [-Math.PI / 2, 0, 0]);
     pool.userData.keep = true;
   }
 }
@@ -1455,7 +1455,7 @@ function timeLight(L: SceneLight, time: TimeOfDay, nativeNight: boolean): SceneL
     // 원래 밤 테마(블랙프라이데이): 새벽 오픈런 → 보랏빛 저녁 → 깊은 밤으로 바깥 하늘과 조명 색만 바꾼다
     if (time === "day") return { ...L, fog: 0x3b4378, hemiSky: 0xc4ccff, hemi: L.hemi * 1.08, sunColor: 0xdfe4ff, glow: 1.6, glowColor: 0xdfe8ff };
     if (time === "dusk") return { ...L, fog: 0x3e2050, hemiSky: 0xe0a8e6, hemiGround: 0x5a3060, sunColor: 0xff9ad6, glow: 2.6, glowColor: 0xff9ed8 };
-    return { ...L, fog: 0x12132a, hemi: L.hemi * 0.9, glow: 3.2, glowColor: 0xfff0d0 };
+    return { ...L, fog: 0x12132a, hemi: L.hemi * 0.95, sun: L.sun * 1.25, sunColor: 0xffd9a0, glow: 3.2, glowColor: 0xfff0d0 };
   }
   if (time === "day") return L;
   if (time === "dusk") {
@@ -1478,16 +1478,17 @@ function timeLight(L: SceneLight, time: TimeOfDay, nativeNight: boolean): SceneL
       glowColor: 0xffc890,
     };
   }
-  // 밤: 바닥·벽은 어둡게(styleAt에서 색을 낮춘다), 사람은 반구광과 줄 위 조명으로 또렷하게
+  // 밤: 바닥·벽은 어둡게(styleAt에서 색을 낮춘다). 사람은 가로등 불빛처럼 따뜻한 빛을 앞·위에서 받아 얼굴이 또렷하게 보인다
+  // (조명을 새로 달지 않고 기존 빛의 세기·색만 바꾼다: 셰이더 재컴파일·픽셀 비용 그대로)
   return {
     ...L,
-    hemiSky: mixHex(L.hemiSky, 0x9aa6ff, 0.6),
+    hemiSky: mixHex(L.hemiSky, 0xffe2c0, 0.5),
     hemiGround: mixHex(L.hemiGround, 0x3a3460, 0.75),
-    hemi: L.hemi * 0.5,
-    sun: L.sun * 0.26,
-    sunColor: 0xaab8ff,
-    fill: L.fill * 0.6,
-    fillColor: 0xbcc8ff,
+    hemi: L.hemi * 0.7,
+    sun: L.sun * 0.62,
+    sunColor: 0xffd9a0,
+    fill: L.fill * 1.1,
+    fillColor: 0xffe6c4,
     fog: mixHex(L.fog, 0x121634, 0.95),
     fogNear: L.fogNear - 2,
     fogFar: L.fogFar - 1,
