@@ -369,6 +369,15 @@ export class Ui {
     this.root.append(this.banner);
   }
 
+  /** 잠깐 띄웠다가 ms 뒤에 내린다(그 사이 다른 배너로 바뀌었으면 건드리지 않는다) */
+  flashBanner(title: string, ms: number, sub = "") {
+    this.showBanner(title, sub);
+    const shown = this.banner;
+    setTimeout(() => {
+      if (this.banner === shown) this.hideBanner();
+    }, ms);
+  }
+
   hideBanner() {
     this.banner?.remove();
     this.banner = null;
