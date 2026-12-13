@@ -29,6 +29,25 @@
    - Partner Center '제품 ID' 화면의 패키지 ID, 게시자 ID, 게시자 표시 이름을 그대로 넣는다.
    - 받은 `.msixbundle`(과 `.classic.appxbundle`)을 보관한다.
 
+### 예약한 제품 ID (2026-12-13, 개인 개발자 계정)
+
+| 항목 | 값 |
+|---|---|
+| 앱 이름 | 쏙쏙 새치기 |
+| Package/Identity/Name (패키지 ID) | `wevery.11838352942EC` |
+| Package/Identity/Publisher (게시자 ID) | `CN=31D1A2A1-CBED-473A-9A1A-1C5289D58959` |
+| PublisherDisplayName (게시자 표시 이름) | `wevery` (앱인토스 콘솔 '제작자 이름'과 같다) |
+| Package Family Name | `wevery.11838352942EC_558s6jc6h68ep` |
+| Store ID | `9P3GT9SJJDFV` |
+| 스토어 링크 | https://apps.microsoft.com/detail/9P3GT9SJJDFV (출시 후 열린다) |
+
+PWABuilder Windows 패키지 입력값:
+- Package ID: `wevery.11838352942EC`
+- Publisher display name: `wevery`
+- Publisher ID: `CN=31D1A2A1-CBED-473A-9A1A-1C5289D58959`
+- App name: `쏙쏙 새치기`, Language: `ko`
+- App version `1.0.1`, Classic package version `1.0.0` (클래식 버전이 앱 버전보다 낮아야 한다)
+
 ## 3. 제출 항목 (Partner Center)
 
 | 항목 | 넣을 것 |
