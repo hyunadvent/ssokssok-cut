@@ -793,7 +793,8 @@ export class Ui {
     const tb = el.querySelector("[data-tb]");
     if (tb && opts.titleBonus) {
       const b = opts.titleBonus;
-      tb.innerHTML = `🏅 칭호 ‘<b></b>’ 효과 <b>+${b.pct}%</b> · 코인 <b>+${fmt(b.coins)}</b>`;
+      // 보너스 코인이 1개도 안 되는 판(소수점 버림)은 개수를 빼고 비율만 알린다
+      tb.innerHTML = `🏅 칭호 ‘<b></b>’ 효과: 획득 코인 <b>+${b.pct}%</b>${b.coins > 0 ? ` (+${fmt(b.coins)}개)` : ""}`;
       tb.querySelector("b")!.textContent = b.name;
     }
     el.querySelector("[data-sum]")!.textContent = opts.summary;
