@@ -12,7 +12,7 @@
     // 미니앱 origin(SDK 3.1.0 이상: apps / private-apps). appName이 바뀌면 같이 바꾼다
     "ALLOWED_ORIGINS": "https://ssokssok-cut.apps.tossmini.com,https://ssokssok-cut.private-apps.tossmini.com",
     // Cloudflare Access 팀 도메인과 백오피스 애플리케이션 AUD 태그(콘솔에서 확인해 넣는다)
-    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_TEAM_DOMAIN": "https://ssokssok-cut.cloudflareaccess.com",
     "ACCESS_AUD": "",
     // 백오피스를 쓸 수 있는 관리자 이메일(쉼표 구분). 비우면 Access 정책만 따른다
     "ADMIN_EMAILS": ""
@@ -20,7 +20,7 @@
 
   "d1_databases": [
     // database_id는 `npx wrangler d1 create ssokssok-cut` 출력값으로 바꾼다
-    { "binding": "DB", "database_name": "ssokssok-cut", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "ssokssok-cut", "database_id": "0b29ca04-ab5f-4cff-88ea-f662b4248831", "migrations_dir": "migrations" }
   ],
 
   // 파트너 API(mTLS). certificate_id는 `npx wrangler mtls-certificate upload` 출력값으로 바꾼다
