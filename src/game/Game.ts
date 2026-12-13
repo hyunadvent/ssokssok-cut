@@ -661,7 +661,7 @@ export class Game {
     this.overReason = null;
     this.overBy = null;
     this.phase = "playing";
-    this.spawnT = 0.6;
+    this.spawnT = TUNING.reviveNoGapSec; // 광고에서 돌아와 숨 돌릴 틈(기본 1초)은 새 틈이 생기지 않는다
     this.emit({ type: "revive" });
     return true;
   }
