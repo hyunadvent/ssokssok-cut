@@ -1787,7 +1787,7 @@ export class World {
         top: (i * 3) % 6,
         bottom: i % 4,
         skin: (i * 2) % 5,
-        hairColor: (i * 7) % 6,
+        hairColor: (i * 7) % 12,
         topColor: (i * 3) % 10,
         bottomColor: (i * 5) % 8,
         height: 1,

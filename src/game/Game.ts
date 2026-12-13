@@ -25,7 +25,7 @@ export interface Look {
   top: number; // 0..5
   bottom: number; // 0..3
   skin: number; // 0..4
-  hairColor: number; // 0..5
+  hairColor: number; // 0..11
   topColor: number; // 0..9 (테마 팔레트 인덱스)
   bottomColor: number; // 0..7
   height: number; // 0.92..1.08 배율
@@ -288,7 +288,7 @@ export class Game {
         top: r.int(0, 5),
         bottom: r.int(0, 3),
         skin: r.int(0, 4),
-        hairColor: r.int(0, 5),
+        hairColor: r.int(0, 11),
         topColor: r.int(0, 9),
         bottomColor: r.int(0, 7),
         height: r.range(0.92, 1.08),
