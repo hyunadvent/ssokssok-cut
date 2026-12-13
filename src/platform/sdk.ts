@@ -22,12 +22,21 @@ import {
  * 브라우저 개발 중에는 @apps-in-toss/devtools mock이 응답한다.
  */
 
-/** 콘솔에서 발급받은 광고 그룹 ID로 바꿀 것. 개발 중에는 반드시 테스트 ID를 쓴다. */
+/**
+ * 콘솔에서 발급받은 광고 그룹 ID. 개발 서버(npm run dev)에서는 테스트 ID를 쓴다.
+ * 빈 문자열이면 그 광고는 불러오지도 띄우지도 않는다.
+ */
+const TEST_REWARDED = "ait-ad-test-rewarded-id";
+const live = (id: string) => (import.meta.env.DEV ? TEST_REWARDED : id);
 export const AD_IDS = {
-  rewardedContinue: "ait-ad-test-rewarded-id",
-  /** 게임 시작 전 '애교부리기' 지급 */
-  rewardedItem: "ait-ad-test-rewarded-id",
-  interstitial: "ait-ad-test-interstitial-id",
+  /** 들켰을 때 광고 보고 이어하기(콘솔: 이어하기 보상형) */
+  rewardedContinue: live("ait.v2.live.267e86a5b1584131"),
+  /** 게임 시작 전 '애교부리기' 지급(콘솔: 애교부리기 보상형) */
+  rewardedItem: live("ait.v2.live.8991852aee304506"),
+  /** 결과 화면 코인 2배(콘솔: 코인 2배 보상형) */
+  rewardedDouble: live("ait.v2.live.954ba5da209a4aa8"),
+  /** 판 사이 전면 광고. 플레이 흐름을 끊어서 지금은 쓰지 않는다(콘솔에 전면형 그룹을 만들면 ID를 넣어 켠다) */
+  interstitial: "",
 };
 
 /** 콘솔 공유 리워드 모듈 ID(UUID). 비어 있으면 공유 리워드 버튼을 숨긴다. */
@@ -169,7 +178,7 @@ export function onAdReady(fn: (adGroupId: string) => void) {
 /** 광고는 미리 로드해 둔다(보여주는 시점에 실시간 로드하지 않는다). */
 export function preloadAd(adGroupId: string) {
   try {
-    if (!loadFullScreenAd.isSupported()) return;
+    if (!adGroupId || !loadFullScreenAd.isSupported()) return;
     if (adState[adGroupId] === "loading" || adState[adGroupId] === "ready") return;
     adState[adGroupId] = "loading";
     loadFullScreenAd({
@@ -192,7 +201,7 @@ export function preloadAd(adGroupId: string) {
 }
 
 export function isAdReady(adGroupId: string) {
-  return adState[adGroupId] === "ready";
+  return !!adGroupId && adState[adGroupId] === "ready";
 }
 
 /**
@@ -216,6 +225,8 @@ export function showAd(adGroupId: string): Promise<{ shown: boolean; rewarded: b
         options: { adGroupId },
         onEvent: (e) => {
           if (e.type === "userEarnedReward") rewarded = true;
+          // devtools 목업은 보상 이벤트를 보내지 않으므로, 개발 서버에서는 닫히면 끝까지 본 것으로 친다
+          if (e.type === "dismissed" && import.meta.env.DEV) rewarded = true;
           if (e.type === "dismissed") finish(true);
           if (e.type === "failedToShow") finish(false);
         },

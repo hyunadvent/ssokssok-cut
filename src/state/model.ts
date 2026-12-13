@@ -125,6 +125,8 @@ export type Op =
   | { t: "itemUse" }
   | { t: "itemAd" }
   | { t: "viral"; amount: number }
+  /** 결과 화면에서 리워드 광고를 보고 그 판 코인을 한 번 더 받기. runOp는 그 판 작업의 id, coins는 기기에서 본 그 판 코인(서버는 자기 기록으로 다시 정한다) */
+  | { t: "runDouble"; runOp: string; coins: number }
   | { t: "iap"; orderId: string; sku: string }
   | { t: "promo"; code: string; amount: number; result: "granted" | "already"; key?: string };
 
@@ -173,6 +175,9 @@ export function checkRun(r: RunStats): string | null {
 export function runCoins(r: RunStats) {
   return r.count * TUNING.coinPerCut;
 }
+
+/** 코인 2배 1회 상한(코인). 판 보상 하루 상한과 같다 */
+export const RUN_DOUBLE_MAX = 5000;
 
 /** 공유 리워드 1회 상한(코인). 콘솔 공유 리워드 보상을 이보다 크게 잡으면 같이 올린다 */
 export const VIRAL_MAX_PER_SEND = 100;
@@ -268,6 +273,11 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
       if (!isInt(op.amount, 1, VIRAL_MAX_PER_SEND)) return { ok: false, reason: "bad_amount" };
       p.coins += op.amount;
       return { ok: true, coins: op.amount };
+    case "runDouble":
+      if (typeof op.runOp !== "string" || !op.runOp) return { ok: false, reason: "bad_run" };
+      if (!isInt(op.coins, 1, RUN_DOUBLE_MAX)) return { ok: false, reason: "bad_amount" };
+      p.coins += op.coins;
+      return { ok: true, coins: op.coins };
     case "iap": {
       const g = grantFor(op.sku);
       if (!g) return { ok: false, reason: "unknown_sku" };

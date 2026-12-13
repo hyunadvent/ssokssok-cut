@@ -14,6 +14,10 @@ export const LIMITS = {
   dailyViralCoins: 500,
   /** 리워드 광고로 하루에 받을 수 있는 애교부리기(저장 키는 phoneItems) */
   dailyItemAds: 20,
+  /** 결과 화면 리워드 광고 코인 2배를 하루에 받을 수 있는 횟수 */
+  dailyRunDoubles: 30,
+  /** 코인 2배는 판 기록 뒤 이 시간 안에만 받는다(밀리초) */
+  runDoubleWindowMs: 24 * 3600 * 1000,
   /** 기기 데이터 이전 때 인정하는 코인 상한 */
   migrateMaxCoins: 20000,
   opsPerSync: 100,
@@ -174,13 +178,19 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
     `SELECT
        COALESCE((SELECT SUM(delta) FROM coin_ledger WHERE user_id = ?1 AND reason = 'run' AND created_at >= ?2), 0) AS runCoins,
        COALESCE((SELECT SUM(delta) FROM coin_ledger WHERE user_id = ?1 AND reason = 'viral' AND created_at >= ?2), 0) AS viralCoins,
-       (SELECT COUNT(*) FROM ops WHERE user_id = ?1 AND type = 'itemAd' AND ok = 1 AND created_at >= ?2) AS itemAds`,
+       (SELECT COUNT(*) FROM ops WHERE user_id = ?1 AND type = 'itemAd' AND ok = 1 AND created_at >= ?2) AS itemAds,
+       (SELECT COUNT(*) FROM ops WHERE user_id = ?1 AND type = 'runDouble' AND ok = 1 AND created_at >= ?2) AS runDoubles`,
   )
     .bind(u.id, dayStart)
-    .first<{ runCoins: number; viralCoins: number; itemAds: number }>();
+    .first<{ runCoins: number; viralCoins: number; itemAds: number; runDoubles: number }>();
   let runCoins = used?.runCoins ?? 0;
   let viralCoins = used?.viralCoins ?? 0;
   let itemAds = used?.itemAds ?? 0;
+  let runDoubles = used?.runDoubles ?? 0;
+  /** 이번 요청에서 반영한 판 작업의 코인(같은 요청 안의 코인 2배용) */
+  const batchRunCoins = new Map<string, number>();
+  /** 이번 요청에서 이미 2배를 준 판 작업 */
+  const batchDoubled = new Set<string>();
   const orderSeen = new Map<string, string>();
 
   for (const raw of ops) {
@@ -225,6 +235,7 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
             reason = "daily_coin_cap";
           }
           runCoins += coins;
+          batchRunCoins.set(op.id, coins);
         } else {
           reason = r.reason;
           flags++;
@@ -259,6 +270,26 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
         if (r.ok) {
           ok = true;
           itemAds++;
+        } else reason = r.reason;
+        break;
+      }
+      case "runDouble": {
+        const v = await checkRunDouble(env, u, op.runOp, t, batchRunCoins, batchDoubled);
+        if ("reason" in v) {
+          reason = v.reason;
+          break;
+        }
+        if (runDoubles >= LIMITS.dailyRunDoubles) {
+          reason = "daily_cap";
+          break;
+        }
+        // 기기가 보낸 코인은 믿지 않고 서버가 기록한 그 판 코인만큼 준다
+        const r = applyOp(p, { t: "runDouble", runOp: op.runOp, coins: v.coins });
+        if (r.ok) {
+          ok = true;
+          coins = r.coins;
+          runDoubles++;
+          batchDoubled.add(op.runOp);
         } else reason = r.reason;
         break;
       }
@@ -335,7 +366,38 @@ function ledgerReason(op: Op) {
 
 function ledgerRef(op: Op) {
   if (op.t === "buy") return op.item ?? null;
+  if (op.t === "runDouble") return op.runOp;
   return null;
+}
+
+/**
+ * 코인 2배 확인: 같은 사용자의 타당한 판이어야 하고, 코인을 받은 판이어야 하며, 판마다 한 번만 준다.
+ * 그 판이 하루 상한으로 깎였으면 깎인 뒤 코인만큼만 준다.
+ */
+async function checkRunDouble(
+  env: Env,
+  u: UserRow,
+  runOp: unknown,
+  t: number,
+  batchRunCoins: Map<string, number>,
+  batchDoubled: Set<string>,
+): Promise<{ coins: number } | { reason: string }> {
+  if (typeof runOp !== "string" || !runOp || runOp.length > 64) return { reason: "bad_run" };
+  if (batchDoubled.has(runOp)) return { reason: "already_doubled" };
+  let coins = batchRunCoins.get(runOp);
+  if (coins === undefined) {
+    const row = await env.DB.prepare("SELECT type, ok, coins, created_at FROM ops WHERE user_id = ? AND op_id = ?")
+      .bind(u.id, runOp)
+      .first<{ type: string; ok: number; coins: number; created_at: number }>();
+    if (!row || row.type !== "run") return { reason: "unknown_run" };
+    if (!row.ok) return { reason: "run_rejected" };
+    if (t - row.created_at > LIMITS.runDoubleWindowMs) return { reason: "too_late" };
+    const dup = await env.DB.prepare("SELECT 1 AS x FROM coin_ledger WHERE user_id = ? AND reason = 'runDouble' AND ref = ? LIMIT 1").bind(u.id, runOp).first();
+    if (dup) return { reason: "already_doubled" };
+    coins = row.coins;
+  }
+  if (coins <= 0) return { reason: "no_coins" };
+  return { coins };
 }
 
 /**

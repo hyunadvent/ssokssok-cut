@@ -187,6 +187,36 @@ check("이미 남에게 지급된 주문 거부", r.json.results[0].reason === "
 r = await call("POST", "/v1/sync", { token: bob, body: { ops: [op({ t: "buy", kind: "character", item: "cat" })] } });
 check("bob 코인 없이 구매 거부", r.json.results[0].reason === "not_enough_coins");
 
+// ── 코인 2배(결과 화면 리워드 광고) ──
+const bobRun = op({ t: "run", mode: "normal", score: 50, count: 30, rushCount: 0, playTime: 20, linesCleared: 0, perfects: 5 });
+const bobBad = op({ t: "run", mode: "normal", score: 5000, count: 500, rushCount: 0, playTime: 5, linesCleared: 0, perfects: 0 });
+r = await call("POST", "/v1/sync", { token: bob, body: { ops: [bobRun, bobBad] } });
+const bobBase = r.json.profile.coins;
+const runGot = bobBase; // bob은 0코인에서 시작
+check("2배 준비: 타당한 판 코인", runGot > 0, runGot);
+r = await call("POST", "/v1/sync", {
+  token: bob,
+  body: {
+    ops: [
+      op({ t: "runDouble", runOp: bobRun.id, coins: 4999 }),
+      op({ t: "runDouble", runOp: bobRun.id, coins: runGot }),
+      op({ t: "runDouble", runOp: bobBad.id, coins: 10 }),
+      op({ t: "runDouble", runOp: "op-none", coins: 10 }),
+    ],
+  },
+});
+check("2배: 서버 기록 코인만큼 지급(기기 값 무시)", r.json.results[0].ok === true && r.json.profile.coins === bobBase + runGot, [r.json.results[0], r.json.profile.coins]);
+check("2배: 같은 판 두 번 거부", r.json.results[1].reason === "already_doubled", r.json.results[1]);
+check("2배: 거부된 판 거부", r.json.results[2].reason === "run_rejected", r.json.results[2]);
+check("2배: 모르는 판 거부", r.json.results[3].reason === "unknown_run", r.json.results[3]);
+r = await call("POST", "/v1/sync", { token: bob, body: { ops: [op({ t: "runDouble", runOp: bobRun.id, coins: runGot })] } });
+check("2배: 다음 요청에서도 같은 판 거부", r.json.results[0].reason === "already_doubled" && r.json.profile.coins === bobBase + runGot, r.json.results[0]);
+const bobRun2 = op({ t: "run", mode: "normal", score: 50, count: 30, rushCount: 0, playTime: 20, linesCleared: 0, perfects: 5 });
+r = await call("POST", "/v1/sync", { token: bob, body: { ops: [bobRun2, op({ t: "runDouble", runOp: bobRun2.id, coins: 1 })] } });
+check("2배: 같은 요청 안의 판도 지급", r.json.results[1].ok === true && r.json.profile.coins === bobBase + runGot * 3, [r.json.results[1], r.json.profile.coins]);
+r = await call("POST", "/v1/sync", { token: alice, body: { ops: [op({ t: "runDouble", runOp: bobRun2.id, coins: 1 })] } });
+check("2배: 남의 판 거부", r.json.results[0].reason === "unknown_run", r.json.results[0]);
+
 // ── 다시 로그인하면 같은 사용자 ──
 r = await call("POST", "/v1/auth", { body: { code: "test:alice:2" } });
 check("재로그인 같은 사용자·이전 완료", r.json.userId === aliceId && r.json.needsMigration === false && r.json.profile.coins === 21590, r.json.profile?.coins);

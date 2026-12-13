@@ -50,15 +50,16 @@ function uid() {
  * 변경 하나를 반영한다. 규칙에 맞지 않으면(코인 부족 등) 바꾸지 않는다.
  * 판 결과는 타당성에서 떨어져도 판 수가 오르므로 서버에도 보낸다.
  */
-export function act(op: Op): ApplyResult & { saved: Promise<void> } {
+export function act(op: Op): ApplyResult & { saved: Promise<void>; id: string } {
   const r = applyOp(profile, op);
+  const id = uid();
   if (r.ok || op.t === "run") {
-    if (API_BASE) state.queue.push({ ...op, id: uid(), at: Date.now() } as QueuedOp);
+    if (API_BASE) state.queue.push({ ...op, id, at: Date.now() } as QueuedOp);
     const saved = Promise.all([saveProfile(), API_BASE ? persist() : undefined]).then(() => undefined);
     schedule(1500);
-    return { ...r, saved };
+    return { ...r, saved, id };
   }
-  return { ...r, saved: Promise.resolve() };
+  return { ...r, saved: Promise.resolve(), id };
 }
 
 function schedule(ms: number) {

@@ -582,6 +582,10 @@ export class Ui {
     /** 이번 판 전까지의 최고 점수 */
     prevBest: number;
     coins: number;
+    /** 리워드 광고로 이번 판 코인을 한 번 더 받을 수 있는지 */
+    canDouble: boolean;
+    /** 광고를 끝까지 보고 지급되면 true */
+    onDouble: () => Promise<boolean>;
     summary: string;
     perfects: number;
     title: string;
@@ -612,7 +616,8 @@ export class Ui {
           </div>
           <div class="summary" data-sum></div>
           <p style="margin-top:8px" data-daily></p>
-          <button class="btn" data-retry>다시 하기</button>
+          ${opts.canDouble ? '<button class="btn gold" data-double>광고 보고 코인 2배 받기</button><div class="ad-note" data-double-note></div>' : ""}
+          <button class="btn ${opts.canDouble ? "secondary" : ""}" data-retry>다시 하기</button>
           <div class="btn-row">
             <button class="btn secondary" data-share>공유하기</button>
             <button class="btn secondary" data-rank>랭킹</button>
@@ -638,6 +643,20 @@ export class Ui {
     const d = el.querySelector("[data-daily]") as HTMLElement;
     d.textContent = opts.daily;
     if (!opts.daily) d.remove();
+    const dbl = el.querySelector<HTMLButtonElement>("[data-double]");
+    if (dbl) {
+      const note = el.querySelector("[data-double-note]")!;
+      note.textContent = `이번 판 코인 ${fmt(opts.coins)}개를 한 번 더 받아요`;
+      dbl.addEventListener("click", async () => {
+        dbl.disabled = true;
+        if (await opts.onDouble()) {
+          el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins * 2)}`;
+          dbl.remove();
+          note.remove();
+          el.querySelector("[data-retry]")!.classList.remove("secondary");
+        } else dbl.disabled = false;
+      });
+    }
     el.querySelector("[data-retry]")!.addEventListener("click", opts.onRetry, { once: true });
     el.querySelector("[data-share]")!.addEventListener("click", opts.onShare);
     el.querySelector("[data-rank]")!.addEventListener("click", opts.onRank);

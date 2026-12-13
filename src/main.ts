@@ -438,6 +438,7 @@ function startPlay() {
   ui.showHud(true);
   ui.showTutorial(profile.runs < 3);
   preloadAd(AD_IDS.rewardedContinue);
+  preloadAd(AD_IDS.rewardedDouble);
   if (mode === "daily") {
     // 카운트다운 숫자와 겹치지 않게 HUD 바로 아래에 띄운다
     ui.showBanner(`오늘의 줄 · ${game.theme.name}`, "오늘은 모두 같은 줄에서 시작해요", false, false, true);
@@ -588,6 +589,18 @@ async function showResult() {
     best,
     prevBest,
     coins,
+    canDouble: coins > 0 && isAdReady(AD_IDS.rewardedDouble),
+    onDouble: async () => {
+      pauseForAd(true);
+      const r = await showAd(AD_IDS.rewardedDouble);
+      pauseForAd(false);
+      if (!r.rewarded) return false;
+      if (!act({ t: "runDouble", runOp: run.id, coins }).ok) return false;
+      haptic("success");
+      ui.toast(`코인 ${fmt(coins)}개를 더 받았어요`);
+      track("double_ad", { coins });
+      return true;
+    },
     summary,
     perfects: game.perfects,
     title: ttl,
