@@ -27,7 +27,8 @@ export interface TitleOptions {
   /** 인앱 결제 가격 표시(판매 상품이 없으면 null) */
   price: (kind: Grant["kind"], id?: string) => string | null;
   onIap: (kind: Grant["kind"], id?: string) => Promise<void>;
-  itemAdReady: () => boolean;
+  /** 애교부리기 광고 상태: 불러오는 중에도 버튼 자리를 보여 줘서 늦게 튀어나오지 않게 한다 */
+  itemAd: () => "none" | "loading" | "ready";
   /** 패널 높이가 바뀐 뒤(잠금·버튼 표시가 바뀌면) 호출된다 */
   onLayout: () => void;
   onItemAd: () => Promise<void>;
@@ -493,8 +494,10 @@ export class Ui {
       $("[data-items]").textContent = `${profile.phoneItems}/${PHONE_ITEM_MAX}`;
       const full = profile.phoneItems >= PHONE_ITEM_MAX;
       const ad = $<HTMLButtonElement>("[data-item-ad]");
-      ad.style.display = opts.itemAdReady() ? "" : "none";
-      ad.disabled = full;
+      const adSt = opts.itemAd();
+      ad.style.display = adSt === "none" ? "none" : "";
+      ad.textContent = adSt === "loading" ? "광고 준비 중" : "광고 보고 +1";
+      ad.disabled = full || adSt !== "ready";
       const ib = $<HTMLButtonElement>("[data-item-buy]");
       ib.textContent = `${PHONE_ITEM_PRICE}코인`;
       ib.disabled = full || profile.coins < PHONE_ITEM_PRICE;

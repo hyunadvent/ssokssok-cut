@@ -17,6 +17,7 @@ import {
   grantPromotion,
   haptic,
   initPlatform,
+  adStatus,
   isAdReady,
   isViralAvailable,
   onAdReady,
@@ -398,7 +399,7 @@ function showTitle() {
       ui.refreshTitle();
     },
     onLayout: frameShowcase,
-    itemAdReady: () => isAdReady(AD_IDS.rewardedItem),
+    itemAd: () => adStatus(AD_IDS.rewardedItem),
     onItemAd: async () => {
       if (profile.phoneItems >= PHONE_ITEM_MAX) return;
       pauseForAd(true);

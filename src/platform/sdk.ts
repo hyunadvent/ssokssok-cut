@@ -170,7 +170,7 @@ type AdState = "idle" | "loading" | "ready";
 const adState: Record<string, AdState> = {};
 const adReadyListeners: ((adGroupId: string) => void)[] = [];
 
-/** 광고 로드가 끝날 때 알림(버튼 노출 갱신용) */
+/** 광고 로드가 끝나거나 실패할 때 알림(버튼 노출 갱신용) */
 export function onAdReady(fn: (adGroupId: string) => void) {
   adReadyListeners.push(fn);
 }
@@ -192,6 +192,7 @@ export function preloadAd(adGroupId: string) {
       onError: (err) => {
         console.warn("[ad] load fail", err);
         adState[adGroupId] = "idle";
+        for (const fn of adReadyListeners) fn(adGroupId);
       },
     });
   } catch (e) {
@@ -202,6 +203,12 @@ export function preloadAd(adGroupId: string) {
 
 export function isAdReady(adGroupId: string) {
   return !!adGroupId && adState[adGroupId] === "ready";
+}
+
+/** 버튼 표시용 광고 상태: 불러오는 중이면 "loading", 못 불러왔거나 지원하지 않으면 "none" */
+export function adStatus(adGroupId: string): "none" | "loading" | "ready" {
+  const s = adGroupId ? adState[adGroupId] : undefined;
+  return s === "ready" ? "ready" : s === "loading" ? "loading" : "none";
 }
 
 /**
