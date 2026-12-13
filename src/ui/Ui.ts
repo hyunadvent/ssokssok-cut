@@ -469,7 +469,7 @@ export class Ui {
     if (!on) return;
     this.tutorial = h(`
       <div class="tutorial">
-        <p class="tut-text">틈 뒷사람이 <b>보는 쪽의 반대편</b>으로 돌아 들어가요. 화살표를 따라가세요.</p>
+        <p class="tut-text">틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요</p>
         <div class="tut-row">
           <span class="tut-step">처음 3명 안내 · <b data-ts>1</b>/3</span>
           <label class="tut-off"><input type="checkbox" data-to /><span>튜토리얼 끄기</span></label>
@@ -700,7 +700,7 @@ export class Ui {
     render();
   }
 
-  gameOver(opts: { title: string; line: string; canContinue: boolean; onContinue: () => void; onGiveUp: () => void }) {
+  gameOver(opts: { title: string; line: string; tip?: string; canContinue: boolean; onContinue: () => void; onGiveUp: () => void }) {
     const el = this.open(
       h(`
       <div class="screen dim">
@@ -708,6 +708,7 @@ export class Ui {
         <div class="card">
           <div class="over-title" data-t></div>
           <p data-l></p>
+          ${opts.tip ? '<div class="over-tip" data-tip></div>' : ""}
           ${opts.canContinue ? '<button class="btn gold" data-continue>광고 보고 이어하기</button><div class="ad-note">한 판에 한 번 이어할 수 있어요</div>' : ""}
           <button class="btn ${opts.canContinue ? "secondary" : ""}" data-g>결과 보기</button>
         </div>
@@ -715,6 +716,8 @@ export class Ui {
     );
     el.querySelector("[data-t]")!.textContent = opts.title;
     el.querySelector("[data-l]")!.textContent = `“${opts.line}”`;
+    const tip = el.querySelector("[data-tip]");
+    if (tip && opts.tip) tip.textContent = opts.tip;
     el.querySelector("[data-continue]")?.addEventListener("click", opts.onContinue, { once: true });
     el.querySelector("[data-g]")!.addEventListener("click", opts.onGiveUp, { once: true });
   }

@@ -366,6 +366,20 @@ export class World {
     phone: World.hintMat("phone"),
   };
   static readonly HINT_GAPS = 3;
+  /** 처음 다섯 틈은 튜토리얼을 꺼도 틈 뒷사람 외곽선을 초록으로 빛낸다 */
+  static readonly GLOW_GAPS = 5;
+  private glowCount = 0;
+  private glowGapIds = new Set<number>();
+  private glowRigs = new Set<CharacterRig>();
+  private static readonly GLOW_MAT = (() => {
+    const m = new THREE.MeshBasicMaterial({ color: 0x22e55e, side: THREE.BackSide });
+    // 외곽선을 법선 방향으로 더 밀어 두껍게 그린다(평소 외곽선은 가늘어 빛이 잘 안 보인다)
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  transformed += normal * 0.035;");
+    };
+    m.customProgramCacheKey = () => "glow-outline";
+    return m;
+  })();
   private hintsOn = true;
   private hemi = new THREE.HemisphereLight(0xfff6ee, 0xc7b3c9, 1.55);
   private sun = new THREE.DirectionalLight(0xfff0dc, 1.55);
@@ -578,7 +592,8 @@ export class World {
     };
     return sides.map((side) => {
       const s = side === "left" ? -1 : 1;
-      return [pr(this.px + s * 0.25, this.pz - 0.2), pr(s * 1.0, this.pz - SP * 0.7), pr(s * 1.0, gz + SP * 0.55), pr(0, gz)];
+      // 틈 뒷사람을 가리지 않게 줄 바깥으로 크게 돌아 틈 옆에서 안쪽을 가리킨다
+      return [pr(this.px + s * 0.45, this.pz - 0.1), pr(s * 1.55, this.pz - SP * 0.45), pr(s * 1.55, gz + SP * 0.05), pr(s * 0.5, gz)];
     });
   }
 
@@ -595,6 +610,40 @@ export class World {
     if (on) return;
     for (const [id, sp] of this.hintSprites) this.dropHint(id, sp);
     this.hintGapIds.clear();
+  }
+
+  /** 외곽선 재질을 초록 빛으로 바꾸거나 되돌린다(원래 재질은 메시마다 기억해 둔다) */
+  private setGlow(rig: CharacterRig, on: boolean) {
+    let lines = rig.root.userData.glowLines as { m: THREE.Mesh; orig: THREE.Material }[] | undefined;
+    if (!lines) {
+      if (!on) return;
+      lines = [];
+      rig.root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        const mat = m.material as THREE.MeshBasicMaterial | undefined;
+        if (m.isMesh && mat && !Array.isArray(mat) && mat.side === THREE.BackSide && mat.isMeshBasicMaterial) lines!.push({ m, orig: mat });
+      });
+      rig.root.userData.glowLines = lines;
+    }
+    for (const l of lines) l.m.material = on ? World.GLOW_MAT : l.orig;
+  }
+
+  /** 처음 다섯 틈의 틈 뒷사람 외곽선을 초록으로 맥동시킨다 */
+  private syncGlow() {
+    const g = this.game;
+    const want = new Set<CharacterRig>();
+    if (g && g.phase === "playing" && !this.caughtSide) {
+      for (const gap of g.gaps) {
+        if (!this.glowGapIds.has(gap.id) || gap.slot <= g.playerSlot) continue;
+        const judge = g.persons.get(gap.slot - 1);
+        const v = judge ? this.views.get(judge.id) : undefined;
+        if (v) want.add(v.rig);
+      }
+    }
+    for (const r of this.glowRigs) if (!want.has(r)) this.setGlow(r, false);
+    for (const r of want) if (!this.glowRigs.has(r)) this.setGlow(r, true);
+    this.glowRigs = want;
+    if (want.size) World.GLOW_MAT.color.setHSL(0.38, 0.85, 0.5 + 0.18 * Math.sin(this.time * 7));
   }
 
   private dropHint(id: number, sp: THREE.Sprite) {
@@ -784,6 +833,10 @@ export class World {
     for (const [id, sp] of this.hintSprites) this.dropHint(id, sp);
     this.hintGapIds.clear();
     this.hintCount = 0;
+    for (const r of this.glowRigs) this.setGlow(r, false);
+    this.glowRigs.clear();
+    this.glowGapIds.clear();
+    this.glowCount = 0;
 
     this.game = game;
     if (this.player) this.release(this.player);
@@ -805,6 +858,10 @@ export class World {
   private onEvent(e: GameEvent) {
     switch (e.type) {
       case "gapSpawn":
+        if (this.glowCount < World.GLOW_GAPS) {
+          this.glowCount++;
+          this.glowGapIds.add(e.gap.id);
+        }
         if (this.hintsOn && this.hintCount < World.HINT_GAPS) {
           this.hintCount++;
           this.hintGapIds.add(e.gap.id);
@@ -1435,6 +1492,7 @@ export class World {
     this.syncGoals();
     this.syncGaps();
     this.syncHints();
+    this.syncGlow();
     this.syncCrowd(dt);
     this.updateFlyers(dt);
     this.updateBirds(dt);

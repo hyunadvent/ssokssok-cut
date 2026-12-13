@@ -340,9 +340,9 @@ body {
   left: 50%;
   bottom: calc(max(var(--sa-bottom), 34px) + var(--space-2));
   transform: translateX(-50%);
-  width: min(90%, 360px);
+  width: min(94%, 380px);
   text-align: center;
-  padding: var(--space-2) var(--space-3) 0;
+  padding: var(--space-2) 10px 0;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.92);
   color: var(--color-text-strong);
@@ -354,6 +354,8 @@ body {
 
 .tut-text {
   margin: 0;
+  white-space: nowrap;
+  letter-spacing: -0.2px;
 }
 
 .tut-row {
@@ -420,8 +422,7 @@ body {
   stroke: #fff;
   stroke-width: 5;
   stroke-linecap: round;
-  stroke-dasharray: 2 12;
-  animation: gpFlow 0.6s linear infinite;
+  stroke-linejoin: round;
 }
 
 .guide-path .gp-head {
@@ -431,11 +432,6 @@ body {
   stroke-linejoin: round;
 }
 
-@keyframes gpFlow {
-  to {
-    stroke-dashoffset: -14;
-  }
-}
 
 /* ───────── 화면(타이틀·결과) ───────── */
 .screen {
@@ -1810,4 +1806,16 @@ body {
 .title-best {
   margin: var(--space-2) 0 0;
   text-align: center;
+}
+
+/* 들켰을 때: 애교부리기로 한 번 넘어갈 수 있다는 안내 */
+.over-tip {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: 12px;
+  background: #fff0f4;
+  color: var(--color-text-default);
+  font-size: 15px;
+  line-height: 1.45;
+  word-break: keep-all;
 }

@@ -528,6 +528,10 @@ function showGameOver() {
   ui.gameOver({
     title: game.overReason === "caught" ? "들켰어요!" : game.overReason === "closed" ? "줄이 마감됐어요!" : "따라잡혔어요!",
     line: game.overLine,
+    tip:
+      game.overReason === "caught" && !game.opts.phonePardon
+        ? `💕 애교부리기가 있으면 들켜도 한 번 넘어가요. 처음 화면에서 ${PHONE_ITEM_PRICE}코인으로 준비할 수 있어요.`
+        : undefined,
     canContinue,
     onContinue: async () => {
       pauseForAd(true);
