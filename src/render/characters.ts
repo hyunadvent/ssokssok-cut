@@ -490,10 +490,15 @@ export function disposeRig(rig: CharacterRig) {
 }
 
 function bangs(p: Parts, n: number) {
-  const yaws = n === 3 ? [-0.46, 0, 0.46] : n === 2 ? [-0.3, 0.3] : [-0.55, -0.18, 0.18, 0.55];
+  // 이마를 넓게 덮는다: 가운데 조각들을 옆으로 벌리고, 관자놀이 쪽까지 한 조각씩 더 내려 옆머리와 이어지게 한다
+  const yaws = n === 3 ? [-0.6, 0, 0.6] : n === 2 ? [-0.36, 0.36] : [-0.7, -0.24, 0.24, 0.7];
   for (const yw of yaws) {
     const { pos, rotY } = onHead(yw, 0.135, 0.33);
-    p.add("hair", G.ball, pos, [0.25, rotY, 0], [0.105, 0.08, 0.06]);
+    p.add("hair", G.ball, pos, [0.25, rotY, 0], [0.125, 0.085, 0.06]);
+  }
+  for (const s of [-1, 1]) {
+    const { pos, rotY } = onHead(s * 1.02, 0.07, 0.33);
+    p.add("hair", G.ball, pos, [0.2, rotY, s * 0.35], [0.1, 0.12, 0.06]);
   }
 }
 
@@ -548,9 +553,6 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
   return cached(`head:${style}`, (p) => {
     p.add("skin", G.head, [0, 0, 0], [0, 0, 0], 1, 1.085);
     if (style !== "cap" && style !== "cat" && style !== "panda" && style !== "wizard") shine(p, 0.362, 0.23);
-    // 코: 작고 동그랗게(옆을 볼 때 실루엣이 살짝 튀어나와 방향이 읽힌다)
-    const nose = onHead(0, -0.07, HEAD_R - 0.005);
-    p.add("skin", G.ball, nose.pos, [0, 0, 0], 0.036);
     // 볼터치
     for (const s of [-1, 1]) {
       const b = onHead(s * 0.68, -0.1, HEAD_R + 0.002);
@@ -649,7 +651,8 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
         break;
       }
       case "wizard": {
-        // 앞머리 + 넓은 챙 모자 + 금색 띠 + 별
+        // 앞머리 + 넓은 챙 모자 + 금색 띠 + 별. 모자 밑으로 정수리 머리를 깔아 앞머리와 챙 사이가 비지 않게 한다
+        p.add("hair", G.hairTop);
         p.add("hair", hairBack(Math.PI * 0.66));
         bangs(p, 3);
         p.add("acc2", G.hatBrim, [0, 0.235, 0.01], [0.06, 0, 0], 1, 1.06);
