@@ -167,7 +167,8 @@ export class Ui {
     this.skillPips.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < Math.min(max, g.skillCharge) ? "on" : ""}"></i>`).join("");
     this.skillEl.classList.toggle("ready", ready);
     const show = ready && g.phase === "playing";
-    this.skillPrompt.hidden = !show;
+    // 어깨빵 안내 문구는 화면을 가려 띄우지 않는다(스킬 버튼만 뜬다)
+    this.skillPrompt.hidden = !show || skill === "shove";
     this.skillPrompt.textContent = skill === "shove" ? "어깨빵 준비! 버튼을 눌러요" : "파랑새 마법 준비! 다음에 이동한 쪽으로 새가 날아가요";
     // 버튼으로 쓰는 스킬: 아이콘이 있는 스킬만 화면 아래 가운데에 버튼을 띄운다(이름 대신 아이콘이라 크기가 일정하다)
     const icon = SKILL_ICONS[skill];

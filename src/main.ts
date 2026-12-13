@@ -213,7 +213,8 @@ function onGameEvent(e: GameEvent) {
     case "skillReady":
       haptic("success");
       sfx.combo();
-      ui.floatText(e.skill === "shove" ? "어깨빵 준비!" : "파랑새 마법 준비!", ps.x, ps.y - 0.12, "perfect");
+      // 어깨빵은 화면을 가려 문구 없이 스킬 버튼이 뜨는 것으로 알린다
+      if (e.skill !== "shove") ui.floatText("파랑새 마법 준비!", ps.x, ps.y - 0.12, "perfect");
       break;
     case "skillCancel":
       ui.floatText("어깨빵이 사라졌어요", ps.x, ps.y - 0.12, "broken");
@@ -221,8 +222,7 @@ function onGameEvent(e: GameEvent) {
     case "skillShove": {
       haptic("confetti");
       sfx.rushStart();
-      const land = world.restScreen(1.75);
-      ui.comboPop(`어깨빵! +${Math.floor(e.gained)}`, land.x, land.y - 0.02);
+      // 문구는 띄우지 않는다: 앞에 줄 선 사람들 얼굴을 가린다. 돌진 연출·소리·진동으로만 알린다
       track("skill", { kind: "shove", passed: e.passed.length });
       checkGoals();
       break;
