@@ -1,6 +1,7 @@
 import { TUNING, diff, nunchiFillSec, comboMultiplier, gapLifeSec } from "../config/tuning";
 import { Rng } from "./rng";
 import { THEMES, PERSONAS, type Theme } from "./themes";
+import { type PerkId, perkLevel, rollPerkOffer, rushAllowance } from "./perks";
 
 /**
  * 쏙쏙 새치기 게임 규칙(렌더링과 분리된 순수 로직).
@@ -90,14 +91,18 @@ export type GameEvent =
   /** 건달 '어깨빵': 다음 틈까지 앞사람들을 날리고 들어간다 */
   | { type: "skillShove"; passed: Person[]; fromSlot: number; toSlot: number; gained: number }
   /** 마법사 '파랑새 마법': 이동한 쪽으로 새가 날아가고, 앞사람들이 그쪽으로 고개를 돌린다 */
-  | { type: "skillBird"; side: Side; turned: Person[] };
+  | { type: "skillBird"; side: Side; turned: Person[] }
+  /** 줄 특전 고르기 시작: offer 2장(왼쪽·오른쪽 순서), duration초 안에 좌/우로 고른다 */
+  | { type: "perkOffer"; offer: PerkId[]; duration: number }
+  /** 특전을 고름(perk) 또는 시간이 지나 그냥 넘어감(perk: null) */
+  | { type: "perkPick"; perk: PerkId | null; side: Side | null; level: number };
 
 /** 스킬 캐릭터: 건달(shove) · 마법사(bird) */
 export type SkillKind = "shove" | "bird";
 export const SKILL_NAMES: Record<SkillKind, string> = { shove: "어깨빵", bird: "파랑새 마법" };
 
 /** 들켜도 애교로 넘어가는 면죄부: 판다 능력(한 판 1회) 또는 '애교부리기' 아이템(저장 키는 예전 이름 phone 그대로) */
-export type PardonKind = "panda" | "phone";
+export type PardonKind = "panda" | "phone" | "perk";
 
 export interface GameOptions {
   seed?: number;
@@ -187,6 +192,17 @@ export class Game {
   /** 이어하기 직후 남은 숨 돌릴 시간: 이 동안은 새 틈이 생기지 않고 눈치 바도 0에서 오르지 않는다 */
   reviveT = 0;
 
+  /** 이번 판에 고른 줄 특전(같은 특전을 또 고르면 두 번 들어간다 = 단계) */
+  perks: PerkId[] = [];
+  /** 지금 보여 주는 특전 2장(왼쪽·오른쪽). 고르는 중이 아니면 null */
+  perkOffer: PerkId[] | null = null;
+  /** 특전 고르기 남은 시간 */
+  perkT = 0;
+  /** 아직 보여 주지 못한 특전 고르기 횟수(질주·애교 중에 줄에 도착하면 끝난 뒤 보여 준다) */
+  private perkQueued = 0;
+  /** 특전 2장을 뽑는 난수(줄 배치와 따로 둬서, 같은 시드면 고른 대로 같은 특전이 나온다) */
+  private perkRng: Rng;
+
   /** 스킬 게이지: 마지막으로 스킬을 쓰거나 놓친 뒤 틈으로 이동한 횟수 */
   skillCharge = 0;
   /** 스킬이 준비되기까지 필요한 이동 횟수. 마법사(파랑새)는 따로 잡는다 */
@@ -217,6 +233,7 @@ export class Game {
     if (this.opts.pandaPardon) this.pardons.push("panda");
     if (this.opts.phonePardon) this.pardons.push("phone");
     this.rng = new Rng(this.opts.seed);
+    this.perkRng = new Rng((this.opts.seed ^ 0x5bd1e995) >>> 0);
     this.buildLine();
   }
 
@@ -277,7 +294,7 @@ export class Game {
         height: r.range(0.92, 1.08),
       };
     } while (behind && behind.look.hair === look.hair && behind.look.topColor === look.topColor);
-    const phone = r.chance(diff("phoneRatio", this.count));
+    const phone = r.chance(diff("phoneRatio", this.count) + this.perkValue("phone"));
     return {
       id: this.nextId++,
       slot,
@@ -345,7 +362,7 @@ export class Game {
     if (golden) this.ticketPending = false;
     // 무지개 티켓: 판정자가 폰을 보는 초록 틈(양쪽 다 안전)에만, rainbowTicketChance 확률로 한쪽에 놓인다
     const judge = this.persons.get(s - 1);
-    const rainbow: Side | null = !golden && judge?.phone && this.rng.chance(TUNING.rainbowTicketChance) ? (this.rng.chance(0.5) ? "left" : "right") : null;
+    const rainbow: Side | null = !golden && judge?.phone && this.rng.chance(TUNING.rainbowTicketChance + this.perkValue("lucky")) ? (this.rng.chance(0.5) ? "left" : "right") : null;
     const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden, rainbow };
     this.gaps.push(gap);
     // 틈 뒷사람은 잠깐(기본 1초) 고개를 돌리지 않는다. 그 뒤로는 원래대로 무작위로 돌린다
@@ -377,6 +394,7 @@ export class Game {
     if (this.phase === "ready") this.start();
     if (this.phase === "rush") return this.rushTap(side);
     if (this.phase !== "playing") return;
+    if (this.perkOffer) return this.pickPerk(side);
     if (this.pardonT > 0) return;
     if (this.moveT > 0) {
       // 입력 버퍼 1회: 이동이 거의 끝났을 때(BUFFER_SEC 안) 누른 것만 받는다.
@@ -394,7 +412,7 @@ export class Game {
 
   /** 양쪽을 같이 누름: 건달 스킬 '어깨빵'(준비됐을 때만). 쓰지 못하면 false */
   tapBoth(): boolean {
-    if (this.phase !== "playing" || this.pardonT > 0 || this.opts.skill !== "shove" || !this.skillReady) return false;
+    if (this.phase !== "playing" || this.pardonT > 0 || this.perkOffer || this.opts.skill !== "shove" || !this.skillReady) return false;
     const p = this.playerSlot;
     const target = this.gaps.filter((g) => g.slot > p).sort((a, b) => a.slot - b.slot)[0];
     if (!target) return false;
@@ -473,7 +491,7 @@ export class Game {
     const n = Math.max(1, passed.length);
 
     // 틈이 생긴 직후(perfectSec, 기본 0.6초) 안에 들어가면 Perfect
-    const perfect = !pardon && target.age <= diff("perfectSec", this.count);
+    const perfect = !pardon && target.age <= this.perfectWindow;
     if (perfect) {
       this.perfectStreak++;
       this.perfects++;
@@ -496,7 +514,8 @@ export class Game {
       this.ticketPending = true;
       this.sinceTicket = 0;
       const [lo, hi] = TUNING.ticketGap;
-      this.ticketNext = this.rng.int(lo, hi);
+      const early = this.perkValue("golden");
+      this.ticketNext = Math.max(5, this.rng.int(lo, hi) - early);
     }
 
     const fromSlot = p;
@@ -535,7 +554,7 @@ export class Game {
       this.startRush(TUNING.rainbowRushSec, "rainbow");
     }
     // Perfect 5연속마다 짧은 황금 질주
-    else if (perfect && this.perfectStreak % TUNING.comboRushStreak === 0) this.startRush(TUNING.comboRushSec, "combo");
+    else if (perfect && this.perfectStreak % this.comboRushStreak === 0) this.startRush(TUNING.comboRushSec, "combo");
   }
 
   /** 보통 새치기 한 번이 끝난 뒤 스킬 게이지 처리 */
@@ -575,7 +594,7 @@ export class Game {
 
   /** base: 질주 기본 시간(초). 근육맨 등 질주 보너스 비율은 여기서 한 번에 붙인다 */
   private startRush(base: number = TUNING.ticketRushSec, kind: RushKind = "golden") {
-    const duration = Math.round(base * (1 + this.opts.rushBonusRatio) * 100) / 100;
+    const duration = Math.round((base + this.perkValue("stamina")) * (1 + this.opts.rushBonusRatio) * 100) / 100;
     this.rushKind = kind;
     this.rushPoints = kind === "rainbow" ? TUNING.rainbowRushPointMult : 1;
     this.phase = "rush";
@@ -633,7 +652,66 @@ export class Game {
     this.linesCleared++;
     this.lineCount = 0;
     this.buffered = null;
+    this.perkQueued++; // 줄 특전 고르기: 이동·질주·애교가 끝난 뒤 update에서 보여 준다
     this.emit({ type: "themeChange", prev, theme: this.theme, next: this.nextTheme, time: this.timeOfDay, timeChanged: this.timeOfDay !== prevTime });
+  }
+
+  // ───────────────────────── 줄 특전 ─────────────────────────
+
+  /** 특전 효과 크기: 1단계 값 × 단계 */
+  perkValue(id: PerkId): number {
+    return TUNING.perks[id].value * perkLevel(this.perks, id);
+  }
+
+  /** Perfect로 치는 시간(틈이 생긴 뒤 초). 매의 눈 특전만큼 길다 */
+  get perfectWindow(): number {
+    return diff("perfectSec", this.count) + this.perkValue("eagle");
+  }
+
+  /** 콤보 질주에 필요한 Perfect 연속 횟수. 콤보 달인 특전만큼 적다 */
+  get comboRushStreak(): number {
+    return Math.max(2, TUNING.comboRushStreak - this.perkValue("combo"));
+  }
+
+  /** 틈이 열려 있는 시간. 느긋한 줄 특전만큼 길다(렌더러도 이 값으로 깜빡임을 맞춘다) */
+  get gapLife(): number {
+    return gapLifeSec(this.count) + this.perkValue("patience");
+  }
+
+  /** 눈치 바가 가득 차는 시간. 침착함 특전 1단계마다 value만큼 느리다 */
+  get nunchiFill(): number {
+    return nunchiFillSec(this.count, this.opts.nunchiSlow * (1 + this.perkValue("calm")));
+  }
+
+  private openPerkOffer() {
+    this.perkQueued--;
+    const offer = rollPerkOffer(this.perkRng, this.perks);
+    if (!offer.length) return;
+    this.perkOffer = offer;
+    this.perkT = TUNING.perkChoiceSec;
+    this.buffered = null;
+    this.emit({ type: "perkOffer", offer, duration: TUNING.perkChoiceSec });
+  }
+
+  /** 좌/우로 특전을 고른다. 처음 perkInputLockSec초는 연타가 그대로 고르지 않게 무시한다 */
+  private pickPerk(side: Side) {
+    const offer = this.perkOffer;
+    if (!offer || TUNING.perkChoiceSec - this.perkT < TUNING.perkInputLockSec) return;
+    const perk = offer.length === 1 ? offer[0] : offer[side === "left" ? 0 : 1];
+    this.closePerkOffer(perk, side);
+  }
+
+  private closePerkOffer(perk: PerkId | null, side: Side | null) {
+    this.perkOffer = null;
+    this.perkT = 0;
+    if (perk) {
+      this.perks.push(perk);
+      if (perk === "golden") this.ticketNext = Math.max(5, this.ticketNext - TUNING.perks.golden.value);
+      if (perk === "spare") this.pardons.push("perk");
+    }
+    // 다시 이어질 때 바로 판정이 몰리지 않게 새 틈은 잠깐 뒤에
+    this.spawnT = Math.max(this.spawnT, 0.3);
+    this.emit({ type: "perkPick", perk, side, level: perk ? perkLevel(this.perks, perk) : 0 });
   }
 
   // ───────────────────────── 게임 오버 / 이어하기 ─────────────────────────
@@ -673,7 +751,7 @@ export class Game {
   isScorePlausible(): boolean {
     const normal = this.count - this.rushCount;
     if (this.playTime < 1) return this.count <= 3;
-    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= (this.linesCleared + 1) * 200 + this.rainbowRushes * TUNING.rainbowRushMaxBlast;
+    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= rushAllowance(this.linesCleared, this.perfects, this.rainbowRushes, this.perks);
   }
 
   // ───────────────────────── 매 프레임 ─────────────────────────
@@ -685,7 +763,7 @@ export class Game {
     }
     this.playTime += dt;
 
-    this.updatePersons(dt, false);
+    this.updatePersons(dt, !!this.perkOffer); // 특전 고르는 동안은 고개를 돌리지 않는다
 
     if (this.phase === "rush") {
       this.rushT -= dt;
@@ -698,6 +776,17 @@ export class Game {
         this.emit({ type: "rushEnd" });
       }
       return;
+    }
+
+    // 줄 특전 고르기: 틈·눈치 바·시선이 모두 멈춘다
+    if (this.perkOffer) {
+      this.perkT -= dt;
+      if (this.perkT <= 0) this.closePerkOffer(null, null);
+      return;
+    }
+    if (this.perkQueued > 0 && this.pardonT <= 0 && this.moveT <= 0) {
+      this.openPerkOffer();
+      if (this.perkOffer) return;
     }
 
     // 애교 중: 틈이 생기지 않고 눈치 바·마감 시간이 멈춘다
@@ -723,7 +812,7 @@ export class Game {
     }
 
     // 틈 수명
-    const life = gapLifeSec(this.count);
+    const life = this.gapLife;
     for (const g of [...this.gaps]) {
       g.age += dt;
       if (g.age >= life) this.fillGap(g);
@@ -754,7 +843,7 @@ export class Game {
       this.reviveT = Math.max(0, this.reviveT - dt);
       this.nunchi = 0;
     } else if (this.nunchiActive) {
-      this.nunchi += dt / nunchiFillSec(this.count, this.opts.nunchiSlow);
+      this.nunchi += dt / this.nunchiFill;
       if (this.nunchi >= 1) {
         this.nunchi = 1;
         this.gameOver("nunchi", this.persons.get(this.playerSlot - 1) ?? null, "왜 새치기해요?");

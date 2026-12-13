@@ -1,9 +1,10 @@
 import { THEMES } from "../game/themes";
 import { TUNING } from "../config/tuning";
+import { validPerks, rushAllowance } from "../game/perks";
 
 /**
  * 진행 데이터 모델과 변경 규칙. 클라이언트(낙관적 반영)와 서버(검증·확정)가 같은 파일을 쓴다.
- * 그래서 이 파일은 DOM·SDK를 가져오지 않는다(themes, tuning만).
+ * 그래서 이 파일은 DOM·SDK를 가져오지 않는다(themes, perks, tuning만).
  */
 
 /** 진행 데이터: 재화, 해금, 최고 기록, 아이템, 결제 지급 기록 */
@@ -115,6 +116,8 @@ export interface RunStats {
   perfects: number;
   /** 무지개 질주 횟수(없으면 0으로 본다: 예전 클라이언트) */
   rainbowRushes?: number;
+  /** 이번 판에 고른 줄 특전(없으면 빈 목록: 예전 클라이언트) */
+  perks?: string[];
 }
 
 export type Op =
@@ -156,13 +159,14 @@ export function checkRun(r: RunStats): string | null {
   const normal = r.count - r.rushCount;
   // 무지개 질주 1번에 티켓 rainbowTicketNeed장(티켓 1장 = 보통 새치기 1번)
   if (rainbow * TUNING.rainbowTicketNeed > normal) return "rainbow_over_count";
+  const perks = r.perks ?? [];
+  if (!validPerks(perks, r.linesCleared)) return "bad_perks";
   if (r.perfects > normal) return "perfects_over_count";
   if (r.playTime < 1) {
     if (r.count > 3) return "too_fast";
   } else if (normal / r.playTime > TUNING.maxCutsPerSec) return "too_fast";
-  // 황금 티켓 질주는 줄마다 최대 200명, Perfect 연속으로 나오는 콤보 질주는 1번에 comboRushMaxBlast명까지 인정
-  // 무지개 질주는 1번에 rainbowRushMaxBlast명까지 더 인정
-  if (r.rushCount > (r.linesCleared + 1) * 200 + Math.floor(r.perfects / TUNING.comboRushStreak) * TUNING.comboRushMaxBlast + rainbow * TUNING.rainbowRushMaxBlast) return "rush_too_long";
+  // 질주 인원 상한: 황금 티켓(줄마다)·콤보 질주·무지개 질주·특전(perks.ts의 rushAllowance, 게임과 같은 기준)
+  if (r.rushCount > rushAllowance(r.linesCleared, r.perfects, rainbow, perks)) return "rush_too_long";
   if (r.linesCleared > Math.floor(r.count / TUNING.arrivalCount) + 1) return "lines_over_count";
   // 보통 새치기 1번당 최대: 인원×최대 배율 + 간발 보너스. 질주는 1명당 1점, 무지개 질주로 제친 인원은 rainbowRushPointMult점
   const rainbowMax = Math.min(r.rushCount, rainbow * TUNING.rainbowRushMaxBlast);

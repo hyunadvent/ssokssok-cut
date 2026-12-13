@@ -69,6 +69,8 @@ function newGame() {
   world.setPlayerSkin(profile.selected);
   world.attach(game);
   game.on(onGameEvent);
+  ui.perkPick(null);
+  ui.updatePerks([]);
   hitstopT = visSlowT = 0;
   setupGoals();
 }
@@ -148,7 +150,7 @@ function onGameEvent(e: GameEvent) {
       haptic("confetti");
       sfx.rushStart();
       bgm.setRush(true);
-      if (e.kind === "combo") ui.showBanner(`Perfect ${TUNING.comboRushStreak}연속! 황금 질주`, `${e.duration}초 동안 좌우를 마구 연타하세요!`, true, true);
+      if (e.kind === "combo") ui.showBanner(`Perfect ${game.comboRushStreak}연속! 황금 질주`, `${e.duration}초 동안 좌우를 마구 연타하세요!`, true, true);
       else if (e.kind === "rainbow") ui.showBanner("무지개 질주! 점수 2배", "좌우를 마구 연타하세요!", true, true, false, true);
       else ui.showBanner("황금 티켓! 질주 모드", "좌우를 마구 연타하세요!", true, true);
       ui.speedLines(true, e.kind === "rainbow");
@@ -210,6 +212,8 @@ function onGameEvent(e: GameEvent) {
       ui.bubble(line, rest.x, Math.min(0.9, rest.y + 0.06), ms);
       if (e.kind === "panda") {
         ui.floatText("🐼 판다 애교!", ps.x, ps.y - 0.12, "perfect");
+      } else if (e.kind === "perk") {
+        ui.floatText("💕 비상 애교!", ps.x, ps.y - 0.12, "perfect");
       } else {
         act({ t: "itemUse" });
         ui.floatText("💕 애교부리기!", ps.x, ps.y - 0.12, "perfect");
@@ -239,6 +243,20 @@ function onGameEvent(e: GameEvent) {
       sfx.perfect(3);
       ui.floatText("파랑새 마법! 다들 새를 봐요", ps.x, ps.y - 0.14, "perfect");
       track("skill", { kind: "bird", turned: e.turned.length });
+      break;
+    case "perkOffer":
+      haptic("success");
+      sfx.combo();
+      ui.perkOffer(e.offer, game.perks, e.duration);
+      break;
+    case "perkPick":
+      ui.perkPick(e.side);
+      ui.updatePerks(game.perks);
+      if (e.perk) {
+        haptic("confetti");
+        sfx.milestone();
+      }
+      track("perk_pick", { perk: e.perk ?? "", level: e.level, count: game.count });
       break;
     case "themeChange":
       // 멈추지 않고 바로 다음 테마 줄로 이어진다. 안내는 화면 위쪽에 잠깐만 띄운다
@@ -557,6 +575,7 @@ async function showResult() {
     linesCleared: game.linesCleared,
     perfects: game.perfects,
     rainbowRushes: game.rainbowRushes,
+    perks: game.perks,
   });
   const coins = run.ok ? run.coins : 0;
   const best = run.ok && score > prevBest;

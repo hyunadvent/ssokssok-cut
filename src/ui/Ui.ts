@@ -9,6 +9,7 @@ const SKILL_ICONS: Partial<Record<SkillKind, string>> = { shove: shoveIcon };
 import { TUNING, comboMultiplier } from "../config/tuning";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/profile";
 import { THEMES } from "../game/themes";
+import { type PerkId, perkDef, perkLevel, perkMax } from "../game/perks";
 import { titleFor } from "../state/titles";
 import type { Grant } from "../platform/iap";
 
@@ -86,6 +87,10 @@ export class Ui {
   /** 스킬 버튼을 눌렀을 때(main이 연결한다) */
   onSkill: (() => void) | null = null;
   private skillKey = "";
+  private perkChips!: HTMLElement;
+  /** 줄 특전 고르기 카드(고르는 중일 때만) */
+  private perkEl: HTMLElement | null = null;
+  private perkBar: HTMLElement | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -104,7 +109,9 @@ export class Ui {
         </div>
         <div class="rainbow-chip" data-rb hidden><span>무지개</span><span class="rainbow-pips" data-rbp></span></div>
         <div class="skill-chip" data-sk hidden><span class="skill-name" data-skn></span><span class="skill-pips" data-skp></span></div>
+        <div class="perk-chips" data-pk hidden></div>
       </div>`);
+    this.perkChips = this.hud.querySelector("[data-pk]")!;
     this.skillEl = this.hud.querySelector("[data-sk]")!;
     this.rainbowEl = this.hud.querySelector("[data-rb]")!;
     this.rainbowPips = this.hud.querySelector("[data-rbp]")!;
@@ -153,7 +160,10 @@ export class Ui {
   showHud(on: boolean) {
     this.hud.style.display = this.scrim.style.display = on ? "" : "none";
     this.hintL.style.display = this.hintR.style.display = on ? "" : "none";
-    if (!on) this.skillPrompt.hidden = this.skillBtn.hidden = true;
+    if (!on) {
+      this.skillPrompt.hidden = this.skillBtn.hidden = true;
+      this.perkPick(null);
+    }
   }
 
   /** 스킬 캐릭터: 게이지(● 5칸)와 준비됐을 때 안내 */
@@ -161,7 +171,8 @@ export class Ui {
     const skill = g.opts.skill;
     const ready = g.skillReady && (g.phase === "playing" || g.phase === "rush");
     const hasGap = g.gaps.some((x) => x.slot > g.playerSlot);
-    const key = skill ? `${skill}:${g.skillCharge}:${ready}:${g.phase}:${hasGap}` : "";
+    const picking = !!g.perkOffer;
+    const key = skill ? `${skill}:${g.skillCharge}:${ready}:${g.phase}:${hasGap}:${picking}` : "";
     if (key === this.skillKey) return;
     this.skillKey = key;
     this.skillEl.hidden = !skill;
@@ -173,7 +184,8 @@ export class Ui {
     this.skillName.textContent = SKILL_NAMES[skill];
     this.skillPips.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < Math.min(max, g.skillCharge) ? "on" : ""}"></i>`).join("");
     this.skillEl.classList.toggle("ready", ready);
-    const show = ready && g.phase === "playing";
+    // 특전을 고르는 동안은 카드와 겹치지 않게 스킬 버튼·안내를 숨긴다
+    const show = ready && g.phase === "playing" && !picking;
     // 어깨빵 안내 문구는 화면을 가려 띄우지 않는다(스킬 버튼만 뜬다)
     this.skillPrompt.hidden = !show || skill === "shove";
     this.skillPrompt.textContent = skill === "shove" ? "어깨빵 준비! 버튼을 눌러요" : "파랑새 마법 준비! 다음에 이동한 쪽으로 새가 날아가요";
@@ -313,6 +325,12 @@ export class Ui {
     }
     this.updateSkill(g);
     this.updateRainbow(g);
+    if (this.perkEl && g.perkOffer) {
+      const left = g.perkT / TUNING.perkChoiceSec;
+      if (this.perkBar) this.perkBar.style.transform = `scaleX(${Math.round(left * 200) / 200})`;
+      // 처음 잠깐은 연타가 그대로 고르지 않게 입력을 받지 않는다: 그동안 카드를 살짝 흐리게
+      this.perkEl.classList.toggle("lock", TUNING.perkChoiceSec - g.perkT < TUNING.perkInputLockSec);
+    }
     if (this.rushFill && g.phase === "rush") {
       const rk = Math.round(Math.max(0, g.rushT / (g.rushMax || 1)) * 200) / 200;
       if (rk !== P.rush) {
@@ -320,6 +338,58 @@ export class Ui {
         this.rushFill.style.transform = `scaleX(${rk})`;
       }
     }
+  }
+
+  /** 줄 특전 고르기: 화면 아래 왼쪽·오른쪽에 카드 2장. 고르는 동안 게임이 멈추므로 아래쪽을 가려도 된다.
+   *  카드는 터치를 받지 않는다(pointer-events: none) → 화면 왼쪽·오른쪽 절반 터치가 그대로 고르기가 된다 */
+  perkOffer(offer: PerkId[], owned: readonly PerkId[], duration: number) {
+    this.perkEl?.remove();
+    const card = (id: PerkId, cls: string, key: string) => {
+      const d = perkDef(id);
+      const lv = perkLevel(owned, id);
+      const max = perkMax(id);
+      // 단계 점: 이미 가진 단계는 채우고, 이번에 오를 단계는 반짝인다(최대 1단계짜리는 점이 없다)
+      const pips = max > 1 ? `<span class="perk-pips">${Array.from({ length: max }, (_, i) => `<i class="${i < lv ? "on" : i === lv ? "new" : ""}"></i>`).join("")}</span>` : "";
+      const badge = lv > 0 ? `<span class="perk-up">강화</span>` : "";
+      return `<div class="perk-card ${cls}" style="--tint:${d.tint}">
+        <span class="perk-badge"><span class="tf">${d.icon}</span>${badge}</span>
+        <b>${d.name}</b><span class="perk-desc">${d.desc}</span>${pips}
+        <span class="perk-key">${key}</span>
+      </div>`;
+    };
+    const cards = offer.length === 1 ? card(offer[0], "c", "아무 쪽이나 터치") : card(offer[0], "l", "왼쪽 터치") + card(offer[1], "r", "오른쪽 터치");
+    this.perkEl = h(`<div class="perk-pick lock" role="dialog" aria-label="줄 특전 고르기">
+      <div class="perk-head"><span class="tf">🎁</span>줄 특전을 골라요</div>
+      <div class="perk-cards">${cards}</div>
+      <div class="perk-timer"><div></div></div>
+    </div>`);
+    this.perkBar = this.perkEl.querySelector(".perk-timer > div");
+    this.perkEl.dataset.sec = String(duration);
+    this.root.append(this.perkEl);
+  }
+
+  /** 고른 카드를 잠깐 강조하고 닫는다. side가 null이면(시간 초과·새 판) 바로 닫는다 */
+  perkPick(side: "left" | "right" | null) {
+    const el = this.perkEl;
+    this.perkEl = this.perkBar = null;
+    if (!el) return;
+    if (!side) return el.remove();
+    const picked = el.querySelector(".perk-card.c") ?? el.querySelector(side === "left" ? ".perk-card.l" : ".perk-card.r");
+    picked?.classList.add("picked");
+    el.classList.add("done");
+    setTimeout(() => el.remove(), 450);
+  }
+
+  /** HUD의 특전 칸: 고른 특전 아이콘과 단계 */
+  updatePerks(perks: readonly PerkId[]) {
+    const ids = [...new Set(perks)];
+    this.perkChips.hidden = !ids.length;
+    this.perkChips.innerHTML = ids
+      .map((id) => {
+        const lv = perkLevel(perks, id);
+        return `<span class="perk-chip" style="--tint:${perkDef(id).tint}" title="${perkDef(id).name}"><span class="tf">${perkDef(id).icon}</span>${lv > 1 ? `<small>${lv}</small>` : ""}</span>`;
+      })
+      .join("");
   }
 
   /** 무지개 티켓 칸: 1장 이상 모았을 때만 보인다. 늘면 한 번 튕긴다 */

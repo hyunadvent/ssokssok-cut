@@ -1405,3 +1405,291 @@ body {
   from { background-position: 0% 50%; }
   to { background-position: 200% 50%; }
 }
+
+/* ───────── 줄 특전 고르기 ───────── */
+/* 고르는 동안 게임이 멈춘다. 카드는 터치를 받지 않고, 화면 왼쪽·오른쪽 절반 터치가 그대로 고르기가 된다 */
+.perk-pick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--sa-bottom) + 34px);
+  padding: 0 var(--space-3);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  pointer-events: none;
+  word-break: keep-all;
+}
+.perk-pick::before {
+  /* 카드 뒤 아래쪽을 살짝 어둡게 해 배경과 떼어 놓는다 */
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -40px;
+  bottom: calc(-1 * (var(--sa-bottom) + 34px));
+  background: linear-gradient(180deg, rgba(25, 31, 40, 0), rgba(25, 31, 40, 0.45) 45%);
+  z-index: -1;
+  animation: perkFade 0.25s ease-out;
+}
+@keyframes perkFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* 리본 모양 제목 */
+.perk-head {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px var(--space-5) 8px;
+  border-radius: 999px;
+  border: 3px solid var(--color-text-strong);
+  background: linear-gradient(180deg, #ffe066, #ffb400);
+  box-shadow: 0 4px 0 var(--color-text-strong);
+  color: var(--color-text-strong);
+  font-size: var(--font-size-title);
+  font-weight: 700;
+  animation: perkHead 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.perk-head .tf {
+  font-size: 22px;
+  animation: perkWiggle 1.2s ease-in-out infinite;
+}
+@keyframes perkHead {
+  from { transform: scale(0.3) rotate(-6deg); opacity: 0; }
+  to { transform: scale(1) rotate(0); opacity: 1; }
+}
+@keyframes perkWiggle {
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(10deg); }
+}
+
+.perk-cards {
+  display: flex;
+  gap: var(--space-4);
+  padding-top: 26px; /* 카드 위로 튀어나온 아이콘 자리 */
+}
+.perk-card {
+  --tilt: 0deg;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 36px var(--space-2) var(--space-2);
+  border-radius: 22px;
+  border: 3px solid var(--color-text-strong);
+  background:
+    radial-gradient(circle at 18% 22%, rgba(255, 255, 255, 0.9) 0 3px, transparent 4px),
+    radial-gradient(circle at 84% 34%, rgba(255, 255, 255, 0.8) 0 2px, transparent 3px),
+    linear-gradient(180deg, #fffef8 0%, var(--tint, #fff3c4) 100%);
+  box-shadow: 0 5px 0 var(--color-text-strong);
+  color: var(--color-text-strong);
+  text-align: center;
+  transform: rotate(var(--tilt));
+  animation: perkCardIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease-out, filter 0.2s ease-out;
+}
+.perk-card.l {
+  --tilt: -3deg;
+}
+.perk-card.r {
+  --tilt: 3deg;
+  animation-delay: 0.08s;
+}
+.perk-card.c {
+  flex: 0 1 62%;
+  margin: 0 auto;
+}
+@keyframes perkCardIn {
+  from { transform: translateY(60px) scale(0.6) rotate(var(--tilt)); opacity: 0; }
+  to { transform: translateY(0) scale(1) rotate(var(--tilt)); opacity: 1; }
+}
+
+/* 카드 위로 반쯤 튀어나온 동그란 아이콘 */
+.perk-badge {
+  position: absolute;
+  top: -28px;
+  left: 50%;
+  width: 58px;
+  height: 58px;
+  margin-left: -29px;
+  border-radius: 50%;
+  border: 3px solid var(--color-text-strong);
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--tint, #fff3c4) 70%);
+  box-shadow: 0 3px 0 var(--color-text-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  line-height: 1;
+}
+.perk-badge > .tf {
+  animation: perkBob 1.4s ease-in-out infinite;
+}
+.perk-card.r .perk-badge > .tf {
+  animation-delay: -0.7s;
+}
+@keyframes perkBob {
+  0%, 100% { transform: translateY(1px) scale(1); }
+  50% { transform: translateY(-3px) scale(1.08); }
+}
+/* 이미 가진 특전: 단계가 오른다는 작은 딱지 */
+.perk-up {
+  position: absolute;
+  right: -14px;
+  top: -6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 2px solid var(--color-text-strong);
+  background: #ff6b6b;
+  color: #fff;
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.perk-card b {
+  font-size: var(--font-size-body);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.perk-desc {
+  font-size: var(--font-size-body-small);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-text-default);
+}
+.perk-pips {
+  display: flex;
+  gap: 5px;
+  margin-top: 4px;
+}
+.perk-pips i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--color-text-strong);
+  background: #fff;
+}
+.perk-pips i.on {
+  background: #ffb400;
+}
+.perk-pips i.new {
+  background: #ffe066;
+  animation: perkPip 0.7s ease-in-out infinite;
+}
+@keyframes perkPip {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.35); }
+}
+/* 어느 쪽을 누르면 되는지 */
+.perk-key {
+  margin-top: auto;
+  padding: 2px var(--space-3);
+  border-radius: 999px;
+  background: rgba(25, 31, 40, 0.82);
+  color: #fff;
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+}
+.perk-card:not(:has(.perk-pips)) .perk-key {
+  margin-top: auto;
+}
+.perk-card b + .perk-desc {
+  margin-bottom: var(--space-1);
+}
+
+/* 처음 잠깐(입력 잠금)은 흐리고 작게 */
+.perk-pick.lock .perk-card {
+  filter: saturate(0.5) brightness(0.92);
+}
+.perk-pick.lock .perk-key {
+  opacity: 0;
+}
+
+/* 고른 순간: 고른 카드는 통통 튀며 커지고, 다른 카드는 아래로 빠진다 */
+.perk-pick.done::before,
+.perk-pick.done .perk-head,
+.perk-pick.done .perk-timer {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.perk-pick.done .perk-card {
+  opacity: 0;
+  transform: translateY(40px) scale(0.8) rotate(var(--tilt));
+}
+.perk-pick.done .perk-card.picked {
+  opacity: 1;
+  transform: translateY(-14px) scale(1.1) rotate(0deg);
+  box-shadow: 0 5px 0 var(--color-text-strong), 0 0 0 4px #fff, 0 0 28px 6px rgba(255, 210, 60, 0.95);
+}
+.perk-pick.done .perk-card.picked .perk-key {
+  opacity: 0;
+}
+
+.perk-timer {
+  height: 12px;
+  margin: 0 var(--space-4);
+  border-radius: 999px;
+  border: 2px solid var(--color-text-strong);
+  background: rgba(255, 255, 255, 0.7);
+  overflow: hidden;
+}
+.perk-timer > div {
+  height: 100%;
+  border-radius: 999px;
+  background: repeating-linear-gradient(-45deg, #ffd43b 0 8px, #ffb400 8px 16px);
+  transform-origin: left center;
+}
+
+/* HUD: 이번 판에 고른 특전(동그란 스티커) */
+.perk-chips {
+  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.perk-chips[hidden] {
+  display: none;
+}
+.perk-chip {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid var(--color-text-strong);
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--tint, #fff3c4) 75%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1;
+  animation: perkChipIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.perk-chip small {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 999px;
+  border: 2px solid var(--color-text-strong);
+  background: #ffb400;
+  color: var(--color-text-strong);
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+@keyframes perkChipIn {
+  from { transform: scale(0); }
+  to { transform: scale(1); }
+}

@@ -1,0 +1,83 @@
+import { TUNING } from "../config/tuning";
+import type { Rng } from "./rng";
+
+/**
+ * 줄 특전: 줄에 도착할 때마다 2장 중 하나를 골라 이번 판 동안 갖는다.
+ * 같은 특전을 다시 고르면 단계가 오른다(최대 단계까지). 효과 크기는 tuning.json의 perks.
+ */
+export type PerkId = "calm" | "eagle" | "stamina" | "lucky" | "golden" | "combo" | "patience" | "phone" | "spare";
+
+export interface PerkDef {
+  id: PerkId;
+  icon: string;
+  name: string;
+  /** 1단계 효과를 짧게(카드 한 줄) */
+  desc: string;
+  /** 카드·HUD 칩 바탕색(파스텔) */
+  tint: string;
+}
+
+const v = (id: PerkId) => TUNING.perks[id].value;
+
+export const PERKS: PerkDef[] = [
+  { id: "calm", icon: "🍵", name: "침착함", desc: `눈치 바가 ${Math.round(v("calm") * 100)}% 느리게 차요`, tint: "#d8f5c8" },
+  { id: "eagle", icon: "🦅", name: "매의 눈", desc: `Perfect 시간 +${v("eagle")}초`, tint: "#ffe2b8" },
+  { id: "stamina", icon: "🦵", name: "튼튼한 다리", desc: `모든 질주 +${v("stamina")}초`, tint: "#ffd6d6" },
+  { id: "lucky", icon: "🌈", name: "무지개 행운", desc: `무지개 티켓이 ${Math.round(v("lucky") * 100)}%p 더 자주`, tint: "#e6dcff" },
+  { id: "golden", icon: "🎫", name: "황금 냄새", desc: `황금 티켓이 ${v("golden")}명 빨리 와요`, tint: "#fff0a8" },
+  { id: "combo", icon: "⚡", name: "콤보 달인", desc: `Perfect ${TUNING.comboRushStreak - v("combo")}연속이면 질주`, tint: "#fff3c4" },
+  { id: "patience", icon: "⏳", name: "느긋한 줄", desc: `틈이 ${v("patience")}초 늦게 닫혀요`, tint: "#d4ecff" },
+  { id: "phone", icon: "📱", name: "폰 삼매경", desc: `폰 보는 사람이 ${Math.round(v("phone") * 100)}%p 늘어요`, tint: "#d9f3f0" },
+  { id: "spare", icon: "💕", name: "비상 애교", desc: "한 번 들켜도 봐줘요", tint: "#ffdcec" },
+];
+
+export const PERK_IDS = PERKS.map((p) => p.id);
+
+export function perkDef(id: PerkId): PerkDef {
+  return PERKS.find((p) => p.id === id)!;
+}
+
+export function perkMax(id: PerkId): number {
+  return TUNING.perks[id].max;
+}
+
+/** 고른 특전 목록에서 단계 수 */
+export function perkLevel(perks: readonly string[], id: PerkId): number {
+  let n = 0;
+  for (const p of perks) if (p === id) n++;
+  return Math.min(n, perkMax(id));
+}
+
+/** 아직 최대 단계가 아닌 특전 중에서 서로 다른 2장(남은 게 적으면 그만큼) */
+export function rollPerkOffer(rng: Rng, perks: readonly PerkId[]): PerkId[] {
+  const pool = PERK_IDS.filter((id) => perkLevel(perks, id) < perkMax(id));
+  const out: PerkId[] = [];
+  while (out.length < 2 && pool.length) out.push(pool.splice(Math.floor(rng.next() * pool.length), 1)[0]);
+  return out;
+}
+
+/** 서버가 받은 특전 목록을 확인한다: 아는 특전이고, 최대 단계를 넘지 않고, 줄 도착 횟수보다 많지 않아야 한다 */
+export function validPerks(perks: unknown, linesCleared: number): perks is PerkId[] {
+  if (!Array.isArray(perks) || perks.length > linesCleared) return false;
+  for (const p of perks) if (typeof p !== "string" || !(PERK_IDS as string[]).includes(p)) return false;
+  return PERK_IDS.every((id) => perks.filter((p) => p === id).length <= perkMax(id));
+}
+
+/**
+ * 한 판 질주로 제친 인원의 상한(게임의 isScorePlausible과 서버 checkRun이 같이 쓴다).
+ * 황금 티켓은 줄마다 200명, 콤보 질주는 1번에 comboRushMaxBlast명, 무지개 질주는 1번에 rainbowRushMaxBlast명.
+ * 특전: 튼튼한 다리는 질주 1번마다, 황금 냄새는 줄마다 더 인정한다.
+ */
+export function rushAllowance(linesCleared: number, perfects: number, rainbowRushes: number, perks: readonly string[]): number {
+  const streak = Math.max(2, TUNING.comboRushStreak - TUNING.perks.combo.value * perkLevel(perks, "combo"));
+  const lines = linesCleared + 1;
+  const combos = Math.floor(perfects / streak);
+  const rushes = lines + combos + rainbowRushes;
+  return (
+    lines * 200 +
+    combos * TUNING.comboRushMaxBlast +
+    rainbowRushes * TUNING.rainbowRushMaxBlast +
+    perkLevel(perks, "stamina") * TUNING.perkStaminaMaxBlast * rushes +
+    perkLevel(perks, "golden") * TUNING.perkGoldenMaxBlast * lines
+  );
+}
