@@ -24,3 +24,6 @@ dist-ssr
 *.sw?
 
 *.ait
+
+# 로컬 빌드 전용 환경 파일(서버 주소 등). GitHub Pages 알파 빌드에는 넣지 않는다
+*.local
