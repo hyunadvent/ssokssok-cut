@@ -148,8 +148,8 @@ check("환불 주문 거부", res[16].ok === false && res[16].reason === "status
 check("프로모션 기록", res[17].ok === true && p1.dailyPromoDone === true);
 check("오래된 오늘의 줄 날짜 거부", res[18].ok === false && res[18].reason === "bad_date", res[18]);
 check("모르는 작업 거부", res[19].ok === false && res[19].reason === "unknown_op");
-// 20000 + 30 - 300 - 400 - 60 + 50
-check("코인 계산", p1.coins === 19320, p1.coins);
+// 20000 + 30 - 3000 - 400 - 60 + 50
+check("코인 계산", p1.coins === 16620, p1.coins);
 check("해금: 판다·마법사(결제), 고양이는 결제 sku를 믿지 않음 확인", p1.unlocked.includes("panda") && p1.unlocked.includes("wizard"), p1.unlocked);
 check("아이템 3→2→3", p1.phoneItems === 3, p1.phoneItems);
 check("최고 기록 갱신은 타당한 판만", p1.bestCount === 40 && p1.bestScore === 121, [p1.bestCount, p1.bestScore]);
@@ -160,7 +160,7 @@ check("주문 조회 경로·x-anon-key(교환 받은 키)", os && os.url === "h
 
 // 같은 작업 다시 보내기(재전송): 결과 같고 코인 그대로
 r = await call("POST", "/v1/sync", { token: alice, body: { ops: ops1.slice(0, 13) } });
-check("재전송 멱등", r.status === 200 && r.json.profile.coins === 19320 && r.json.results[0].ok === true && r.json.results[1].reason === "too_fast", r.json.profile.coins);
+check("재전송 멱등", r.status === 200 && r.json.profile.coins === 16620 && r.json.results[0].ok === true && r.json.results[1].reason === "too_fast", r.json.profile.coins);
 
 // 재시도 주문이 나중에 완료됨: 같은 주문 번호 다른 상태는 가짜에서 표현이 다르므로 새 주문으로 확인
 r = await call("POST", "/v1/sync", { token: alice, body: { ops: [op({ t: "iap", orderId: "fake:PAYMENT_COMPLETED:ssokssok.remove_ads:anon-alice", sku: "x" })] } });
@@ -171,7 +171,7 @@ const big = [];
 for (let i = 0; i < 30; i++) big.push(op({ t: "run", mode: "normal", score: 300, count: 200, rushCount: 0, playTime: 60, linesCleared: 3, perfects: 0 }));
 r = await call("POST", "/v1/sync", { token: alice, body: { ops: big } });
 const capped = r.json.results.filter((x) => x.reason === "daily_coin_cap").length;
-check("하루 판 코인 상한 5000", r.json.profile.coins === 19320 + 4970 && capped > 0, [r.json.profile.coins, capped]);
+check("하루 판 코인 상한 5000", r.json.profile.coins === 16620 + 4970 && capped > 0, [r.json.profile.coins, capped]);
 
 r = await call("POST", "/v1/sync", { token: alice, body: { ops: new Array(101).fill(0).map(() => op({ t: "seenRules" })) } });
 check("한 번에 100개 초과 거부", r.status === 400);
@@ -189,7 +189,7 @@ check("bob 코인 없이 구매 거부", r.json.results[0].reason === "not_enoug
 
 // ── 다시 로그인하면 같은 사용자 ──
 r = await call("POST", "/v1/auth", { body: { code: "test:alice:2" } });
-check("재로그인 같은 사용자·이전 완료", r.json.userId === aliceId && r.json.needsMigration === false && r.json.profile.coins === 24290, r.json.profile?.coins);
+check("재로그인 같은 사용자·이전 완료", r.json.userId === aliceId && r.json.needsMigration === false && r.json.profile.coins === 21590, r.json.profile?.coins);
 
 // ── CORS ──
 r = await call("OPTIONS", "/v1/sync", { headers: { "Access-Control-Request-Method": "POST" } });
@@ -231,7 +231,7 @@ check("X-Admin-Request 없는 POST 거부", r.status === 400);
 r = await A("POST", `/users/${aliceId}/coins`, { delta: 100 });
 check("사유 없는 지급 거부", r.status === 400 && r.json.error === "reason_required");
 r = await A("POST", `/users/${aliceId}/coins`, { delta: -100, reason: "테스트 회수" });
-check("코인 회수", r.status === 200 && r.json.profile.coins === 24190 && r.json.audit.length === 1, r.json.profile?.coins);
+check("코인 회수", r.status === 200 && r.json.profile.coins === 21490 && r.json.audit.length === 1, r.json.profile?.coins);
 r = await A("POST", `/users/${aliceId}/coins`, { delta: -999999, reason: "x" });
 check("잔액 음수 거부", r.json.error === "negative_balance");
 r = await A("POST", `/users/${bobId}/grant`, { kind: "character", id: "wizard" });
