@@ -13,7 +13,7 @@
     "ALLOWED_ORIGINS": "https://ssokssok-cut.apps.tossmini.com,https://ssokssok-cut.private-apps.tossmini.com",
     // Cloudflare Access 팀 도메인과 백오피스 애플리케이션 AUD 태그(콘솔에서 확인해 넣는다)
     "ACCESS_TEAM_DOMAIN": "https://ssokssok-cut.cloudflareaccess.com",
-    "ACCESS_AUD": "",
+    "ACCESS_AUD": "ff7f370794f76e576a0d23ff1931628d6c454bdcb2f9ddc835841e26a29be99e",
     // 백오피스를 쓸 수 있는 관리자 이메일(쉼표 구분). 비우면 Access 정책만 따른다
     "ADMIN_EMAILS": ""
   },
