@@ -29,6 +29,18 @@
         "dev"
       ],
       "port": 5290
+    },
+    {
+      "name": "dev-rainbow",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5284",
+        "--strictPort",
+        "--bypass-lock"
+      ],
+      "port": 5284
     }
   ]
 }
