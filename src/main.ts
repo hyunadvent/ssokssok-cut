@@ -507,7 +507,7 @@ function showGameOver() {
         ui.closeScreen();
         screen = "play";
         bgm.play(false);
-        ui.flashBanner("다시 시작!", TUNING.reviveNoGapSec * 1000 + 300);
+        ui.flashBanner("다시 시작!", TUNING.reviveNoGapSec * 1000); // 틈·눈치 바가 멈춘 1초 동안만 보인다
       } else {
         // 보상 없이 닫혔거나 광고를 못 띄웠으면 이유를 알려 주고 결과 화면으로 넘어간다(토스트라 화면을 막지 않는다)
         ui.toast(r.shown ? "광고를 끝까지 보지 않아 이어하기가 적용되지 않았어요" : "광고를 불러오지 못해 이어하기가 적용되지 않았어요", 3200);

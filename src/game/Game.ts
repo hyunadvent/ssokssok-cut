@@ -184,6 +184,8 @@ export class Game {
   pardonsUsed: PardonKind[] = [];
   /** 애교 중 남은 시간: 이 동안은 틈이 없고, 눈치 바가 0에서 멈추며, 입력을 받지 않는다 */
   pardonT = 0;
+  /** 이어하기 직후 남은 숨 돌릴 시간: 이 동안은 새 틈이 생기지 않고 눈치 바도 0에서 오르지 않는다 */
+  reviveT = 0;
 
   /** 스킬 게이지: 마지막으로 스킬을 쓰거나 놓친 뒤 틈으로 이동한 횟수 */
   skillCharge = 0;
@@ -662,6 +664,7 @@ export class Game {
     this.overBy = null;
     this.phase = "playing";
     this.spawnT = TUNING.reviveNoGapSec; // 광고에서 돌아와 숨 돌릴 틈(기본 1초)은 새 틈이 생기지 않는다
+    this.reviveT = TUNING.reviveNoGapSec; // 같은 시간 동안 눈치 바도 멈춘다
     this.emit({ type: "revive" });
     return true;
   }
@@ -746,8 +749,11 @@ export class Game {
       }
     }
 
-    // 눈치 바
-    if (this.nunchiActive) {
+    // 눈치 바(이어하기 직후 reviveT 동안은 0에서 멈춘다)
+    if (this.reviveT > 0) {
+      this.reviveT = Math.max(0, this.reviveT - dt);
+      this.nunchi = 0;
+    } else if (this.nunchiActive) {
       this.nunchi += dt / nunchiFillSec(this.count, this.opts.nunchiSlow);
       if (this.nunchi >= 1) {
         this.nunchi = 1;
