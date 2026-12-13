@@ -366,6 +366,7 @@ export class World {
     phone: World.hintMat("phone"),
   };
   static readonly HINT_GAPS = 3;
+  private hintsOn = true;
   private hemi = new THREE.HemisphereLight(0xfff6ee, 0xc7b3c9, 1.55);
   private sun = new THREE.DirectionalLight(0xfff0dc, 1.55);
   private fill = new THREE.DirectionalLight(0xe6efff, 0.55);
@@ -543,18 +544,57 @@ export class World {
    * 판정자가 보는 쪽의 반대편, 휴대폰을 보면 양쪽 다. 표시가 없으면 null.
    */
   tapGuide(): Side | "both" | null {
+    return this.guideTarget()?.guide ?? null;
+  }
+
+  private guideTarget(): { slot: number; guide: Side | "both" } | null {
     const g = this.game;
-    if (!g || g.phase !== "playing" || this.caughtSide) return null;
+    if (!g || g.phase !== "playing" || this.caughtSide || this.moveT < 1) return null;
     const target = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
     if (!target) return null;
     const sp = this.hintSprites.get(target.id);
     if (!sp || !sp.visible) return null;
     const judge = g.persons.get(target.slot - 1);
     if (!judge || judge.nextGaze) return null; // 곧 고개를 돌릴 때는 섣불리 알려 주지 않는다
-    if (judge.gaze === "phone") return "both";
-    if (judge.gaze === "left") return "right";
-    if (judge.gaze === "right") return "left";
+    if (judge.gaze === "phone") return { slot: target.slot, guide: "both" };
+    if (judge.gaze === "left") return { slot: target.slot, guide: "right" };
+    if (judge.gaze === "right") return { slot: target.slot, guide: "left" };
     return null;
+  }
+
+  /**
+   * 튜토리얼 이동 화살표: 플레이어가 누를 쪽으로 비켜 나가 틈 뒷사람 옆을 지나 틈으로 들어가는 길을
+   * 화면 좌표(0..1) 점 네 개로 돌려준다. 휴대폰을 보면 양쪽 길을 다 돌려준다
+   */
+  guidePaths(): { x: number; y: number }[][] {
+    const t = this.guideTarget();
+    if (!t) return [];
+    const sides: Side[] = t.guide === "both" ? ["left", "right"] : [t.guide];
+    const gz = slotZ(t.slot);
+    const y = 0.06;
+    const pr = (x: number, z: number) => {
+      const v = tmpV.set(x, y, z).project(this.camera);
+      return { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
+    };
+    return sides.map((side) => {
+      const s = side === "left" ? -1 : 1;
+      return [pr(this.px + s * 0.25, this.pz - 0.2), pr(s * 1.0, this.pz - SP * 0.7), pr(s * 1.0, gz + SP * 0.55), pr(0, gz)];
+    });
+  }
+
+  /** 튜토리얼 안내 단계(1..3). 안내할 틈이 다 지나갔으면 null */
+  tutorialStep(): number | null {
+    if (!this.hintsOn) return null;
+    if (this.hintCount >= World.HINT_GAPS && this.hintSprites.size === 0 && this.hintGapIds.size === 0) return null;
+    return Math.min(World.HINT_GAPS, Math.max(1, this.hintCount - this.hintSprites.size - this.hintGapIds.size + 1));
+  }
+
+  /** 튜토리얼 끄기: 눈 아이콘을 바로 거두고, 이후 틈에도 띄우지 않는다 */
+  setHints(on: boolean) {
+    this.hintsOn = on;
+    if (on) return;
+    for (const [id, sp] of this.hintSprites) this.dropHint(id, sp);
+    this.hintGapIds.clear();
   }
 
   private dropHint(id: number, sp: THREE.Sprite) {
@@ -765,7 +805,7 @@ export class World {
   private onEvent(e: GameEvent) {
     switch (e.type) {
       case "gapSpawn":
-        if (this.hintCount < World.HINT_GAPS) {
+        if (this.hintsOn && this.hintCount < World.HINT_GAPS) {
           this.hintCount++;
           this.hintGapIds.add(e.gap.id);
         }

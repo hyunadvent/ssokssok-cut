@@ -11,6 +11,7 @@ import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/
 import { THEMES } from "../game/themes";
 import { type PerkId, perkDef, perkLevel, perkMax } from "../game/perks";
 import { titleFor } from "../state/titles";
+import { isTutorialOff } from "../state/tutorial";
 import type { Grant } from "../platform/iap";
 
 export interface TitleOptions {
@@ -455,12 +456,83 @@ export class Ui {
     this.rushFill = null;
   }
 
+  /** 튜토리얼 끄기 체크박스를 바꿨을 때(off=true면 끔) */
+  onTutorialToggle?: (off: boolean) => void;
+  private tutStepEl: HTMLElement | null = null;
+  private tutStepN = 0;
+
   showTutorial(on: boolean) {
     this.tutorial?.remove();
     this.tutorial = null;
+    this.tutStepEl = null;
+    this.tutStepN = 0;
     if (!on) return;
-    this.tutorial = h(`<div class="tutorial">틈 뒷사람이 <b>보는 쪽의 반대편</b>을 눌러 쏙 끼어드세요.<br/>눈 아이콘이 그 사람이 보는 쪽이에요. 초록으로 빛나는 자리는 어느 쪽이든 안전해요.</div>`);
+    this.tutorial = h(`
+      <div class="tutorial">
+        <p class="tut-text">틈 뒷사람이 <b>보는 쪽의 반대편</b>으로 돌아 들어가요. 화살표를 따라가세요.</p>
+        <div class="tut-row">
+          <span class="tut-step">처음 3명 안내 · <b data-ts>1</b>/3</span>
+          <label class="tut-off"><input type="checkbox" data-to /><span>튜토리얼 끄기</span></label>
+        </div>
+      </div>`);
+    this.tutStepEl = this.tutorial.querySelector("[data-ts]");
+    const cb = this.tutorial.querySelector<HTMLInputElement>("[data-to]")!;
+    cb.addEventListener("change", () => {
+      if (!cb.checked) return;
+      this.onTutorialToggle?.(true);
+      this.showTutorial(false);
+    });
     this.root.append(this.tutorial);
+  }
+
+  /** 튜토리얼 안내 단계(1..3)를 갱신한다 */
+  tutorialStep(n: number) {
+    if (!this.tutStepEl || n === this.tutStepN) return;
+    this.tutStepN = n;
+    this.tutStepEl.textContent = String(n);
+  }
+
+  get tutorialShown() {
+    return this.tutorial !== null;
+  }
+
+  private pathSvg: SVGSVGElement | null = null;
+  private pathKey = "";
+
+  /** 튜토리얼 이동 화살표: 화면 좌표(0..1) 점 네 개짜리 길을 곡선 화살표로 그린다(빈 배열이면 끈다) */
+  guidePath(paths: { x: number; y: number }[][]) {
+    if (!this.pathSvg) {
+      const ns = "http://www.w3.org/2000/svg";
+      this.pathSvg = document.createElementNS(ns, "svg");
+      this.pathSvg.setAttribute("class", "guide-path");
+      this.pathSvg.setAttribute("aria-hidden", "true");
+      this.root.insertBefore(this.pathSvg, this.hud);
+    }
+    if (!paths.length) {
+      if (this.pathKey !== "") {
+        this.pathKey = "";
+        this.pathSvg.innerHTML = "";
+      }
+      return;
+    }
+    const w = this.root.clientWidth;
+    const ht = this.root.clientHeight;
+    const P = (p: { x: number; y: number }) => [Math.round(p.x * w), Math.round(p.y * ht)] as const;
+    let out = "";
+    for (const pts of paths) {
+      const [a, b, c, d] = pts.map(P);
+      const m = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
+      const path = `M${a[0]} ${a[1]} Q${b[0]} ${b[1]} ${m[0]} ${m[1]} Q${c[0]} ${c[1]} ${d[0]} ${d[1]}`;
+      // 끝 화살촉: 마지막 곡선의 끝 접선(c→d) 방향
+      const ang = Math.atan2(d[1] - c[1], d[0] - c[0]);
+      const L = 16;
+      const tip = (k: number) => `${Math.round(d[0] + Math.cos(ang + k) * -L)},${Math.round(d[1] + Math.sin(ang + k) * -L)}`;
+      const head = `${d[0] + Math.round(Math.cos(ang) * 4)},${d[1] + Math.round(Math.sin(ang) * 4)} ${tip(0.55)} ${tip(-0.55)}`;
+      out += `<path class="gp-under" d="${path}"/><path class="gp-line" d="${path}"/><polygon class="gp-head" points="${head}"/>`;
+    }
+    if (out === this.pathKey) return;
+    this.pathKey = out;
+    this.pathSvg.innerHTML = out;
   }
 
   // ───────── 화면 ─────────
@@ -495,7 +567,7 @@ export class Ui {
         <div class="logo">쏙쏙 새치기</div>
         <div class="tagline">틈을 노려 쏙! 들키면 끝!</div>
         <div class="spacer"></div>
-        <div class="card">
+        <div class="card title-card">
           <div class="chars">
             <button class="icon-btn" data-prev aria-label="이전 캐릭터">${chevronLeft}</button>
             <div class="char-info"><b data-name></b><span data-desc></span></div>
@@ -528,7 +600,7 @@ export class Ui {
             <button class="btn secondary" data-daily>오늘의 줄</button>
             <button class="btn secondary" data-rank>랭킹 보기</button>
           </div>
-          <p style="margin-top:8px" data-best></p>
+          <p class="title-best" data-best></p>
           <button class="link-btn" data-adfree></button>
         </div>
       </div>`),
@@ -779,12 +851,15 @@ export class Ui {
             <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>초록으로 빛나면 어느 쪽이든 안전해요</b><p>틈 뒷사람이 휴대폰을 보고 있어서 못 봐요.</p></div></li>
             <li><span class="rule-ico">${RULE_ICONS.bar}</span><div><b>눈치 바가 차기 전에 또 새치기하세요</b><p>첫 새치기 뒤로 눈치 바가 차요. 가득 차면 뒷사람들에게 붙잡혀요.</p></div></li>
           </ol>
-          <p class="rules-note">처음 세 틈은 눈 아이콘으로 보는 방향을 알려 드려요.</p>
+          <p class="rules-note">처음 세 틈은 눈 아이콘과 화살표로 돌아갈 길을 알려 드려요.</p>
+          <label class="tut-off rules-tut"><input type="checkbox" data-to ${isTutorialOff() ? "checked" : ""} /><span>튜토리얼 끄기</span></label>
           <button class="btn" data-ok></button>
         </div>
       </div>`);
     const ok = el.querySelector("[data-ok]") as HTMLButtonElement;
     ok.textContent = cta;
+    const cb = el.querySelector<HTMLInputElement>("[data-to]")!;
+    cb.addEventListener("change", () => this.onTutorialToggle?.(cb.checked));
     ok.addEventListener(
       "click",
       () => {

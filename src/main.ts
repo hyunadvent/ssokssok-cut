@@ -10,6 +10,7 @@ import { THEMES } from "./game/themes";
 import { nextTitle, titleFor } from "./state/titles";
 import { rollDaily, today, type DailyInfo } from "./state/daily";
 import { bgm, isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
+import { isTutorialOff, setTutorialOff } from "./state/tutorial";
 import {
   AD_IDS,
   PROMOTIONS,
@@ -105,13 +106,16 @@ function checkGoals() {
   }
 }
 
+/** 이번 판 새치기 횟수(튜토리얼 안내 단계 표시용) */
+let tutCuts = 0;
+
 function onGameEvent(e: GameEvent) {
   const ps = world.playerScreen();
   switch (e.type) {
     case "cut": {
+      tutCuts++;
       // 문구는 착지한 플레이어 머리 위에 띄운다. 카메라가 따라온 뒤의 화면 좌표라 앞사람·눈치 바를 가리지 않는다
       const land = world.restScreen(1.75);
-      ui.showTutorial(false); // 안내는 첫 새치기에 성공할 때까지 남긴다
       haptic(e.perfect ? "success" : "tickMedium");
       const streak = game.perfectStreak;
       sfx.cut(streak);
@@ -315,6 +319,11 @@ function useSkill() {
   }
 }
 ui.onSkill = useSkill;
+ui.onTutorialToggle = (off) => {
+  setTutorialOff(off);
+  world.setHints(!off);
+  if (off) ui.showTutorial(false);
+};
 
 function press(side: Side) {
   tap(side);
@@ -455,7 +464,9 @@ function startPlay() {
   lastMult = 1;
   ui.speedLines(false);
   ui.showHud(true);
-  ui.showTutorial(profile.runs < 3);
+  world.setHints(!isTutorialOff());
+  tutCuts = 0;
+  ui.showTutorial(!isTutorialOff()); // 처음 세 틈을 안내하는 동안 남긴다
   preloadAd(AD_IDS.rewardedContinue);
   preloadAd(AD_IDS.rewardedDouble);
   if (mode === "daily") {
@@ -720,6 +731,12 @@ function frame(now: number) {
     world.update(wdt, sdt); // 플레이어 이동은 멈춤·슬로 없이 바로 보이게
     if (screen === "play" || screen === "over") ui.update(game);
     ui.tapGuide(screen === "play" && countT <= 0 ? world.tapGuide() : null);
+    ui.guidePath(screen === "play" && countT <= 0 && !isTutorialOff() ? world.guidePaths() : []);
+    if (ui.tutorialShown && screen === "play") {
+      const st = world.tutorialStep();
+      if (st === null) ui.showTutorial(false);
+      else ui.tutorialStep(Math.min(3, tutCuts + 1));
+    }
     // 첫 새치기 전 마지막 5초는 마감 카운트를 띄운다
     const left = screen === "play" ? game.firstMoveLeft : null;
     ui.deadline(left !== null && left <= 5 ? Math.ceil(left) : null);

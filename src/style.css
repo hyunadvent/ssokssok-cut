@@ -335,20 +335,106 @@ body {
 }
 
 .tutorial {
-  /* 틈은 화면 위·가운데에 생기므로 안내는 아래쪽에 둔다 */
+  /* 틈은 화면 위·가운데에 생기므로 안내는 아래쪽에 둔다. 체크박스 줄이 늘어도 위로 커지지 않게 여백을 줄였다 */
   position: absolute;
   left: 50%;
-  bottom: calc(max(var(--sa-bottom), 34px) + var(--space-3));
+  bottom: calc(max(var(--sa-bottom), 34px) + var(--space-2));
   transform: translateX(-50%);
-  width: min(86%, 340px);
+  width: min(90%, 360px);
   text-align: center;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3) 0;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
   color: var(--color-text-strong);
-  font-size: var(--font-size-body-small);
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.tut-text {
+  margin: 0;
+}
+
+.tut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.tut-step {
+  color: var(--color-text-subtle);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tut-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--color-text-default);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tut-off input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--brand-primary);
+}
+
+.rules-tut {
+  display: flex;
+  justify-content: center;
+  margin: calc(var(--space-2) * -1) 0 var(--space-1);
+}
+
+/* 튜토리얼 이동 화살표: 누를 쪽으로 비켜 나가 틈으로 들어가는 길 */
+.guide-path {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.guide-path .gp-under {
+  fill: none;
+  stroke: var(--brand-primary);
+  stroke-width: 11;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+
+.guide-path .gp-line {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 2 12;
+  animation: gpFlow 0.6s linear infinite;
+}
+
+.guide-path .gp-head {
+  fill: #fff;
+  stroke: var(--brand-primary);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+@keyframes gpFlow {
+  to {
+    stroke-dashoffset: -14;
+  }
 }
 
 /* ───────── 화면(타이틀·결과) ───────── */
@@ -1692,4 +1778,36 @@ body {
 @keyframes perkChipIn {
   from { transform: scale(0); }
   to { transform: scale(1); }
+}
+
+/* ───────── 타이틀 카드: 폰에서 카드가 커져 캐릭터가 작아 보이지 않게 여백을 줄인다 ───────── */
+.screen:has(.title-card) {
+  padding-bottom: calc(max(var(--sa-bottom), 34px) + var(--space-1));
+}
+
+.card.title-card {
+  padding: var(--space-3) var(--space-4) var(--space-2);
+}
+
+.title-card .chars {
+  margin-bottom: 0;
+}
+
+.title-card .item-row {
+  gap: 6px;
+  margin: var(--space-1) 0;
+  padding: 6px var(--space-3) var(--space-2);
+}
+
+.title-card .btn {
+  min-height: 48px;
+}
+
+.title-card .btn-row .btn {
+  min-height: 44px;
+}
+
+.title-best {
+  margin: var(--space-2) 0 0;
+  text-align: center;
 }
