@@ -1839,3 +1839,14 @@ body {
 .title-bonus b {
   color: var(--color-text-strong);
 }
+
+/* 받은 코인 중 칭호 효과로 더 받은 몫 */
+.stat .stat-bonus {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 700;
+  color: #b7791f;
+  word-break: keep-all;
+}

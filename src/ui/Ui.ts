@@ -762,7 +762,7 @@ export class Ui {
           <div class="stats three">
             <div class="stat"><b data-count></b><span>새치기</span></div>
             <div class="stat"><b data-perf></b><span>Perfect</span></div>
-            <div class="stat"><b data-coins></b><span>받은 코인</span></div>
+            <div class="stat"><b data-coins></b><span>받은 코인</span>${opts.titleBonus && opts.titleBonus.coins > 0 ? `<em class="stat-bonus">칭호 보너스 +${fmt(opts.titleBonus.coins)}</em>` : ""}</div>
           </div>
           ${opts.titleBonus ? '<div class="title-bonus" data-tb></div>' : ""}
           <div class="summary" data-sum></div>
