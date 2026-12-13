@@ -50,6 +50,12 @@ PWABuilder Windows 패키지 입력값:
 - App name: `쏙쏙 새치기`, Language: `ko`
 - App version `1.0.1`, Classic package version `1.0.0` (클래식 버전이 앱 버전보다 낮아야 한다)
 
+### 진행 상황
+
+- 2026-12-14: 인증을 위해 제출함(Submission 1, 패키지 v1.0.1.0 msixbundle 하나, 데스크톱만).
+- IARC 미리 보기: 한국 GRAC 전체이용가(대화형 요소: 인게임 구매). 브라질만 14(유료 결제 일괄 규정).
+- 다음: 인증 통과 → 자동 게시 → 게임물관리위원회 조회 → 앱인토스 콘솔 '스토어 링크' 입력(5절).
+
 ## 3. 제출 항목 (Partner Center)
 
 | 항목 | 넣을 것 |
