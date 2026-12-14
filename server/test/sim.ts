@@ -101,4 +101,20 @@ export function thugShoveNoGap(seed: number) {
   return g.tapBoth();
 }
 
+/** 퍼펙트맨 질주와 콤보 질주가 겹칠 때: streak번째 Perfect에서 시작한 질주(종류·길이·횟수) */
+export function perfectOverlap() {
+  const at = (streak: number) => {
+    const g = new Game({ ...abilityOptions("perfect"), seed: 3 });
+    g.start();
+    const starts: { kind: string; duration: number }[] = [];
+    g.on((e) => {
+      if (e.type === "rushStart") starts.push({ kind: e.kind, duration: e.duration });
+    });
+    g.perfectStreak = streak;
+    (g as unknown as { perfectRushCheck(): void }).perfectRushCheck();
+    return { count: starts.length, kind: starts[0]?.kind, duration: starts[0]?.duration };
+  };
+  return { at4: at(4), at5: at(5), at20: at(20) };
+}
+
 export { checkRun };

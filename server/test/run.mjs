@@ -323,6 +323,35 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("두목 어깨빵: 틈이 있어도 앞사람 5명", one2.ok && one2.count === 5 && one2.perfects === 1, one2);
   const thugNoGap = sim.thugShoveNoGap(7);
   check("건달 어깨빵은 틈이 없으면 못 쓴다", thugNoGap === false);
+  // 퍼펙트맨: Perfect 4연속마다 2초 질주로 늘어난 질주 인원을 정상 판으로 인정한다
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const pm = sim.simulate("perfect", seed);
+    check(`퍼펙트맨 자동 플레이 판 인정(seed ${seed})`, sim.serverVerdict(pm.stats) === null, { reason: sim.serverVerdict(pm.stats), ...pm.stats, rushes: pm.rushes });
+    check(`퍼펙트맨 질주가 실제로 났다(seed ${seed})`, (pm.rushes.perfect ?? 0) > 0, pm.rushes);
+    // 콤보 질주와 겹치는 Perfect(20연속 등)에서는 한 번만: 퍼펙트맨 질주 + 콤보 질주 ≤ 4연속 횟수 + 5연속 횟수 - 20연속 횟수
+    const pmN = pm.rushes.perfect ?? 0;
+    check(`퍼펙트맨 질주 횟수 ≤ Perfect/4(seed ${seed})`, pmN <= Math.floor(pm.stats.perfects / 4), { pmN, perfects: pm.stats.perfects });
+  }
+  // 질주 상한(rushAllowance)에 퍼펙트맨 질주 몫이 들어간다: 줄 도착 없이 Perfect 40번(퍼펙트맨 질주 10번)인 판.
+  // 정직한 판은 질주 인원도 줄 도착에 세어 줄마다 200명씩 상한이 늘어 잘 걸리지 않지만, 상한 자체는 능력만큼 늘어야 한다
+  const synth = { mode: "normal", score: 1000, count: 990, rushCount: 900, playTime: 60, linesCleared: 0, perfects: 40, rainbowRushes: 0, perks: [] };
+  check("퍼펙트맨 질주 몫만큼 상한이 늘어난다", sim.checkRun({ ...synth, character: "perfect" }) === null && sim.checkRun({ ...synth, character: "basic" }) === "rush_too_long", {
+    pm: sim.checkRun({ ...synth, character: "perfect" }),
+    basic: sim.checkRun({ ...synth, character: "basic" }),
+  });
+  check("안 가진 퍼펙트맨으로 적어 보낸 판은 상한을 늘리지 않는다", sim.serverVerdict({ ...synth, character: "perfect" }, false) === "rush_too_long");
+  // 안 가진 캐릭터를 적어 보내면 그 능력은 인정하지 않는다
+  const pm1 = sim.simulate("perfect", 1);
+  check("안 가진 퍼펙트맨 판은 능력 없이 본다", sim.serverVerdict(pm1.stats, false) === sim.checkRun({ ...pm1.stats, character: undefined }), {
+    owned: sim.serverVerdict(pm1.stats, false),
+  });
+  // 서툰 퍼펙트맨(Perfect 드묾)도 정상 판
+  const slow = sim.simulate("perfect", 9, 240, 0.8);
+  check("서툰 퍼펙트맨 판 인정", sim.serverVerdict(slow.stats) === null, { reason: sim.serverVerdict(slow.stats), ...slow.stats });
+  // 콤보 질주와 겹치면 한 번만, 2초
+  const ov = sim.perfectOverlap();
+  check("20연속에서 질주는 한 번, 퍼펙트맨 2초", ov.at20.count === 1 && ov.at20.kind === "perfect" && ov.at20.duration === 2, ov);
+  check("5연속은 콤보 질주 1.5초, 4연속은 퍼펙트맨 2초", ov.at5.kind === "combo" && ov.at5.duration === 1.5 && ov.at4.kind === "perfect" && ov.at4.duration === 2, ov);
   const t = sim.simulate("thug", 1);
   check("건달 자동 플레이 판 인정", sim.serverVerdict(t.stats) === null, { reason: sim.serverVerdict(t.stats), ...t.stats });
 }

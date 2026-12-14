@@ -156,6 +156,7 @@ function onGameEvent(e: GameEvent) {
       sfx.rushStart();
       bgm.setRush(true);
       if (e.kind === "combo") ui.showBanner(`Perfect ${game.comboRushStreak}연속! 황금 질주`, `${e.duration}초 동안 좌우를 마구 연타하세요!`, true, true);
+      else if (e.kind === "perfect") ui.showBanner(`퍼펙트맨! Perfect ${TUNING.perfectManStreak}연속`, `${e.duration}초 황금 질주, 좌우를 마구 연타하세요!`, true, true);
       else if (e.kind === "rainbow") ui.showBanner("무지개 질주! 점수 2배", "좌우를 마구 연타하세요!", true, true, false, true);
       else ui.showBanner("황금 티켓! 질주 모드", "좌우를 마구 연타하세요!", true, true);
       ui.speedLines(true, e.kind === "rainbow");

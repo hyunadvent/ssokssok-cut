@@ -61,8 +61,8 @@ export interface Gap {
   rainbow: Side | null;
 }
 
-/** 질주 종류: 황금 티켓 / Perfect 연속(콤보) / 무지개 티켓 */
-export type RushKind = "golden" | "combo" | "rainbow";
+/** 질주 종류: 황금 티켓 / Perfect 연속(콤보) / 무지개 티켓 / 퍼펙트맨(Perfect perfectManStreak 연속) */
+export type RushKind = "golden" | "combo" | "rainbow" | "perfect";
 
 export type GameEvent =
   | { type: "start" }
@@ -121,6 +121,8 @@ export interface GameOptions {
   skill?: SkillKind | null;
   /** 건달두목: 어깨빵이 틈과 상관없이 앞사람 bossShoveCount명을 날리고 Perfect로 친다(skill은 "shove") */
   bossShove?: boolean;
+  /** 퍼펙트맨: Perfect perfectManStreak(4)번 연속마다 perfectManRushSec(2)초 황금 질주 */
+  perfectRush?: boolean;
 }
 
 const LINE_AHEAD = 22; // 플레이어 앞으로 생성해 두는 인원(화면엔 10~12명 + 안개 너머)
@@ -238,6 +240,7 @@ export class Game {
       themeOrder: order.length ? order : THEMES.map((_, i) => i),
       skill: opts.skill ?? null,
       bossShove: opts.bossShove ?? false,
+      perfectRush: opts.perfectRush ?? false,
     };
     if (this.opts.pandaPardon) this.pardons.push("panda");
     if (this.opts.phonePardon) this.pardons.push("phone");
@@ -500,10 +503,15 @@ export class Game {
     return true;
   }
 
-  /** Perfect 한 번 뒤 질주 판정: 콤보 질주(comboRushStreak 연속마다) */
+  /**
+   * Perfect 한 번 뒤 질주 판정: 콤보 질주(comboRushStreak 연속마다), 퍼펙트맨 질주(perfectManStreak 연속마다).
+   * 둘이 같은 Perfect에서 겹치면(기본 20·40·60…연속, 콤보 달인 특전이면 4연속마다) 질주는 한 번만, 더 긴 퍼펙트맨 질주로 한다
+   */
   private perfectRushCheck() {
     const st = this.perfectStreak;
-    if (st > 0 && st % this.comboRushStreak === 0) this.startRush(TUNING.comboRushSec, "combo");
+    if (st <= 0) return;
+    if (this.opts.perfectRush && st % TUNING.perfectManStreak === 0) this.startRush(Math.max(TUNING.perfectManRushSec, TUNING.comboRushSec), "perfect");
+    else if (st % this.comboRushStreak === 0) this.startRush(TUNING.comboRushSec, "combo");
   }
 
   /** 판정에 쓰는 시선(예고 동작 중이면 아직 이전 방향) */
@@ -614,7 +622,7 @@ export class Game {
       this.rainbowRushes++;
       this.startRush(TUNING.rainbowRushSec, "rainbow");
     }
-    // Perfect 5연속마다 짧은 황금 질주
+    // Perfect 5연속마다 짧은 황금 질주(퍼펙트맨은 4연속마다 2초도)
     else if (perfect) this.perfectRushCheck();
   }
 
@@ -812,7 +820,7 @@ export class Game {
   isScorePlausible(): boolean {
     const normal = this.count - this.rushCount;
     if (this.playTime < 1) return this.count <= 3;
-    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= rushAllowance(this.linesCleared, this.perfects, this.rainbowRushes, this.perks);
+    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= rushAllowance(this.linesCleared, this.perfects, this.rainbowRushes, this.perks, this.opts.perfectRush);
   }
 
   // ───────────────────────── 매 프레임 ─────────────────────────

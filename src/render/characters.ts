@@ -304,7 +304,7 @@ export interface PlayerSkin {
   bottom: number;
   hair: number;
   shoe: number;
-  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss";
+  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss" | "perfect";
 }
 
 /** 팔 기본 자세(살짝 벌림) */
@@ -689,6 +689,19 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
         }
         break;
       }
+      case "perfect": {
+        // 퍼펙트맨: 위로 뻗친 뾰족 머리 + 흰 머리띠 + 이마의 별(빨간 원 안에 금색)
+        p.add("hair", G.hairTop, [0, 0.005, 0], [0, 0, 0], 1.02);
+        p.add("hair", hairBack(Math.PI * 0.6));
+        bangs(p, 4);
+        for (const [x, z, tilt, sc] of [[0, -0.06, 0, 1.25], [-0.17, 0.02, 0.5, 1.05], [0.17, 0.02, -0.5, 1.05], [-0.08, 0.15, 0.2, 1.0], [0.09, 0.15, -0.2, 1.0]] as const)
+          p.add("hair", G.cone, [x, 0.4, z], [z > 0.1 ? 0.45 : -0.15, 0, tilt], [0.95 * sc, sc, 0.95 * sc], 1.12);
+        p.add("acc2", G.headband, [0, 0.12, 0], [Math.PI / 2 + 0.05, 0, 0], [1, 1, 1.25]);
+        const st = onHead(0, 0.12, HEAD_R + 0.03);
+        p.add("acc", G.ball, st.pos, [0, 0, 0], [0.06, 0.06, 0.03], 1.15);
+        p.add("top", G.ball, [st.pos[0], st.pos[1], st.pos[2] - 0.018], [0, 0, 0], [0.03, 0.03, 0.015]);
+        break;
+      }
       case "wizard": {
         // 앞머리 + 넓은 챙 모자 + 금색 띠 + 별. 모자 밑으로 정수리 머리를 깔아 앞머리와 챙 사이가 비지 않게 한다
         p.add("hair", G.hairTop);
@@ -766,6 +779,14 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       for (const y of [0.27, 0.19]) for (const sd of [-1, 1]) p.add("acc", G.ball, [sd * 0.07, y, -0.222], [0, 0, 0], 0.022);
       p.add("dark", G.band, [0, 0.27, 0], [Math.PI / 2, 0, 0], [1.03, 1.03, 0.9]);
       p.add("acc", G.ball, [0, 0.27, -0.245], [0, 0, 0], [0.04, 0.03, 0.02]);
+    }
+    if (extra === "perfect") {
+      // 금색 운동복: 흰 깃 + 가운데 흰 줄 + 가슴 별 배지 + 등의 흰 동그라미
+      for (const sd of [-1, 1]) p.add("acc2", G.ball, [sd * 0.08, 0.54, -0.13], [0, 0, sd * 0.6], [0.1, 0.05, 0.07]);
+      p.add("acc2", G.zip, [0, 0.36, -0.226], [0.08, 0, 0], [1.3, 1, 1]);
+      p.add("acc", G.ball, [-0.1, 0.43, -0.205], [0, 0, 0], [0.045, 0.045, 0.025], 1.15);
+      p.add("acc2", G.ball, [0, 0.36, 0.23], [0, 0, 0], [0.1, 0.1, 0.03], 1.1);
+      p.add("acc", G.ball, [0, 0.36, 0.25], [0, 0, 0], [0.05, 0.05, 0.02]);
     }
     if (extra === "wizard") {
       // 길게 내려오는 망토 자락 + 금단추 + 등 뒤 별
@@ -924,6 +945,10 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   if (muscle) colors.acc2 = 0x7a40c0;
   if (extra === "wizard") colors.acc2 = 0x4b33b8;
   if (extra === "thug") colors.dark = 0x15151c;
+  if (extra === "perfect") {
+    colors.acc = 0xff4f6d;
+    colors.acc2 = 0xffffff;
+  }
   if (extra === "boss") {
     colors.dark = 0x15151c;
     colors.acc2 = 0xd8343a;
@@ -1128,5 +1153,6 @@ export const PLAYER_SKINS: Record<string, PlayerSkin> = {
   muscle: { id: "muscle", skin: 0x7ccf5a, top: 0x8a4fd0, bottom: 0x3b3170, hair: 0x2e5a26, shoe: 0xffffff, extra: "muscle" },
   thug: { id: "thug", skin: 0xf6cfae, top: 0x2b2b35, bottom: 0x2b2b35, hair: 0x1c1618, shoe: 0xffffff, extra: "thug" },
   boss: { id: "boss", skin: 0xf2c4a0, top: 0xf4efe4, bottom: 0xf4efe4, hair: 0x1c1618, shoe: 0x6b3a22, extra: "boss" },
+  perfect: { id: "perfect", skin: 0xffe0c8, top: 0xffc531, bottom: 0xffffff, hair: 0x3b2f86, shoe: 0xff4f6d, extra: "perfect" },
   wizard: { id: "wizard", skin: 0xffe4d2, top: 0x6a4be0, bottom: 0x4b33b8, hair: 0x8a5a3c, shoe: 0x3b2a6e, extra: "wizard" },
 };

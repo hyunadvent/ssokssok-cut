@@ -11,5 +11,6 @@ export function abilityOptions(id: string) {
     rushBonusRatio: id === "muscle" ? TUNING.muscleRushBonus : 0,
     skill: id === "thug" || id === "boss" ? ("shove" as const) : id === "wizard" ? ("bird" as const) : null,
     bossShove: id === "boss",
+    perfectRush: id === "perfect",
   };
 }
