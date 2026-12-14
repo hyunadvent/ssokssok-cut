@@ -222,7 +222,8 @@ export class Game {
   skillCharge = 0;
   /** 스킬이 준비되기까지 필요한 이동 횟수. 마법사(파랑새)는 따로 잡는다 */
   get skillChargeMax(): number {
-    return this.opts.skill === "bird" ? TUNING.skillChargeBird : TUNING.skillCharge;
+    if (this.opts.skill === "bird") return TUNING.skillChargeBird;
+    return this.opts.bossShove ? TUNING.bossSkillCharge : TUNING.skillCharge;
   }
   get skillReady(): boolean {
     return !!this.opts.skill && this.skillCharge >= this.skillChargeMax;
@@ -875,6 +876,9 @@ export class Game {
         // 질주 직후 유예: 틈이 다시 생기고 눈에 들어올 때까지 눈치 바가 0에서 멈춘다
         this.nunchiHoldT = TUNING.rushEndNunchiHoldSec;
         this.buffered = null;
+        // 모든 질주(황금 티켓·콤보·퍼펙트맨·무지개)가 끝나면 Perfect 연속을 0부터 다시 센다(배율도 ×1로)
+        this.perfectStreak = 0;
+        this.mult = comboMultiplier(0);
         this.emit({ type: "rushEnd" });
       }
       return;

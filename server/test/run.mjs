@@ -332,11 +332,15 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
     check(`건달두목 Perfect ≤ 보통 새치기(seed ${seed})`, b.stats.perfects <= b.stats.count - b.stats.rushCount);
   }
   check("건달두목 어깨빵이 실제로 쓰였다", shoves > 10, shoves);
-  // 두목 어깨빵 한 번: 틈이 없어도 쓸 수 있고, 앞사람 bossShoveCount(3)명 + Perfect 1회
+  // 두목 어깨빵 한 번: 틈이 없어도 쓸 수 있고, 앞사람 bossShoveCount(5)명 + Perfect 1회
   const one = sim.bossShoveOnce(7, false);
-  check("두목 어깨빵: 틈이 없어도 앞사람 3명", one.ok && one.count === 3 && one.perfects === 1 && one.streak === 1, one);
+  check("두목 어깨빵: 틈이 없어도 앞사람 5명", one.ok && one.count === 5 && one.perfects === 1 && one.streak === 1, one);
   const one2 = sim.bossShoveOnce(7, true);
-  check("두목 어깨빵: 틈이 있어도 앞사람 3명", one2.ok && one2.count === 3 && one2.perfects === 1, one2);
+  check("두목 어깨빵: 틈이 있어도 앞사람 5명", one2.ok && one2.count === 5 && one2.perfects === 1, one2);
+  const bossCharge = sim.chargeInfo("boss");
+  check("두목 어깨빵은 7번 이동해야 준비된다", bossCharge.max === 7 && !bossCharge.readyBefore && bossCharge.readyAt, bossCharge);
+  const thugCharge = sim.chargeInfo("thug");
+  check("건달 어깨빵은 그대로 5번", thugCharge.max === 5 && !thugCharge.readyBefore && thugCharge.readyAt, thugCharge);
   const thugNoGap = sim.thugShoveNoGap(7);
   check("건달 어깨빵은 틈이 없으면 못 쓴다", thugNoGap === false);
   // 퍼펙트맨: Perfect 4연속마다 2초 질주로 늘어난 질주 인원을 정상 판으로 인정한다
@@ -365,6 +369,8 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   const slow = sim.simulate("perfect", 9, 240, 0.8);
   check("서툰 퍼펙트맨 판 인정", sim.serverVerdict(slow.stats) === null, { reason: sim.serverVerdict(slow.stats), ...slow.stats });
   // 콤보 질주와 겹치면 한 번만, 2초
+  const after = sim.streakAfterRush();
+  check("질주가 끝나면 Perfect 연속이 0으로", after.during.phase === "rush" && after.during.streak === 4 && after.ended && after.streak === 0 && after.mult === 1, after);
   const ov = sim.perfectOverlap();
   check("20연속에서 질주는 한 번, 퍼펙트맨 2초", ov.at20.count === 1 && ov.at20.kind === "perfect" && ov.at20.duration === 2, ov);
   check("5연속은 콤보 질주 1.5초, 4연속은 퍼펙트맨 2초", ov.at5.kind === "combo" && ov.at5.duration === 1.5 && ov.at4.kind === "perfect" && ov.at4.duration === 2, ov);
