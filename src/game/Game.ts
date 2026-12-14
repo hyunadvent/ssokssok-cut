@@ -347,7 +347,9 @@ export class Game {
     const slots = this.gaps.filter((g) => g.slot > p).map((g) => g.slot);
     const near = slots.length ? Math.max(...slots) + 2 : p + lo;
     const far = slots.length ? Math.max(...slots) + 3 : p + hi;
-    for (let s = Math.max(p + lo, near); s <= Math.max(p + hi, far); s++) {
+    // 단, 플레이어 앞 gapMaxAhead칸보다 멀리는 만들지 않는다(안개 속 틈 방지). 앞 틈들이 메워지거나 쓰이면 다시 생긴다
+    const last = Math.min(Math.max(p + hi, far), p + TUNING.gapMaxAhead);
+    for (let s = Math.max(p + lo, near); s <= last; s++) {
       const here = this.persons.get(s);
       const judge = this.persons.get(s - 1);
       if (!here || !judge) continue;
