@@ -72,8 +72,9 @@ export function rushAllowance(linesCleared: number, perfects: number, rainbowRus
   const streak = Math.max(2, TUNING.comboRushStreak - TUNING.perks.combo.value * perkLevel(perks, "combo"));
   const lines = linesCleared + 1;
   const combos = Math.floor(perfects / streak);
-  // 퍼펙트맨 질주: Perfect perfectManStreak번마다 1번(콤보 질주와 겹치면 실제로는 한 번이지만, 상한이라 둘 다 센다)
-  const pmRushes = perfectRush ? Math.floor(perfects / TUNING.perfectManStreak) : 0;
+  // 퍼펙트맨 질주: Perfect perfectManStreak번(콤보 달인 특전이면 그만큼 적게)마다 1번(콤보 질주와 겹치면 실제로는 한 번이지만, 상한이라 둘 다 센다)
+  const pmStreak = Math.max(2, TUNING.perfectManStreak - TUNING.perks.combo.value * perkLevel(perks, "combo"));
+  const pmRushes = perfectRush ? Math.floor(perfects / pmStreak) : 0;
   const rushes = lines + combos + rainbowRushes + pmRushes;
   return (
     lines * 200 +

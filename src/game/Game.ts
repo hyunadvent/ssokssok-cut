@@ -125,7 +125,7 @@ export interface GameOptions {
   skill?: SkillKind | null;
   /** 건달두목: 어깨빵이 틈과 상관없이 앞사람 bossShoveCount명을 날리고 Perfect로 친다(skill은 "shove") */
   bossShove?: boolean;
-  /** 퍼펙트맨: Perfect perfectManStreak(4)번 연속마다 perfectManRushSec(2)초 황금 질주 */
+  /** 퍼펙트맨: Perfect perfectManStreak(4, 콤보 달인 특전이면 3)번 연속마다 perfectManRushSec(2)초 황금 질주 */
   perfectRush?: boolean;
 }
 
@@ -522,12 +522,12 @@ export class Game {
 
   /**
    * Perfect 한 번 뒤 질주 판정: 콤보 질주(comboRushStreak 연속마다), 퍼펙트맨 질주(perfectManStreak 연속마다).
-   * 둘이 같은 Perfect에서 겹치면(기본 20·40·60…연속, 콤보 달인 특전이면 4연속마다) 질주는 한 번만, 더 긴 퍼펙트맨 질주로 한다
+   * 둘이 같은 Perfect에서 겹치면(기본 20·40·60…연속, 콤보 달인 특전이면 12·24·36…연속) 질주는 한 번만, 더 긴 퍼펙트맨 질주로 한다
    */
   private perfectRushCheck() {
     const st = this.perfectStreak;
     if (st <= 0) return;
-    if (this.opts.perfectRush && st % TUNING.perfectManStreak === 0) this.startRush(Math.max(TUNING.perfectManRushSec, TUNING.comboRushSec), "perfect");
+    if (this.opts.perfectRush && st % this.perfectManStreak === 0) this.startRush(Math.max(TUNING.perfectManRushSec, TUNING.comboRushSec), "perfect");
     else if (st % this.comboRushStreak === 0) this.startRush(TUNING.comboRushSec, "combo");
   }
 
@@ -765,6 +765,11 @@ export class Game {
   /** 콤보 질주에 필요한 Perfect 연속 횟수. 콤보 달인 특전만큼 적다 */
   get comboRushStreak(): number {
     return Math.max(2, TUNING.comboRushStreak - this.perkValue("combo"));
+  }
+
+  /** 퍼펙트맨 질주에 필요한 Perfect 연속 수. 콤보 달인 특전이면 콤보 질주처럼 줄어든다(4 → 3) */
+  get perfectManStreak(): number {
+    return Math.max(2, TUNING.perfectManStreak - this.perkValue("combo"));
   }
 
   /** 틈이 열려 있는 시간. 느긋한 줄 특전만큼 길다(렌더러도 이 값으로 깜빡임을 맞춘다) */

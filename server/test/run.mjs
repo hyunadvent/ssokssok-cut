@@ -350,7 +350,9 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
     check(`퍼펙트맨 질주가 실제로 났다(seed ${seed})`, (pm.rushes.perfect ?? 0) > 0, pm.rushes);
     // 콤보 질주와 겹치는 Perfect(20연속 등)에서는 한 번만: 퍼펙트맨 질주 + 콤보 질주 ≤ 4연속 횟수 + 5연속 횟수 - 20연속 횟수
     const pmN = pm.rushes.perfect ?? 0;
-    check(`퍼펙트맨 질주 횟수 ≤ Perfect/4(seed ${seed})`, pmN <= Math.floor(pm.stats.perfects / 4), { pmN, perfects: pm.stats.perfects });
+    // 콤보 달인 특전을 받은 판은 퍼펙트맨 기준이 3연속으로 줄어든다
+    const pmNeed = (pm.stats.perks ?? []).includes("combo") ? 3 : 4;
+    check(`퍼펙트맨 질주 횟수 ≤ Perfect/기준(seed ${seed})`, pmN <= Math.floor(pm.stats.perfects / pmNeed), { pmN, perfects: pm.stats.perfects, pmNeed });
   }
   // 질주 상한(rushAllowance)에 퍼펙트맨 질주 몫이 들어간다: 줄 도착 없이 Perfect 40번(퍼펙트맨 질주 10번)인 판.
   // 정직한 판은 질주 인원도 줄 도착에 세어 줄마다 200명씩 상한이 늘어 잘 걸리지 않지만, 상한 자체는 능력만큼 늘어야 한다
@@ -374,6 +376,8 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   const ov = sim.perfectOverlap();
   check("20연속에서 질주는 한 번, 퍼펙트맨 2초", ov.at20.count === 1 && ov.at20.kind === "perfect" && ov.at20.duration === 2, ov);
   check("5연속은 콤보 질주 1.5초, 4연속은 퍼펙트맨 2초", ov.at5.kind === "combo" && ov.at5.duration === 1.5 && ov.at4.kind === "perfect" && ov.at4.duration === 2, ov);
+  const pc = sim.perfectManWithComboPerk();
+  check("콤보 달인 특전이면 퍼펙트맨 질주는 3연속", pc.at3.need === 3 && pc.at3.kind === "perfect" && pc.at4.kind === "combo", pc);
   const t = sim.simulate("thug", 1);
   check("건달 자동 플레이 판 인정", sim.serverVerdict(t.stats) === null, { reason: sim.serverVerdict(t.stats), ...t.stats });
 }

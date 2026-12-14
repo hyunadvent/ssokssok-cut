@@ -142,4 +142,21 @@ export function perfectOverlap() {
   return { at4: at(4), at5: at(5), at20: at(20) };
 }
 
+/** 콤보 달인 특전을 받은 퍼펙트맨: 퍼펙트맨 질주 기준이 3으로 줄어드는지와, 3·4연속에서 시작한 질주 종류 */
+export function perfectManWithComboPerk() {
+  const at = (streak: number) => {
+    const g = new Game({ ...abilityOptions("perfect"), seed: 4 });
+    g.start();
+    g.perks = ["combo"];
+    const starts: string[] = [];
+    g.on((e) => {
+      if (e.type === "rushStart") starts.push(e.kind);
+    });
+    g.perfectStreak = streak;
+    (g as unknown as { perfectRushCheck(): void }).perfectRushCheck();
+    return { need: g.perfectManStreak, kind: starts[0] ?? null };
+  };
+  return { at3: at(3), at4: at(4) };
+}
+
 export { checkRun };
