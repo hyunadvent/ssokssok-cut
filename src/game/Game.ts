@@ -843,6 +843,9 @@ export class Game {
         this.nunchi = 0;
         this.spawnT = TUNING.rushEndNoGapSec; // 질주가 끝나고 잠깐(기본 1초)은 새 틈이 생기지 않는다
         this.buffered = null;
+        // 모든 질주(황금 티켓·콤보·퍼펙트맨·무지개)가 끝나면 Perfect 연속을 0부터 다시 센다(배율도 ×1로)
+        this.perfectStreak = 0;
+        this.mult = comboMultiplier(0);
         this.emit({ type: "rushEnd" });
       }
       return;

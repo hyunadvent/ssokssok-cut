@@ -353,6 +353,8 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   const slow = sim.simulate("perfect", 9, 240, 0.8);
   check("서툰 퍼펙트맨 판 인정", sim.serverVerdict(slow.stats) === null, { reason: sim.serverVerdict(slow.stats), ...slow.stats });
   // 콤보 질주와 겹치면 한 번만, 2초
+  const after = sim.streakAfterRush();
+  check("질주가 끝나면 Perfect 연속이 0으로", after.during.phase === "rush" && after.during.streak === 4 && after.ended && after.streak === 0 && after.mult === 1, after);
   const ov = sim.perfectOverlap();
   check("20연속에서 질주는 한 번, 퍼펙트맨 2초", ov.at20.count === 1 && ov.at20.kind === "perfect" && ov.at20.duration === 2, ov);
   check("5연속은 콤보 질주 1.5초, 4연속은 퍼펙트맨 2초", ov.at5.kind === "combo" && ov.at5.duration === 1.5 && ov.at4.kind === "perfect" && ov.at4.duration === 2, ov);
