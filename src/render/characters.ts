@@ -161,11 +161,38 @@ const G = {
   /** 재킷·코트 자락: 곧게 내려오고 끝만 살짝 둥글다(아래로 퍼지면 치마처럼 보인다) */
   coatHem: lathe([
     [0, 0.02],
-    [0.2, 0.02],
-    [0.232, 0.032],
-    [0.243, 0.06],
-    [0.24, 0.16],
+    [0.18, 0.02],
+    [0.215, 0.032],
+    [0.231, 0.065],
+    [0.236, 0.16],
     [0, 0.16],
+  ]),
+  /** 마법사 로브: 몸통을 대신하는 한 벌 옷. 어깨에서 발목까지 이음선 없이 내려온다(신발 앞코만 보인다) */
+  robe: lathe([
+    [0, 0.02],
+    [0.2, 0.02],
+    [0.238, 0.035],
+    [0.25, 0.07],
+    [0.243, 0.15],
+    [0.233, 0.24],
+    [0.23, 0.355],
+    [0.218, 0.455],
+    [0.185, 0.53],
+    [0.12, 0.58],
+    [0, 0.595],
+  ]),
+  /** 정장 재킷(건달 두목): 몸통을 대신해 어깨에서 엉덩이 아래까지 곧게 내려온다. 바짓가랑이는 그 아래로 나온다 */
+  jacket: lathe([
+    [0, 0.105],
+    [0.19, 0.105],
+    [0.222, 0.118],
+    [0.234, 0.148],
+    [0.236, 0.24],
+    [0.23, 0.355],
+    [0.218, 0.455],
+    [0.185, 0.53],
+    [0.12, 0.58],
+    [0, 0.595],
   ]),
   hood: new THREE.TorusGeometry(0.15, 0.065, 8, 18),
   band: new THREE.TorusGeometry(0.229, 0.028, 6, 24),
@@ -747,9 +774,11 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
   return cached(`body:${top}:${bottom}:${extra}`, (p) => {
     const muscle = extra === "muscle";
     const tw = muscle ? 1.28 : extra === "panda" ? 1.08 : 1;
-    p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
+    if (extra !== "wizard" && extra !== "boss") p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
     if (extra === "panda" || extra === "cat") p.add("top", G.hips, [0, 0.05, 0], [0, 0, 0], [tw, 1, 1], 1.075);
-    else if (top === 3) p.add("top", G.skirt, [0, 0.12, 0], [0, 0, 0], [1.05, 1, 1.05], 1.05);
+    else if (extra === "wizard" || extra === "boss") {
+      // 로브·재킷이 몸통과 엉덩이를 한 덩어리로 덮는다
+    } else if (top === 3) p.add("top", G.skirt, [0, 0.12, 0], [0, 0, 0], [1.05, 1, 1.05], 1.05);
     else if (bottom === 1) p.add("bottom", G.skirt, [0, 0.13, 0], [0, 0, 0], 1, 1.05);
     else p.add("bottom", G.pants, [0, 0.05, 0], [0, 0, 0], [tw * (bottom === 3 ? 1.06 : 1), 1, bottom === 3 ? 1.06 : 1], 1.06);
     switch (top) {
@@ -785,7 +814,7 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
     }
     if (extra === "boss") {
       // 흰 정장: 엉덩이까지 내려오는 재킷 자락 + 흰 셔츠 깃 + 검은 넥타이(매듭 + 아래로 넓어지는 끝이 뾰족한 날) + 빨간 행커치프 + 검은 단추
-      p.add("top", G.coatHem, [0, 0.09, 0], [0, 0, 0], 1, 1.05);
+      p.add("top", G.jacket, [0, -0.005, 0], [0, 0, 0], 1, 1.075);
       p.add("white", G.ball, [0, 0.47, -0.17], [0.35, 0, 0], [0.1, 0.09, 0.055]);
       for (const sd of [-1, 1]) p.add("white", G.ball, [sd * 0.055, 0.525, -0.145], [0, 0, sd * 0.75], [0.07, 0.032, 0.05], 1.12);
       p.add("dark", G.ball, [0, 0.488, -0.2], [0, 0, 0], [0.034, 0.03, 0.028], 1.12);
@@ -803,7 +832,7 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
     }
     if (extra === "wizard") {
       // 길게 내려오는 망토 자락 + 금단추 + 등 뒤 별
-      p.add("top", G.coatHem, [0, 0.06, 0], [0, 0, 0], [1.02, 1.15, 1.02], 1.05);
+      p.add("top", G.robe, [0, -0.005, 0], [0, 0, 0], 1, 1.075);
       for (const y of [0.44, 0.33, 0.22]) p.add("acc", G.ball, [0, y, -0.229], [0, 0, 0], 0.025);
       p.add("acc", G.ball, [0, 0.33, 0.235], [0, 0, 0], [0.06, 0.06, 0.02]);
     }
