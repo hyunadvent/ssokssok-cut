@@ -198,7 +198,7 @@ export class Game {
   perkOffer: PerkId[] | null = null;
   /** 특전 고르기 남은 시간 */
   perkT = 0;
-  /** 아직 보여 주지 못한 특전 고르기 횟수(질주·애교 중에 줄에 도착하면 끝난 뒤 보여 준다) */
+  /** 아직 보여 주지 못한 특전 고르기(0 또는 1). 질주·애교 중에 줄에 도착하면 끝난 뒤 보여 준다 */
   private perkQueued = 0;
   /** 특전 2장을 뽑는 난수(줄 배치와 따로 둬서, 같은 시드면 고른 대로 같은 특전이 나온다) */
   private perkRng: Rng;
@@ -652,7 +652,9 @@ export class Game {
     this.linesCleared++;
     this.lineCount = 0;
     this.buffered = null;
-    this.perkQueued++; // 줄 특전 고르기: 이동·질주·애교가 끝난 뒤 update에서 보여 준다
+    // 줄 특전 고르기: 이동·질주·애교가 끝난 뒤 update에서 보여 준다.
+    // 긴 질주로 줄을 여러 개 지나도 고르기는 한 번만 띄운다(연달아 두 번 뜨던 문제)
+    this.perkQueued = 1;
     this.emit({ type: "themeChange", prev, theme: this.theme, next: this.nextTheme, time: this.timeOfDay, timeChanged: this.timeOfDay !== prevTime });
   }
 
@@ -684,7 +686,7 @@ export class Game {
   }
 
   private openPerkOffer() {
-    this.perkQueued--;
+    this.perkQueued = 0;
     const offer = rollPerkOffer(this.perkRng, this.perks);
     if (!offer.length) return;
     this.perkOffer = offer;

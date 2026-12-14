@@ -345,6 +345,8 @@ export class Ui {
    *  카드는 터치를 받지 않는다(pointer-events: none) → 화면 왼쪽·오른쪽 절반 터치가 그대로 고르기가 된다 */
   perkOffer(offer: PerkId[], owned: readonly PerkId[], duration: number) {
     this.perkEl?.remove();
+    // 앞서 고른 카드가 사라지는 연출(0.45초) 중이면 바로 치운다: 두 장짜리 화면이 겹쳐 두 번 뜬 것처럼 보이지 않게
+    for (const old of this.root.querySelectorAll(".perk-pick")) old.remove();
     const card = (id: PerkId, cls: string, key: string) => {
       const d = perkDef(id);
       const lv = perkLevel(owned, id);
