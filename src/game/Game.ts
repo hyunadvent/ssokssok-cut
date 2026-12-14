@@ -63,8 +63,8 @@ export interface Gap {
   thief: Side | null;
 }
 
-/** 질주 종류: 황금 티켓 / Perfect 연속(콤보) / 무지개 티켓 */
-export type RushKind = "golden" | "combo" | "rainbow";
+/** 질주 종류: 황금 티켓 / Perfect 연속(콤보) / 무지개 티켓 / 퍼펙트맨(Perfect perfectManStreak 연속) */
+export type RushKind = "golden" | "combo" | "rainbow" | "perfect";
 
 export type GameEvent =
   | { type: "start" }
@@ -93,7 +93,8 @@ export type GameEvent =
   | { type: "skillReady"; skill: SkillKind }
   | { type: "skillCancel"; skill: SkillKind }
   /** 건달 '어깨빵': 다음 틈까지 앞사람들을 날리고 들어간다 */
-  | { type: "skillShove"; passed: Person[]; fromSlot: number; toSlot: number; gained: number }
+  /** 어깨빵. boss면 건달두목: 틈과 상관없이 앞사람 bossShoveCount명을 날리고 Perfect로 친다 */
+  | { type: "skillShove"; passed: Person[]; fromSlot: number; toSlot: number; gained: number; boss?: boolean; perfect?: boolean; mult?: number }
   /** 마법사 '파랑새 마법': 이동한 쪽으로 새가 날아가고, 앞사람들이 그쪽으로 고개를 돌린다 */
   | { type: "skillBird"; side: Side; turned: Person[] }
   /** 줄 특전 고르기 시작: offer 2장(왼쪽·오른쪽 순서), duration초 안에 좌/우로 고른다 */
@@ -122,6 +123,10 @@ export interface GameOptions {
   themeOrder?: number[];
   /** 스킬 캐릭터의 스킬(없으면 null) */
   skill?: SkillKind | null;
+  /** 건달두목: 어깨빵이 틈과 상관없이 앞사람 bossShoveCount명을 날리고 Perfect로 친다(skill은 "shove") */
+  bossShove?: boolean;
+  /** 퍼펙트맨: Perfect perfectManStreak(4)번 연속마다 perfectManRushSec(2)초 황금 질주 */
+  perfectRush?: boolean;
 }
 
 const LINE_AHEAD = 22; // 플레이어 앞으로 생성해 두는 인원(화면엔 10~12명 + 안개 너머)
@@ -222,6 +227,11 @@ export class Game {
   get skillReady(): boolean {
     return !!this.opts.skill && this.skillCharge >= this.skillChargeMax;
   }
+  /** 화면에 보이는 스킬 이름(건달두목은 '두목 어깨빵') */
+  get skillName(): string {
+    if (!this.opts.skill) return "";
+    return this.opts.bossShove ? "두목 어깨빵" : SKILL_NAMES[this.opts.skill];
+  }
 
   private moveT = 0; // 이동 연출 잔여 시간(입력 버퍼 기준)
   private buffered: Side | null = null;
@@ -239,6 +249,8 @@ export class Game {
       phonePardon: opts.phonePardon ?? false,
       themeOrder: order.length ? order : THEMES.map((_, i) => i),
       skill: opts.skill ?? null,
+      bossShove: opts.bossShove ?? false,
+      perfectRush: opts.perfectRush ?? false,
     };
     if (this.opts.pandaPardon) this.pardons.push("panda");
     if (this.opts.phonePardon) this.pardons.push("phone");
@@ -428,6 +440,7 @@ export class Game {
   /** 양쪽을 같이 누름: 건달 스킬 '어깨빵'(준비됐을 때만). 쓰지 못하면 false */
   tapBoth(): boolean {
     if (this.phase !== "playing" || this.pardonT > 0 || this.perkOffer || this.opts.skill !== "shove" || !this.skillReady) return false;
+    if (this.opts.bossShove) return this.bossShove();
     const p = this.playerSlot;
     const target = this.gaps.filter((g) => g.slot > p).sort((a, b) => a.slot - b.slot)[0];
     if (!target) return false;
@@ -458,6 +471,62 @@ export class Game {
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
     if (target.golden) this.startRush();
     return true;
+  }
+
+  /**
+   * 건달두목 '두목 어깨빵': 틈이 있든 없든 앞사람 bossShoveCount명을 날리고 그 자리로 들어간다.
+   * Perfect 새치기로 친다(Perfect 연속·배율·콤보 질주·퍼펙트맨 질주 판정 그대로). 보통 새치기 인원이라 질주 인원에는 넣지 않는다
+   */
+  private bossShove(): boolean {
+    const p = this.playerSlot;
+    const passed: Person[] = [];
+    let q = p;
+    for (let s = p + 1; s < p + LINE_AHEAD && passed.length < TUNING.bossShoveCount; s++) {
+      const per = this.persons.get(s);
+      if (!per) continue;
+      passed.push(per);
+      this.persons.delete(s);
+      q = s;
+    }
+    if (!passed.length) return false;
+    // 지나친 틈은 사라진다. 황금 티켓 틈을 지나쳤으면 티켓은 그대로 받는다
+    const skipped = this.gaps.filter((g) => g.slot <= q);
+    const golden = skipped.some((g) => g.golden);
+    this.gaps = this.gaps.filter((g) => g.slot > q);
+    const n = passed.length;
+    this.perfectStreak++;
+    this.perfects++;
+    this.maxStreak = Math.max(this.maxStreak, this.perfectStreak);
+    this.mult = comboMultiplier(this.perfectStreak);
+    const gained = n * this.mult;
+    this.score += gained;
+    this.count += n;
+    this.lineCount += n;
+    this.crowd += n;
+    this.sinceTicket += n;
+    this.skillCharge = 0;
+    this.buffered = null;
+    this.playerSlot = q;
+    this.nunchi = 0;
+    this.nunchiActive = true;
+    this.moveT = TUNING.moveSec;
+    this.fillAhead();
+    this.emit({ type: "skillShove", passed, fromSlot: p, toSlot: q, gained, boss: true, perfect: true, mult: this.mult });
+    if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
+    if (golden) this.startRush();
+    else this.perfectRushCheck();
+    return true;
+  }
+
+  /**
+   * Perfect 한 번 뒤 질주 판정: 콤보 질주(comboRushStreak 연속마다), 퍼펙트맨 질주(perfectManStreak 연속마다).
+   * 둘이 같은 Perfect에서 겹치면(기본 20·40·60…연속, 콤보 달인 특전이면 4연속마다) 질주는 한 번만, 더 긴 퍼펙트맨 질주로 한다
+   */
+  private perfectRushCheck() {
+    const st = this.perfectStreak;
+    if (st <= 0) return;
+    if (this.opts.perfectRush && st % TUNING.perfectManStreak === 0) this.startRush(Math.max(TUNING.perfectManRushSec, TUNING.comboRushSec), "perfect");
+    else if (st % this.comboRushStreak === 0) this.startRush(TUNING.comboRushSec, "combo");
   }
 
   /** 판정에 쓰는 시선(예고 동작 중이면 아직 이전 방향) */
@@ -574,8 +643,8 @@ export class Game {
       this.rainbowRushes++;
       this.startRush(TUNING.rainbowRushSec, "rainbow");
     }
-    // Perfect 5연속마다 짧은 황금 질주
-    else if (perfect && this.perfectStreak % this.comboRushStreak === 0) this.startRush(TUNING.comboRushSec, "combo");
+    // Perfect 5연속마다 짧은 황금 질주(퍼펙트맨은 4연속마다 2초도)
+    else if (perfect) this.perfectRushCheck();
   }
 
   /** 보통 새치기 한 번이 끝난 뒤 스킬 게이지 처리 */
@@ -781,7 +850,7 @@ export class Game {
   isScorePlausible(): boolean {
     const normal = this.count - this.rushCount;
     if (this.playTime < 1) return this.count <= 3;
-    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= rushAllowance(this.linesCleared, this.perfects, this.rainbowRushes, this.perks);
+    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= rushAllowance(this.linesCleared, this.perfects, this.rainbowRushes, this.perks, this.opts.perfectRush);
   }
 
   // ───────────────────────── 매 프레임 ─────────────────────────

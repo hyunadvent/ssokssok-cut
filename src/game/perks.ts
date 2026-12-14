@@ -68,14 +68,17 @@ export function validPerks(perks: unknown, linesCleared: number): perks is PerkI
  * 황금 티켓은 줄마다 200명, 콤보 질주는 1번에 comboRushMaxBlast명, 무지개 질주는 1번에 rainbowRushMaxBlast명.
  * 특전: 튼튼한 다리는 질주 1번마다, 황금 냄새는 줄마다 더 인정한다.
  */
-export function rushAllowance(linesCleared: number, perfects: number, rainbowRushes: number, perks: readonly string[]): number {
+export function rushAllowance(linesCleared: number, perfects: number, rainbowRushes: number, perks: readonly string[], perfectRush = false): number {
   const streak = Math.max(2, TUNING.comboRushStreak - TUNING.perks.combo.value * perkLevel(perks, "combo"));
   const lines = linesCleared + 1;
   const combos = Math.floor(perfects / streak);
-  const rushes = lines + combos + rainbowRushes;
+  // 퍼펙트맨 질주: Perfect perfectManStreak번마다 1번(콤보 질주와 겹치면 실제로는 한 번이지만, 상한이라 둘 다 센다)
+  const pmRushes = perfectRush ? Math.floor(perfects / TUNING.perfectManStreak) : 0;
+  const rushes = lines + combos + rainbowRushes + pmRushes;
   return (
     lines * 200 +
     combos * TUNING.comboRushMaxBlast +
+    pmRushes * TUNING.perfectManMaxBlast +
     rainbowRushes * TUNING.rainbowRushMaxBlast +
     perkLevel(perks, "stamina") * TUNING.perkStaminaMaxBlast * rushes +
     perkLevel(perks, "golden") * TUNING.perkGoldenMaxBlast * lines

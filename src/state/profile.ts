@@ -1,6 +1,5 @@
 import { loadJSON, saveJSON } from "../platform/sdk";
 import { THEMES } from "../game/themes";
-import { TUNING } from "../config/tuning";
 import { defaultProfile, normalizeProfile, type Profile } from "./model";
 
 /**
@@ -9,15 +8,8 @@ import { defaultProfile, normalizeProfile, type Profile } from "./model";
  */
 export { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, type CharacterDef, type Profile } from "./model";
 
-/** 캐릭터 능력 → 게임 옵션 */
-export function abilityOptions(id: string) {
-  return {
-    nunchiSlow: id === "cat" ? 1.1 : 1,
-    pandaPardon: id === "panda",
-    rushBonusRatio: id === "muscle" ? TUNING.muscleRushBonus : 0,
-    skill: id === "thug" ? ("shove" as const) : id === "wizard" ? ("bird" as const) : null,
-  };
-}
+/** 캐릭터 능력 → 게임 옵션(abilities.ts) */
+export { abilityOptions } from "./abilities";
 
 const KEY = "ssokssok.profile.v1";
 
