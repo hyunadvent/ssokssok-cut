@@ -134,6 +134,15 @@ const G = {
     [0.2, 0.15],
     [0, 0.15],
   ]),
+  /** 한 벌 옷(판다·고양이): 바지 대신 몸통과 같은 굵기로 매끄럽게 이어지는 엉덩이 */
+  hips: lathe([
+    [0, 0],
+    [0.16, 0],
+    [0.215, 0.025],
+    [0.228, 0.08],
+    [0.228, 0.15],
+    [0, 0.15],
+  ]),
   shorts: lathe([
     [0, 0.02],
     [0.2, 0.02],
@@ -738,7 +747,8 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
     const muscle = extra === "muscle";
     const tw = muscle ? 1.28 : extra === "panda" ? 1.08 : 1;
     p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
-    if (top === 3) p.add("top", G.skirt, [0, 0.12, 0], [0, 0, 0], [1.05, 1, 1.05], 1.05);
+    if (extra === "panda" || extra === "cat") p.add("top", G.hips, [0, 0.13, 0], [0, 0, 0], [tw, 1, 1], 1.075);
+    else if (top === 3) p.add("top", G.skirt, [0, 0.12, 0], [0, 0, 0], [1.05, 1, 1.05], 1.05);
     else if (bottom === 1) p.add("bottom", G.skirt, [0, 0.13, 0], [0, 0, 0], 1, 1.05);
     else if (bottom === 2) p.add("bottom", G.shorts, [0, 0.13, 0], [0, 0, 0], [tw, 1, 1], 1.06);
     else p.add("bottom", G.pants, [0, 0.13, 0], [0, 0, 0], [tw * (bottom === 3 ? 1.06 : 1), 1, bottom === 3 ? 1.06 : 1], 1.06);
@@ -798,8 +808,8 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       p.add("acc", G.ball, [0, 0.33, 0.235], [0, 0, 0], [0.06, 0.06, 0.02]);
     }
     if (extra === "cat") {
-      // 배 무늬
-      p.add("white", G.ball, [0, 0.32, -0.205], [0, 0, 0], [0.15, 0.16, 0.06]);
+      // 배 무늬(윗몸에만: 엉덩이 선 위)
+      p.add("white", G.ball, [0, 0.39, -0.2], [0, 0, 0], [0.13, 0.1, 0.05]);
     }
     if (extra === "cat") {
       p.add("top", G.tail, [0, 0.2, 0.18], [0, 0, 0], 1, 0);
@@ -810,8 +820,9 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
     }
     if (extra === "panda") {
       // 흰 몸에 동그랗게 나온 배(몸통과 같은 흰색으로 부풀리고, 가운데만 살짝 크림색)
-      p.add("top", G.smoothBall, [0, 0.27, -0.08], [0, 0, 0], [0.215, 0.2, 0.17]);
-      p.add("white", G.smoothBall, [0, 0.27, -0.17], [0, 0, 0], [0.155, 0.15, 0.085]);
+      // 배는 윗몸에만(엉덩이 선 위). 옆으로 튀어나오지 않게 몸통 폭 안에서 앞으로만 살짝 부푼다
+      p.add("top", G.smoothBall, [0, 0.39, -0.07], [0, 0, 0], [0.19, 0.12, 0.16]);
+      p.add("white", G.smoothBall, [0, 0.39, -0.155], [0, 0, 0], [0.13, 0.095, 0.07]);
       // 팔과 이어지는 검은 어깨(진짜 판다처럼 어깨만 검다) + 동그란 흰 꼬리
       for (const sd of [-1, 1]) p.add("acc", G.ball, [sd * 0.17, 0.5, 0], [0, 0, sd * 0.5], [0.1, 0.085, 0.13], 1.08);
       p.add("acc", G.band, [0, 0.5, 0.01], [Math.PI / 2 + 0.12, 0, 0], [0.74, 0.8, 1.6]);
