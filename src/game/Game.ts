@@ -338,10 +338,10 @@ export class Game {
     const p = this.playerSlot;
     const [lo, hi] = TUNING.gapSlotRange;
     const candidates: number[] = [];
-    // 이미 틈이 있으면 새 틈은 가장 가까운 틈보다 뒤쪽(먼 쪽)에만 생긴다.
-    // 범위는 기존 틈보다 더 먼 곳까지 넓힌다
-    const slots = this.gaps.map((g) => g.slot);
-    const near = slots.length ? Math.min(...slots) + 1 : p + lo;
+    // 틈은 늘 플레이어에게 가까운 쪽부터 생긴다: 앞에 틈이 없으면 바로 앞(p+lo부터) 가장 가까운 자리,
+    // 이미 틈이 있으면 가장 먼 틈보다 더 뒤쪽(먼 쪽)에만 생긴다. 그래서 기존 틈 사이에 끼어 생기는 일이 없다
+    const slots = this.gaps.filter((g) => g.slot > p).map((g) => g.slot);
+    const near = slots.length ? Math.max(...slots) + 2 : p + lo;
     const far = slots.length ? Math.max(...slots) + 3 : p + hi;
     for (let s = Math.max(p + lo, near); s <= Math.max(p + hi, far); s++) {
       const here = this.persons.get(s);
@@ -352,9 +352,9 @@ export class Game {
       candidates.push(s);
     }
     if (!candidates.length) return;
-    // 가까운 쪽 가중
+    // 앞에 틈이 없으면 가장 가까운 자리, 뒤에 덧붙일 때는 가까운 쪽 가중
     candidates.sort((a, b) => a - b);
-    const s = candidates[Math.min(candidates.length - 1, Math.floor(this.rng.next() ** 1.6 * candidates.length))];
+    const s = slots.length ? candidates[Math.min(candidates.length - 1, Math.floor(this.rng.next() ** 1.6 * candidates.length))] : candidates[0];
 
     // 줄이 앞으로 당겨지면서 틈이 생긴다: s 이상을 한 칸 앞으로
     this.shiftRange(s, Number.POSITIVE_INFINITY, 1);
