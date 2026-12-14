@@ -108,6 +108,8 @@ const lathe = (pts: number[][], seg = 20) => new THREE.LatheGeometry(pts.map(([r
 const G = {
   head: new THREE.SphereGeometry(HEAD_R, 24, 16),
   ball: new THREE.SphereGeometry(1, 12, 8),
+  /** 판다 배처럼 크게 보이는 둥근 면(각이 보이지 않게 조금 더 촘촘히) */
+  smoothBall: new THREE.SphereGeometry(1, 22, 14),
   smallBall: new THREE.SphereGeometry(1, 8, 6),
   /** 윤기 조각용 아주 낮은 폴리곤 타원 */
   shineBall: new THREE.SphereGeometry(1, 6, 4),
@@ -687,7 +689,7 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
 function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.BufferGeometry> {
   return cached(`body:${top}:${bottom}:${extra}`, (p) => {
     const muscle = extra === "muscle";
-    const tw = muscle ? 1.28 : 1;
+    const tw = muscle ? 1.28 : extra === "panda" ? 1.08 : 1;
     p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
     if (top === 3) p.add("top", G.skirt, [0, 0.12, 0], [0, 0, 0], [1.05, 1, 1.05], 1.05);
     else if (bottom === 1) p.add("bottom", G.skirt, [0, 0.13, 0], [0, 0, 0], 1, 1.05);
@@ -730,7 +732,7 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       for (const y of [0.44, 0.33, 0.22]) p.add("acc", G.ball, [0, y, -0.229], [0, 0, 0], 0.025);
       p.add("acc", G.ball, [0, 0.33, 0.235], [0, 0, 0], [0.06, 0.06, 0.02]);
     }
-    if (extra === "cat" || extra === "panda") {
+    if (extra === "cat") {
       // 배 무늬
       p.add("white", G.ball, [0, 0.32, -0.205], [0, 0, 0], [0.15, 0.16, 0.06]);
     }
@@ -742,9 +744,13 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       for (const y of [0.42, 0.3]) p.add("acc", G.band, [0, y, 0.012], [Math.PI / 2, 0, 0], [y > 0.4 ? 0.88 : 1.0, 0.75, 0.9]);
     }
     if (extra === "panda") {
-      // 판다 어깨띠(등까지 이어지는 검은 무늬) + 동그란 꼬리
-      p.add("acc", G.band, [0, 0.47, 0], [Math.PI / 2 + 0.08, 0, 0], [0.92, 0.92, 2.2]);
-      p.add("white", G.ball, [0, 0.2, 0.235], [0, 0, 0], 0.065, 1.15);
+      // 흰 몸에 동그랗게 나온 배(몸통과 같은 흰색으로 부풀리고, 가운데만 살짝 크림색)
+      p.add("top", G.smoothBall, [0, 0.27, -0.08], [0, 0, 0], [0.215, 0.2, 0.17]);
+      p.add("white", G.smoothBall, [0, 0.27, -0.17], [0, 0, 0], [0.155, 0.15, 0.085]);
+      // 팔과 이어지는 검은 어깨(진짜 판다처럼 어깨만 검다) + 동그란 흰 꼬리
+      for (const sd of [-1, 1]) p.add("acc", G.ball, [sd * 0.17, 0.5, 0], [0, 0, sd * 0.5], [0.1, 0.085, 0.13], 1.08);
+      p.add("acc", G.band, [0, 0.5, 0.01], [Math.PI / 2 + 0.12, 0, 0], [0.74, 0.8, 1.6]);
+      p.add("top", G.ball, [0, 0.19, 0.235], [0, 0, 0], 0.07, 1.15);
     }
     if (muscle) {
       // 등 가운데 골(넓은 등판이 읽히게)
@@ -877,7 +883,10 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   if (muscle) colors.acc2 = 0x7a40c0;
   if (extra === "wizard") colors.acc2 = 0x4b33b8;
   if (extra === "thug") colors.dark = 0x15151c;
-  if (extra === "panda") colors.leg = 0x2b2b35;
+  if (extra === "panda") {
+    colors.leg = 0x2b2b35;
+    colors.white = 0xfff7ef;
+  }
   if (extra === "cat") colors.leg = topC;
 
   const shadow = new THREE.Mesh(G.shadow, SHADOW_MAT);
@@ -1070,7 +1079,7 @@ export function tickRig(rig: CharacterRig, dt: number) {
 export const PLAYER_SKINS: Record<string, PlayerSkin> = {
   basic: { id: "basic", skin: 0xffe4d2, top: 0x3fb8f0, bottom: 0x2b3352, hair: 0x4a3022, shoe: 0xff5a5f },
   cat: { id: "cat", skin: 0xffe4d2, top: 0xf8a145, bottom: 0xf8a145, hair: 0xf8a145, shoe: 0xfff3e0, extra: "cat" },
-  panda: { id: "panda", skin: 0xffe9dc, top: 0xffffff, bottom: 0x2b2b35, hair: 0xffffff, shoe: 0x2b2b35, extra: "panda" },
+  panda: { id: "panda", skin: 0xffe9dc, top: 0xffffff, bottom: 0xffffff, hair: 0xffffff, shoe: 0x2b2b35, extra: "panda" },
   muscle: { id: "muscle", skin: 0x7ccf5a, top: 0x8a4fd0, bottom: 0x3b3170, hair: 0x2e5a26, shoe: 0xffffff, extra: "muscle" },
   thug: { id: "thug", skin: 0xf6cfae, top: 0x2b2b35, bottom: 0x2b2b35, hair: 0x1c1618, shoe: 0xffffff, extra: "thug" },
   wizard: { id: "wizard", skin: 0xffe4d2, top: 0x6a4be0, bottom: 0x4b33b8, hair: 0x8a5a3c, shoe: 0x3b2a6e, extra: "wizard" },
