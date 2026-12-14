@@ -129,6 +129,8 @@ export type Op =
   | { t: "itemUse" }
   | { t: "itemAd" }
   | { t: "viral"; amount: number }
+  /** 소매치기에게 코인을 빼앗김. 금액은 보내지 않는다: 반영하는 쪽(기기·서버)이 자기 프로필 코인으로 pickpocketCoins를 다시 계산한다 */
+  | { t: "pickpocket" }
   /** 결과 화면에서 리워드 광고를 보고 그 판 코인을 한 번 더 받기. runOp는 그 판 작업의 id, coins는 기기에서 본 그 판 코인(서버는 자기 기록으로 다시 정한다) */
   | { t: "runDouble"; runOp: string; coins: number }
   | { t: "iap"; orderId: string; sku: string }
@@ -189,6 +191,12 @@ export function titleBonusCoins(base: number, bestCount: number) {
   const pct = titleBonusPct(bestCount);
   if (base <= 0 || pct <= 0) return 0;
   return Math.max(1, Math.floor((base * pct) / 100));
+}
+
+/** 소매치기가 빼앗는 코인: 보유 코인의 pickpocketPct%(소수점 버림). 코인이 1개라도 있으면 최소 1 */
+export function pickpocketCoins(coins: number) {
+  if (!Number.isFinite(coins) || coins <= 0) return 0;
+  return Math.min(Math.floor(coins), Math.max(1, Math.floor((coins * TUNING.pickpocketPct) / 100)));
 }
 
 /** 코인 2배 1회 상한(코인). 판 보상 하루 상한과 같다 */
@@ -289,6 +297,11 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
       if (!isInt(op.amount, 1, VIRAL_MAX_PER_SEND)) return { ok: false, reason: "bad_amount" };
       p.coins += op.amount;
       return { ok: true, coins: op.amount };
+    case "pickpocket": {
+      const stolen = pickpocketCoins(p.coins);
+      p.coins -= stolen;
+      return { ok: true, coins: -stolen };
+    }
     case "runDouble":
       if (typeof op.runOp !== "string" || !op.runOp) return { ok: false, reason: "bad_run" };
       if (!isInt(op.coins, 1, RUN_DOUBLE_MAX)) return { ok: false, reason: "bad_amount" };

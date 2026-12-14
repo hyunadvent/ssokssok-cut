@@ -59,6 +59,8 @@ export interface Gap {
   golden: boolean;
   /** 무지개 티켓이 놓인 쪽(초록 틈에만 생긴다). 그쪽으로 들어가면 티켓을 얻는다. 없으면 null */
   rainbow: Side | null;
+  /** 소매치기가 기다리는 쪽(pickpocketFromCount명 이후 초록 틈에만). 그쪽으로 들어가면 보유 코인을 빼앗긴다. 없으면 null */
+  thief: Side | null;
 }
 
 /** 질주 종류: 황금 티켓 / Perfect 연속(콤보) / 무지개 티켓 */
@@ -78,6 +80,8 @@ export type GameEvent =
   | { type: "rushStart"; duration: number; kind: RushKind }
   /** 무지개 티켓을 주움. count: 지금 모은 장수(다 모으면 0으로 돌아가며 무지개 질주가 시작된다) */
   | { type: "rainbowTicket"; side: Side; slot: number; count: number }
+  /** 소매치기가 기다리던 쪽으로 들어감: 판은 계속되고, 보유 코인의 일부를 빼앗긴다(코인 계산은 model.ts의 pickpocket 작업) */
+  | { type: "pickpocket"; side: Side; slot: number }
   | { type: "rushBlast"; person: Person; side: Side; fromSlot: number; toSlot: number }
   | { type: "rushEnd" }
   /** 줄 도착: 멈추지 않고 그 자리에서 다음 테마 줄로 이어진다 */
@@ -165,6 +169,8 @@ export class Game {
   rainbowTickets = 0;
   /** 이번 판에 시작한 무지개 질주 횟수(서버 검증용) */
   rainbowRushes = 0;
+  /** 이번 판에 소매치기를 당한 횟수 */
+  pickpockets = 0;
   /** 지금(또는 마지막) 질주의 종류 */
   rushKind: RushKind = "golden";
   /** 질주 중 1명 제칠 때마다 얻는 점수(무지개 질주는 rainbowRushPointMult배) */
@@ -369,7 +375,10 @@ export class Game {
     // 무지개 티켓: 판정자가 폰을 보는 초록 틈(양쪽 다 안전)에만, rainbowTicketChance 확률로 한쪽에 놓인다
     const judge = this.persons.get(s - 1);
     const rainbow: Side | null = !golden && judge?.phone && this.rng.chance(TUNING.rainbowTicketChance + this.perkValue("lucky")) ? (this.rng.chance(0.5) ? "left" : "right") : null;
-    const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden, rainbow };
+    // 소매치기: pickpocketFromCount명 이후, 판정자가 폰을 보는 초록 틈(티켓 없는 틈)에서 pickpocketChance 확률로 한쪽에 기다린다
+    const thief: Side | null =
+      !golden && !rainbow && judge?.phone && this.count >= TUNING.pickpocketFromCount && this.rng.chance(TUNING.pickpocketChance) ? (this.rng.chance(0.5) ? "left" : "right") : null;
+    const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden, rainbow, thief };
     this.gaps.push(gap);
     // 틈 뒷사람은 잠깐(기본 1초) 고개를 돌리지 않는다. 그 뒤로는 원래대로 무작위로 돌린다
     if (judge) judge.lockT = TUNING.gapJudgeLockSec;
@@ -533,6 +542,11 @@ export class Game {
     this.fillAhead();
     this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden, nearMiss });
     this.advanceSkill(side);
+    // 소매치기가 기다리던 쪽으로 들어가면 코인을 빼앗긴다(새치기는 그대로 성공, 판은 계속된다)
+    if (target.thief && target.thief === side) {
+      this.pickpockets++;
+      this.emit({ type: "pickpocket", side, slot: target.slot });
+    }
     // 무지개 티켓이 놓인 쪽으로 들어가면 줍는다
     let rainbowRush = false;
     if (target.rainbow && target.rainbow === side) {

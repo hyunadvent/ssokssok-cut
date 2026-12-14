@@ -766,6 +766,13 @@ body {
   transform-origin: left center;
 }
 
+/* 소매치기에게 코인을 빼앗김: 빨간 글자 */
+.float.stolen {
+  color: #ff5a6a;
+  -webkit-text-stroke: 5px #3a0a10;
+  word-break: keep-all;
+  white-space: nowrap;
+}
 .float.broken {
   color: #ffd0d4;
   font-size: var(--font-size-subtitle);
@@ -1762,7 +1769,7 @@ body {
 }
 .perk-chip.spent {
   filter: grayscale(1);
-  opacity: 0.45;
+  opacity: 0.55;
   animation: none;
 }
 .perk-chip small {
