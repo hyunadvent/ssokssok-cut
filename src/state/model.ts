@@ -50,7 +50,7 @@ export const CHARACTERS: CharacterDef[] = [
   { id: "muscle", name: "초록 근육맨", price: 5000, desc: "힘으로 밀고 나가요", ability: "모든 질주가 40% 길어요" },
   { id: "thug", name: "건달", price: 7000, desc: "어깨에 힘 좀 줬어요", ability: "5번 새치기하면 ‘어깨빵’! 스킬 버튼을 눌러 다음 틈까지 밀고 가요" },
   { id: "wizard", name: "마법사", price: 9000, desc: "지팡이 한 번이면 다들 딴 데 봐요", ability: "10번 새치기하면 ‘파랑새 마법’! 새가 날아가 다들 그쪽을 봐요" },
-  { id: "boss", name: "건달두목", price: 12000, desc: "두목이 지나가신다", ability: "5번 새치기하면 ‘두목 어깨빵’! 틈 없이도 5명을 날리는 Perfect" },
+  { id: "boss", name: "건달두목", price: 12000, desc: "두목이 지나가신다", ability: "7번 새치기하면 ‘두목 어깨빵’! 틈 없이도 5명을 날리는 Perfect" },
   { id: "perfect", name: "퍼펙트맨", price: 15000, desc: "타이밍은 내 전문이에요", ability: "Perfect 4번 연속마다 2초 황금 질주!" },
 ];
 

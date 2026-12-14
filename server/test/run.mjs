@@ -321,6 +321,10 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("두목 어깨빵: 틈이 없어도 앞사람 5명", one.ok && one.count === 5 && one.perfects === 1 && one.streak === 1, one);
   const one2 = sim.bossShoveOnce(7, true);
   check("두목 어깨빵: 틈이 있어도 앞사람 5명", one2.ok && one2.count === 5 && one2.perfects === 1, one2);
+  const bossCharge = sim.chargeInfo("boss");
+  check("두목 어깨빵은 7번 이동해야 준비된다", bossCharge.max === 7 && !bossCharge.readyBefore && bossCharge.readyAt, bossCharge);
+  const thugCharge = sim.chargeInfo("thug");
+  check("건달 어깨빵은 그대로 5번", thugCharge.max === 5 && !thugCharge.readyBefore && thugCharge.readyAt, thugCharge);
   const thugNoGap = sim.thugShoveNoGap(7);
   check("건달 어깨빵은 틈이 없으면 못 쓴다", thugNoGap === false);
   // 퍼펙트맨: Perfect 4연속마다 2초 질주로 늘어난 질주 인원을 정상 판으로 인정한다

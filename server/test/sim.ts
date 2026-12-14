@@ -92,6 +92,16 @@ export function bossShoveOnce(seed: number, withGap: boolean) {
   return { ok, count: g.count, perfects: g.perfects, streak: g.perfectStreak, moved: g.playerSlot - from, gaps: g.gaps.length };
 }
 
+/** 충전 횟수: 캐릭터별 skillChargeMax와, 그보다 한 번 적게 채웠을 때·다 채웠을 때 준비됐는지 */
+export function chargeInfo(character: string) {
+  const g = new Game({ ...abilityOptions(character), seed: 1 });
+  const max = g.skillChargeMax;
+  g.skillCharge = max - 1;
+  const readyBefore = g.skillReady;
+  g.skillCharge = max;
+  return { max, readyBefore, readyAt: g.skillReady };
+}
+
 /** 건달 어깨빵은 앞에 틈이 없으면 쓰지 못한다(두목과 비교) */
 export function thugShoveNoGap(seed: number) {
   const g = new Game({ ...abilityOptions("thug"), seed });

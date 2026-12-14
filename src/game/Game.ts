@@ -212,7 +212,8 @@ export class Game {
   skillCharge = 0;
   /** 스킬이 준비되기까지 필요한 이동 횟수. 마법사(파랑새)는 따로 잡는다 */
   get skillChargeMax(): number {
-    return this.opts.skill === "bird" ? TUNING.skillChargeBird : TUNING.skillCharge;
+    if (this.opts.skill === "bird") return TUNING.skillChargeBird;
+    return this.opts.bossShove ? TUNING.bossSkillCharge : TUNING.skillCharge;
   }
   get skillReady(): boolean {
     return !!this.opts.skill && this.skillCharge >= this.skillChargeMax;
