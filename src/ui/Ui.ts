@@ -383,14 +383,16 @@ export class Ui {
     setTimeout(() => el.remove(), 450);
   }
 
-  /** HUD의 특전 칸: 고른 특전 아이콘과 단계 */
-  updatePerks(perks: readonly PerkId[]) {
+  /** HUD의 특전 칸: 고른 특전 아이콘과 단계. 다 쓴 특전(비상 애교)은 흐리게 남긴다 */
+  updatePerks(perks: readonly PerkId[], spent: readonly PerkId[] = []) {
     const ids = [...new Set(perks)];
     this.perkChips.hidden = !ids.length;
     this.perkChips.innerHTML = ids
       .map((id) => {
         const lv = perkLevel(perks, id);
-        return `<span class="perk-chip" style="--tint:${perkDef(id).tint}" title="${perkDef(id).name}"><span class="tf">${perkDef(id).icon}</span>${lv > 1 ? `<small>${lv}</small>` : ""}</span>`;
+        const used = spent.includes(id);
+        const name = used ? `${perkDef(id).name}(다 씀)` : perkDef(id).name;
+        return `<span class="perk-chip${used ? " spent" : ""}" style="--tint:${perkDef(id).tint}" title="${name}" aria-label="${name}"><span class="tf">${perkDef(id).icon}</span>${lv > 1 ? `<small>${lv}</small>` : ""}</span>`;
       })
       .join("");
   }

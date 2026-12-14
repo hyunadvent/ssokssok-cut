@@ -196,6 +196,8 @@ export class Game {
 
   /** 이번 판에 고른 줄 특전(같은 특전을 또 고르면 두 번 들어간다 = 단계) */
   perks: PerkId[] = [];
+  /** 이번 판에 다 쓴 특전(비상 애교). 고른 목록(perks)에는 그대로 남아 다시 나오지 않고, HUD는 흐리게 보여 준다 */
+  spentPerks: PerkId[] = [];
   /** 지금 보여 주는 특전 2장(왼쪽·오른쪽). 고르는 중이 아니면 null */
   perkOffer: PerkId[] | null = null;
   /** 특전 고르기 남은 시간 */
@@ -471,6 +473,7 @@ export class Game {
       // 면죄부: 틈으로 들어갔다가 들켰지만 애교로 넘어간다(아래에서 새치기는 그대로 성공 처리)
       pardon = this.pardons.shift()!;
       this.pardonsUsed.push(pardon);
+      if (pardon === "perk") this.spentPerks.push("spare");
       judge.nextGaze = null;
       this.perfectStreak = 0;
     } else if (caught && judge) {
@@ -711,7 +714,12 @@ export class Game {
     if (perk) {
       this.perks.push(perk);
       if (perk === "golden") this.ticketNext = Math.max(5, this.ticketNext - TUNING.perks.golden.value);
-      if (perk === "spare") this.pardons.push("perk");
+      // 비상 애교는 판다 다음, 코인으로 산 애교부리기보다 먼저 쓴다(공짜인 것부터)
+      if (perk === "spare") {
+        const i = this.pardons.indexOf("phone");
+        if (i < 0) this.pardons.push("perk");
+        else this.pardons.splice(i, 0, "perk");
+      }
     }
     // 다시 이어질 때 바로 판정이 몰리지 않게 새 틈은 잠깐 뒤에
     this.spawnT = Math.max(this.spawnT, 0.3);

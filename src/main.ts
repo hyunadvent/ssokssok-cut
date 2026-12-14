@@ -220,6 +220,7 @@ function onGameEvent(e: GameEvent) {
         ui.floatText("🐼 판다 애교!", ps.x, ps.y - 0.12, "perfect");
       } else if (e.kind === "perk") {
         ui.floatText("💕 비상 애교!", ps.x, ps.y - 0.12, "perfect");
+        ui.updatePerks(game.perks, game.spentPerks); // 다 쓴 비상 애교는 흐리게 남긴다
       } else {
         act({ t: "itemUse" });
         ui.floatText("💕 애교부리기!", ps.x, ps.y - 0.12, "perfect");
@@ -257,7 +258,7 @@ function onGameEvent(e: GameEvent) {
       break;
     case "perkPick":
       ui.perkPick(e.side);
-      ui.updatePerks(game.perks);
+      ui.updatePerks(game.perks, game.spentPerks);
       if (e.perk) {
         haptic("confetti");
         sfx.milestone();
