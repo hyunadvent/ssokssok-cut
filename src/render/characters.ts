@@ -214,9 +214,7 @@ const G = {
     return mergeVertices(new THREE.ExtrudeGeometry(sh, { depth: 0.016, bevelEnabled: false }).translate(0, 0, -0.008));
   })(),
   /** 퍼펙트맨 헬멧 고글(얼굴 앞쪽 눈높이를 감싸는 띠) */
-  visor: new THREE.SphereGeometry(0.372, 28, 6, Math.PI * 1.5 - 1.05, 2.1, Math.PI / 2 - 0.22, 0.4),
-  /** 퍼펙트맨 헬멧 가운데 줄: 이마(고글 위)에서 정수리를 넘어 뒤통수까지 이어지는 볼록한 띠 */
-  helmetStripe: new THREE.TorusGeometry(0.364, 0.05, 6, 28, Math.PI + 0.1).rotateZ(0.3).rotateY(Math.PI / 2),
+  visor: new THREE.SphereGeometry(0.372, 28, 6, Math.PI * 1.5 - 0.95, 1.9, Math.PI / 2 - 0.19, 0.33),
   /** 건달 선글라스 알 */
   lens: new THREE.BoxGeometry(0.15, 0.085, 0.03),
   /** 고양이 후드 뒤 줄무늬(머리 뒤를 감싸는 짧은 호) */
@@ -704,19 +702,15 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
         break;
       }
       case "perfect": {
-        // 퍼펙트맨: 전대물 히어로 헬멧(흰 헬멧 + 이마에서 뒤통수까지 빨간 줄 + 넓은 검은 고글 + 은색 입가리개 + 이마 엠블럼 + 은색 귀 장식)
-        p.add("acc2", G.smoothBall, [0, 0.012, 0], [0, 0, 0], [0.366, 0.362, 0.366], 1.035);
-        p.add("top", G.helmetStripe, [0, 0.012, 0], [0, 0, 0], [1.5, 1, 1]);
+        // 퍼펙트맨: 전대물 히어로 헬멧(빨간 헬멧 + 검은 고글 + 금색 볏 + 이마 별 + 귀 장식)
+        p.add("top", G.smoothBall, [0, 0.012, 0], [0, 0, 0], [0.366, 0.362, 0.366], 1.035);
         p.add("dark", G.visor, [0, 0, 0], [0, 0, 0], 1, 1.03);
-        const hl = onHead(-0.34, 0.045, 0.378);
-        p.add("white", G.ball, hl.pos, [0, hl.rotY, 0.12], [0.08, 0.012, 0.006]);
-        const m = onHead(0, -0.18, 0.35);
-        p.add("hair", G.ball, m.pos, [-0.5, m.rotY, 0], [0.12, 0.06, 0.032], 1.1);
-        const st = onHead(0, 0.16, 0.412);
-        p.add("acc2", G.ball, st.pos, [0, st.rotY, 0], [0.05, 0.05, 0.018], 1.15);
-        const st2 = onHead(0, 0.16, 0.424);
-        p.add("acc", G.ball, st2.pos, [0, st2.rotY, 0], [0.032, 0.032, 0.012]);
-        for (const sd of [-1, 1]) p.add("hair", G.ball, [sd * 0.365, 0.0, 0.02], [0, 0, 0], [0.032, 0.09, 0.09], 1.1);
+        const hl = onHead(-0.32, 0.035, 0.378);
+        p.add("white", G.ball, hl.pos, [0, hl.rotY, 0.15], [0.07, 0.011, 0.006]);
+        p.add("acc", G.zip, [0, 0.372, 0.01], [Math.PI / 2, 0, 0], [1.3, 0.85, 2.4], 1.15);
+        const st = onHead(0, 0.15, 0.37);
+        p.add("acc", G.ball, st.pos, [0, st.rotY, 0], [0.055, 0.055, 0.02], 1.15);
+        for (const sd of [-1, 1]) p.add("acc2", G.ball, [sd * 0.365, 0.0, 0.02], [0, 0, 0], [0.03, 0.085, 0.085], 1.1);
         break;
       }
       case "wizard": {
@@ -798,11 +792,11 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       p.add("dark", G.ball, [0, 0.2, -0.232], [0, 0, 0], 0.019);
     }
     if (extra === "perfect") {
-      // 전대물 슈트: 가슴의 흰 V 무늬 + 파란 엠블럼 + 검은 벨트(은색 버클) + 등의 흰 줄
+      // 전대물 슈트: 가슴의 흰 V 무늬 + 금색 엠블럼 + 흰 벨트(금 버클) + 등의 흰 줄
       for (const sd of [-1, 1]) p.add("acc2", G.zip, [sd * 0.06, 0.445, -0.222], [0.1, 0, -sd * 0.6], [1.5, 0.72, 1], 1.1);
       p.add("acc", G.ball, [0, 0.335, -0.226], [0, 0, 0], [0.048, 0.048, 0.022], 1.15);
-      p.add("dark", G.band, [0, 0.245, 0], [Math.PI / 2, 0, 0], [1.03, 1.03, 0.85]);
-      p.add("hair", G.ball, [0, 0.245, -0.248], [0, 0, 0], [0.045, 0.034, 0.02], 1.12);
+      p.add("acc2", G.band, [0, 0.245, 0], [Math.PI / 2, 0, 0], [1.03, 1.03, 0.85]);
+      p.add("acc", G.ball, [0, 0.245, -0.248], [0, 0, 0], [0.045, 0.034, 0.02], 1.12);
       p.add("acc2", G.zip, [0, 0.38, 0.226], [-0.08, 0, 0], [1.3, 0.8, 1]);
     }
     if (extra === "wizard") {
@@ -964,8 +958,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   if (extra === "wizard") colors.acc2 = 0x4b33b8;
   if (extra === "thug") colors.dark = 0x15151c;
   if (extra === "perfect") {
-    colors.acc = 0x2f6fe8;
-    colors.acc2 = 0xf1f3f7;
+    colors.acc = 0xffc531;
+    colors.acc2 = 0xeef1f6;
     colors.dark = 0x151826;
   }
   if (extra === "boss") {
@@ -1174,6 +1168,6 @@ export const PLAYER_SKINS: Record<string, PlayerSkin> = {
   thug: { id: "thug", skin: 0xf6cfae, top: 0x2b2b35, bottom: 0x2b2b35, hair: 0x1c1618, shoe: 0xffffff, extra: "thug" },
   boss: { id: "boss", skin: 0xf2c4a0, top: 0xf6f2e8, bottom: 0xf6f2e8, hair: 0x1c1618, shoe: 0x1f1f26, extra: "boss" },
   // 퍼펙트맨은 헬멧이 얼굴을 덮어 피부가 손에만 보인다: 흰 장갑이 되게 피부색을 흰색으로
-  perfect: { id: "perfect", skin: 0xf4f6fa, top: 0xe8323e, bottom: 0xe8323e, hair: 0xb4bcc8, shoe: 0xf4f6fa, extra: "perfect" },
+  perfect: { id: "perfect", skin: 0xf4f6fa, top: 0xe8323e, bottom: 0xe8323e, hair: 0x151826, shoe: 0xf4f6fa, extra: "perfect" },
   wizard: { id: "wizard", skin: 0xffe4d2, top: 0x6a4be0, bottom: 0x4b33b8, hair: 0x8a5a3c, shoe: 0x3b2a6e, extra: "wizard" },
 };
