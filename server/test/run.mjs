@@ -332,11 +332,11 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
     check(`건달두목 Perfect ≤ 보통 새치기(seed ${seed})`, b.stats.perfects <= b.stats.count - b.stats.rushCount);
   }
   check("건달두목 어깨빵이 실제로 쓰였다", shoves > 10, shoves);
-  // 두목 어깨빵 한 번: 틈이 없어도 쓸 수 있고, 앞사람 5명 + Perfect 1회
+  // 두목 어깨빵 한 번: 틈이 없어도 쓸 수 있고, 앞사람 bossShoveCount(3)명 + Perfect 1회
   const one = sim.bossShoveOnce(7, false);
-  check("두목 어깨빵: 틈이 없어도 앞사람 5명", one.ok && one.count === 5 && one.perfects === 1 && one.streak === 1, one);
+  check("두목 어깨빵: 틈이 없어도 앞사람 3명", one.ok && one.count === 3 && one.perfects === 1 && one.streak === 1, one);
   const one2 = sim.bossShoveOnce(7, true);
-  check("두목 어깨빵: 틈이 있어도 앞사람 5명", one2.ok && one2.count === 5 && one2.perfects === 1, one2);
+  check("두목 어깨빵: 틈이 있어도 앞사람 3명", one2.ok && one2.count === 3 && one2.perfects === 1, one2);
   const thugNoGap = sim.thugShoveNoGap(7);
   check("건달 어깨빵은 틈이 없으면 못 쓴다", thugNoGap === false);
   // 퍼펙트맨: Perfect 4연속마다 2초 질주로 늘어난 질주 인원을 정상 판으로 인정한다

@@ -62,8 +62,12 @@ const COUNT_SEC = 3;
 let mode: "normal" | "daily" = "normal";
 let dailyInfo: DailyInfo | null = null;
 
+/** 이번 판을 시작한 캐릭터(판 도중 선택이 바뀌어도 결과는 이 캐릭터로 보낸다) */
+let runCharacter = profile.selected;
+
 function newGame() {
-  const base = { ...abilityOptions(profile.selected), phonePardon: profile.phoneItems > 0 };
+  runCharacter = profile.selected;
+  const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0 };
   game =
     mode === "daily" && dailyInfo
       ? new Game({ ...base, seed: dailyInfo.seed, themeOrder: dailyInfo.themeOrder })
@@ -618,7 +622,7 @@ async function showResult() {
     perfects: game.perfects,
     rainbowRushes: game.rainbowRushes,
     perks: game.perks,
-    character: profile.selected,
+    character: runCharacter,
   });
   const coins = run.ok ? run.coins : 0;
   const titleBonus = run.ok && bonusPct > 0 ? { name: prevTitle, pct: bonusPct, coins: coins - runCoins({ count: game.count }) } : null;

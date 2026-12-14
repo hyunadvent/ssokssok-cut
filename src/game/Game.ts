@@ -490,9 +490,10 @@ export class Game {
     }
     if (!passed.length) return false;
     // 지나친 틈은 사라진다. 황금 티켓 틈을 지나쳤으면 티켓은 그대로 받는다
-    const skipped = this.gaps.filter((g) => g.slot <= q);
+    // 바로 뒤 틈(q+1)은 판정자(q)를 날려 버려 판정할 사람이 없으니 함께 지나친 것으로 친다
+    const skipped = this.gaps.filter((g) => g.slot <= q + 1);
     const golden = skipped.some((g) => g.golden);
-    this.gaps = this.gaps.filter((g) => g.slot > q);
+    this.gaps = this.gaps.filter((g) => g.slot > q + 1);
     const n = passed.length;
     this.perfectStreak++;
     this.perfects++;
@@ -605,7 +606,7 @@ export class Game {
 
     const fromSlot = p;
     this.playerSlot = target.slot;
-    this.nunchi = turning ? TUNING.turnNunchi : 0;
+    this.nunchi = turning ? Math.min(TUNING.turnNunchi, Math.max(0, 1 - TUNING.turnNunchiMinLeftSec / this.nunchiFill)) : 0;
     this.nunchiActive = true;
     this.moveT = TUNING.moveSec;
     this.fillAhead();
@@ -952,7 +953,8 @@ export class Game {
       this.nunchi = 0;
     } else if (this.nunchiHoldT > 0) {
       this.nunchiHoldT = Math.max(0, this.nunchiHoldT - dt);
-    } else if (this.nunchiActive) {
+    } else if (this.nunchiActive && this.gaps.some((g) => g.slot > this.playerSlot)) {
+      // 앞에 틈이 하나도 없는 동안은 차지 않는다(틈 생성이 늦어져 손쓸 수 없이 끝나는 일 방지)
       this.nunchi += dt / this.nunchiFill;
       if (this.nunchi >= 1) {
         this.nunchi = 1;
