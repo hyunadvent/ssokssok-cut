@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Look } from "../game/Game";
 
 /**
@@ -192,6 +192,18 @@ const G = {
   fedoraCrown: lathe([[0.287, 0], [0.274, 0.1], [0.252, 0.215], [0.215, 0.262], [0.17, 0.256], [0.1, 0.212], [0, 0.218]], 28),
   fedoraBrim: lathe([[0.2, 0.012], [0.3, 0.004], [0.42, 0.016], [0.475, 0.045], [0.49, 0.06], [0.48, 0.062], [0.43, 0.036], [0.3, 0.026], [0.2, 0.03]], 30),
   fedoraBand: new THREE.CylinderGeometry(0.279, 0.288, 0.065, 26, 1, true).translate(0, 0.058, 0),
+  /** 건달두목 넥타이 날(원점 = 매듭 바로 아래): 위가 좁고 아래로 넓어지다 끝이 뾰족하다 */
+  necktie: (() => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-0.016, 0);
+    sh.lineTo(0.016, 0);
+    sh.lineTo(0.042, -0.175);
+    sh.lineTo(0, -0.215);
+    sh.lineTo(-0.042, -0.175);
+    sh.closePath();
+    // 다른 부품과 합칠 수 있게 인덱스 지오메트리로 바꾼다
+    return mergeVertices(new THREE.ExtrudeGeometry(sh, { depth: 0.016, bevelEnabled: false }).translate(0, 0, -0.008));
+  })(),
   /** 퍼펙트맨 헬멧 고글(얼굴 앞쪽 눈높이를 감싸는 띠) */
   visor: new THREE.SphereGeometry(0.372, 28, 6, Math.PI * 1.5 - 0.95, 1.9, Math.PI / 2 - 0.19, 0.33),
   /** 건달 선글라스 알 */
@@ -666,14 +678,14 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
         break;
       }
       case "boss": {
-        // 건달두목: 한쪽으로 비스듬히 눌러쓴 검은 중절모(흰 띠) + 짙고 굵은 눈썹. 모자 밑 옆·뒷머리만 보인다
+        // 건달두목: 한쪽으로 비스듬히 눌러쓴 흰 중절모(검은 띠) + 짙고 굵은 눈썹. 모자 밑 옆·뒷머리만 보인다
         p.add("hair", hairBack(Math.PI * 0.6));
         p.add("hair", G.hairTop, [0, -0.01, 0], [0, 0, 0], 1.01);
         const hatPos: V3 = [0.035, 0.235, 0.0];
         const hatRot: V3 = [0.06, 0.12, -0.24];
-        p.add("dark", G.fedoraBrim, hatPos, hatRot, 1, 1.08);
-        p.add("dark", G.fedoraCrown, hatPos, hatRot, 1, 1.06);
-        p.add("white", G.fedoraBand, hatPos, hatRot, [1.04, 1, 1.04]);
+        p.add("top", G.fedoraBrim, hatPos, hatRot, 1, 1.08);
+        p.add("top", G.fedoraCrown, hatPos, hatRot, 1, 1.06);
+        p.add("dark", G.fedoraBand, hatPos, hatRot, [1.04, 1, 1.04]);
         for (const sd of [-1, 1]) {
           const b = onHead(sd * 0.3, 0.075, HEAD_R + 0.008);
           p.add("dark", G.brow, b.pos, [0, b.rotY, Math.PI / 2 - sd * 0.28], [1.6, 1.25, 1.2]);
@@ -762,19 +774,14 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       p.add("acc", G.ball, [0, 0.36, -0.235], [0, 0, 0], [0.05, 0.06, 0.03], 1.15);
     }
     if (extra === "boss") {
-      // 흰 정장: 엉덩이까지 내려오는 재킷 자락 + V자 옷깃 + 흰 셔츠 깃 + 검은 넥타이(금 넥타이핀) + 빨간 행커치프 + 검은 단추
+      // 흰 정장: 엉덩이까지 내려오는 재킷 자락 + 흰 셔츠 깃 + 검은 넥타이(매듭 + 아래로 넓어지는 끝이 뾰족한 날) + 빨간 행커치프 + 검은 단추
       p.add("top", G.coatHem, [0, 0.08, 0], [0, 0, 0], 1, 1.05);
       p.add("white", G.ball, [0, 0.47, -0.17], [0.35, 0, 0], [0.1, 0.09, 0.055]);
-      for (const sd of [-1, 1]) {
-        p.add("white", G.ball, [sd * 0.055, 0.525, -0.145], [0, 0, sd * 0.75], [0.07, 0.032, 0.05], 1.12);
-        p.add("top", G.zip, [sd * 0.072, 0.43, -0.214], [0.16, 0, sd * 0.5], [1.5, 0.55, 1], 1.2);
-      }
-      p.add("dark", G.ball, [0, 0.485, -0.205], [0, 0, 0], [0.032, 0.028, 0.025]);
-      p.add("dark", G.zip, [0, 0.385, -0.228], [0.14, 0, 0], [1.45, 0.58, 1]);
-      p.add("dark", G.ball, [0, 0.3, -0.236], [0, 0, Math.PI / 4], [0.03, 0.03, 0.012]);
-      p.add("acc", G.zip, [0, 0.4, -0.243], [0.14, 0, Math.PI / 2], [0.4, 0.22, 0.6]);
+      for (const sd of [-1, 1]) p.add("white", G.ball, [sd * 0.055, 0.525, -0.145], [0, 0, sd * 0.75], [0.07, 0.032, 0.05], 1.12);
+      p.add("dark", G.ball, [0, 0.488, -0.2], [0, 0, 0], [0.034, 0.03, 0.028], 1.12);
+      p.add("dark", G.necktie, [0, 0.475, -0.224], [0.14, 0, 0], 1, 1.12);
       p.add("acc2", G.ball, [-0.12, 0.415, -0.2], [0, 0.3, 0.4], [0.035, 0.022, 0.016], 1.1);
-      for (const y of [0.26, 0.19]) p.add("dark", G.ball, [0, y, -0.233], [0, 0, 0], 0.019);
+      p.add("dark", G.ball, [0, 0.2, -0.232], [0, 0, 0], 0.019);
     }
     if (extra === "perfect") {
       // 전대물 슈트: 가슴의 흰 V 무늬 + 금색 엠블럼 + 흰 벨트(금 버클) + 등의 흰 줄
@@ -1056,7 +1063,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   // 얼굴은 묶어 두고, 먼 사람은 통째로 끈다(작아서 안 보이는데 드로우콜만 든다)
   const faceGroup = new THREE.Group();
   faceGroup.add(eyes, happy, brows, mouth, mouthO);
-  headPivot.add(faceGroup);
+  // 퍼펙트맨은 헬멧이 얼굴을 덮으므로 눈·입을 그리지 않는다(표정 전환은 그대로 돌지만 장면에 붙지 않는다)
+  if (extra !== "perfect") headPivot.add(faceGroup);
 
   const arrow = new THREE.Object3D();
   arrow.visible = false;
