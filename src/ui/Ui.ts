@@ -590,7 +590,7 @@ export class Ui {
           </div>
           </div>
           <div class="item-row">
-            <span class="item-name">💕 애교부리기 <b data-items></b></span>
+            <span class="item-name">💕 애교부리기 <b data-items></b><span class="item-limit">게임당 1회 사용</span></span>
             <span class="item-desc">새치기하다 들켜도 애교로 한 번 넘어가요.</span>
             <button class="btn sm secondary" data-item-ad>광고 보고 +1</button>
             <button class="btn sm secondary" data-item-buy></button>

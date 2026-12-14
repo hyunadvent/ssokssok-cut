@@ -781,7 +781,12 @@ export class Game {
     // 줄 특전 고르기: 틈·눈치 바·시선이 모두 멈춘다
     if (this.perkOffer) {
       this.perkT -= dt;
-      if (this.perkT <= 0) this.closePerkOffer(null, null);
+      if (this.perkT <= 0) {
+        // 시간 안에 고르지 않으면 둘 중 하나를 무작위로 받는다
+        const offer = this.perkOffer;
+        const side: Side = offer.length === 1 || this.perkRng.chance(0.5) ? "left" : "right";
+        this.closePerkOffer(offer.length === 1 ? offer[0] : offer[side === "left" ? 0 : 1], side);
+      }
       return;
     }
     if (this.perkQueued > 0 && this.pardonT <= 0 && this.moveT <= 0) {

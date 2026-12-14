@@ -874,6 +874,17 @@ body {
   word-break: keep-all;
 }
 
+.item-limit {
+  margin-left: var(--space-2);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-bg);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
+  color: var(--color-text-subtle);
+  white-space: nowrap;
+}
+
 .item-desc {
   flex: 1 0 100%;
   margin-top: calc(var(--space-1) * -1);
