@@ -2,7 +2,7 @@ import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
 import helpIcon from "../assets/icons/help.svg?raw";
 import shoveIcon from "../assets/icons/skill-shove.svg?raw";
-import { SKILL_NAMES, type SkillKind, type Game, type Side } from "../game/Game";
+import { type SkillKind, type Game, type Side } from "../game/Game";
 
 /** 버튼으로 쓰는 스킬의 아이콘. 새 스킬 캐릭터는 여기에 아이콘을 넣으면 같은 버튼을 쓴다 */
 const SKILL_ICONS: Partial<Record<SkillKind, string>> = { shove: shoveIcon };
@@ -171,7 +171,8 @@ export class Ui {
   private updateSkill(g: Game) {
     const skill = g.opts.skill;
     const ready = g.skillReady && (g.phase === "playing" || g.phase === "rush");
-    const hasGap = g.gaps.some((x) => x.slot > g.playerSlot);
+    // 앞에 틈이 있는지(두목 어깨빵은 틈이 없어도 쓸 수 있어 늘 있는 것으로 본다)
+    const hasGap = g.opts.bossShove || g.gaps.some((x) => x.slot > g.playerSlot);
     const picking = !!g.perkOffer;
     const key = skill ? `${skill}:${g.skillCharge}:${ready}:${g.phase}:${hasGap}:${picking}` : "";
     if (key === this.skillKey) return;
@@ -182,7 +183,7 @@ export class Ui {
       return;
     }
     const max = g.skillChargeMax;
-    this.skillName.textContent = SKILL_NAMES[skill];
+    this.skillName.textContent = g.skillName;
     this.skillPips.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < Math.min(max, g.skillCharge) ? "on" : ""}"></i>`).join("");
     this.skillEl.classList.toggle("ready", ready);
     // 특전을 고르는 동안은 카드와 겹치지 않게 스킬 버튼·안내를 숨긴다
@@ -198,7 +199,7 @@ export class Ui {
     if (btn && this.skillBtn.dataset.kind !== skill) {
       this.skillBtn.dataset.kind = skill;
       this.skillBtn.innerHTML = icon!;
-      this.skillBtn.setAttribute("aria-label", `${SKILL_NAMES[skill]} 쓰기`);
+      this.skillBtn.setAttribute("aria-label", `${g.skillName} 쓰기`);
     }
     // 앞에 틈이 없으면 눌러도 쓸 수 없어 흐리게 보인다
     this.skillBtn.classList.toggle("wait", btn && !hasGap);

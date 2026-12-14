@@ -50,6 +50,7 @@ export const CHARACTERS: CharacterDef[] = [
   { id: "muscle", name: "초록 근육맨", price: 5000, desc: "힘으로 밀고 나가요", ability: "모든 질주가 40% 길어요" },
   { id: "thug", name: "건달", price: 7000, desc: "어깨에 힘 좀 줬어요", ability: "5번 새치기하면 ‘어깨빵’! 스킬 버튼을 눌러 다음 틈까지 밀고 가요" },
   { id: "wizard", name: "마법사", price: 9000, desc: "지팡이 한 번이면 다들 딴 데 봐요", ability: "10번 새치기하면 ‘파랑새 마법’! 새가 날아가 다들 그쪽을 봐요" },
+  { id: "boss", name: "건달두목", price: 12000, desc: "두목이 지나가신다", ability: "5번 새치기하면 ‘두목 어깨빵’! 틈이 없어도 앞사람 5명을 날리고 Perfect로 쳐요" },
 ];
 
 /** 애교부리기: 코인 가격과 최대 보유 수 */
@@ -119,6 +120,8 @@ export interface RunStats {
   rainbowRushes?: number;
   /** 이번 판에 고른 줄 특전(없으면 빈 목록: 예전 클라이언트) */
   perks?: string[];
+  /** 이번 판 캐릭터 id(없으면 능력 없는 캐릭터로 본다: 예전 클라이언트). 서버는 가진 캐릭터일 때만 그 능력만큼 더 인정한다 */
+  character?: string;
 }
 
 export type Op =

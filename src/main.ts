@@ -240,7 +240,16 @@ function onGameEvent(e: GameEvent) {
       haptic("confetti");
       sfx.rushStart();
       // 문구는 띄우지 않는다: 앞에 줄 선 사람들 얼굴을 가린다. 돌진 연출·소리·진동으로만 알린다
-      track("skill", { kind: "shove", passed: e.passed.length });
+      if (e.boss) {
+        // 두목 어깨빵은 Perfect 새치기로 친다: 착지한 머리 위에 Perfect만 짧게
+        const land = world.restScreen(1.75);
+        sfx.perfect(game.perfectStreak);
+        if (TUNING.comboSteps.some((c) => c.streak === game.perfectStreak)) sfx.combo();
+        ui.floatText("Perfect!", land.x, land.y, "perfect");
+        hitstopT = Math.max(hitstopT, TUNING.hitstopSec);
+        lastMult = e.mult ?? lastMult;
+      }
+      track("skill", { kind: e.boss ? "bossShove" : "shove", passed: e.passed.length });
       checkGoals();
       break;
     }
@@ -595,6 +604,7 @@ async function showResult() {
     perfects: game.perfects,
     rainbowRushes: game.rainbowRushes,
     perks: game.perks,
+    character: profile.selected,
   });
   const coins = run.ok ? run.coins : 0;
   const titleBonus = run.ok && bonusPct > 0 ? { name: prevTitle, pct: bonusPct, coins: coins - runCoins({ count: game.count }) } : null;
