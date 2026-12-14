@@ -61,6 +61,8 @@
   "$perk": "줄 특전: 줄에 도착할 때마다(arrivalCount명) 특전 2장을 보여 주고 좌/우 터치로 하나를 고른다. 고르는 perkChoiceSec초 동안 틈·눈치 바·시선이 멈춘다. 처음 perkInputLockSec초는 연타 오입력을 막으려고 입력을 받지 않는다. 고르지 않으면 아무것도 받지 않는다. perks: 특전별 1단계 효과(value)와 최대 단계(max)",
   "perkChoiceSec": 5.0,
   "perkInputLockSec": 0.4,
+  "$perkPickNunchiHold": "특전을 고르거나 시간이 지나 넘어간 직후 이 시간(초) 동안 눈치 바가 지금 값에서 멈춘다(오르지 않는다)",
+  "perkPickNunchiHoldSec": 0.5,
   "perks": {
     "calm": { "value": 0.1, "max": 2 },
     "eagle": { "value": 0.1, "max": 2 },

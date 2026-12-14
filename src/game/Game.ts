@@ -191,6 +191,8 @@ export class Game {
   pardonT = 0;
   /** 이어하기 직후 남은 숨 돌릴 시간: 이 동안은 새 틈이 생기지 않고 눈치 바도 0에서 오르지 않는다 */
   reviveT = 0;
+  /** 눈치 바가 오르지 않고 지금 값에서 멈추는 남은 시간(특전을 고른 직후·질주가 끝난 직후) */
+  nunchiHoldT = 0;
 
   /** 이번 판에 고른 줄 특전(같은 특전을 또 고르면 두 번 들어간다 = 단계) */
   perks: PerkId[] = [];
@@ -713,6 +715,8 @@ export class Game {
     }
     // 다시 이어질 때 바로 판정이 몰리지 않게 새 틈은 잠깐 뒤에
     this.spawnT = Math.max(this.spawnT, 0.3);
+    // 고른 직후 잠깐(기본 0.5초)은 눈치 바가 차지 않는다: 카드에서 줄로 눈을 옮길 시간
+    this.nunchiHoldT = Math.max(this.nunchiHoldT, TUNING.perkPickNunchiHoldSec);
     this.emit({ type: "perkPick", perk, side, level: perk ? perkLevel(this.perks, perk) : 0 });
   }
 
@@ -844,6 +848,8 @@ export class Game {
     if (this.reviveT > 0) {
       this.reviveT = Math.max(0, this.reviveT - dt);
       this.nunchi = 0;
+    } else if (this.nunchiHoldT > 0) {
+      this.nunchiHoldT = Math.max(0, this.nunchiHoldT - dt);
     } else if (this.nunchiActive) {
       this.nunchi += dt / this.nunchiFill;
       if (this.nunchi >= 1) {
