@@ -345,6 +345,8 @@ export class Ui {
    *  카드는 터치를 받지 않는다(pointer-events: none) → 화면 왼쪽·오른쪽 절반 터치가 그대로 고르기가 된다 */
   perkOffer(offer: PerkId[], owned: readonly PerkId[], duration: number) {
     this.perkEl?.remove();
+    // 앞서 고른 카드가 사라지는 연출(0.45초) 중이면 바로 치운다: 두 장짜리 화면이 겹쳐 두 번 뜬 것처럼 보이지 않게
+    for (const old of this.root.querySelectorAll(".perk-pick")) old.remove();
     const card = (id: PerkId, cls: string, key: string) => {
       const d = perkDef(id);
       const lv = perkLevel(owned, id);
@@ -381,14 +383,16 @@ export class Ui {
     setTimeout(() => el.remove(), 450);
   }
 
-  /** HUD의 특전 칸: 고른 특전 아이콘과 단계 */
-  updatePerks(perks: readonly PerkId[]) {
+  /** HUD의 특전 칸: 고른 특전 아이콘과 단계. 다 쓴 특전(비상 애교)은 흐리게 남긴다 */
+  updatePerks(perks: readonly PerkId[], spent: readonly PerkId[] = []) {
     const ids = [...new Set(perks)];
     this.perkChips.hidden = !ids.length;
     this.perkChips.innerHTML = ids
       .map((id) => {
         const lv = perkLevel(perks, id);
-        return `<span class="perk-chip" style="--tint:${perkDef(id).tint}" title="${perkDef(id).name}"><span class="tf">${perkDef(id).icon}</span>${lv > 1 ? `<small>${lv}</small>` : ""}</span>`;
+        const used = spent.includes(id);
+        const name = used ? `${perkDef(id).name}(다 씀)` : perkDef(id).name;
+        return `<span class="perk-chip${used ? " spent" : ""}" style="--tint:${perkDef(id).tint}" title="${name}" aria-label="${name}"><span class="tf">${perkDef(id).icon}</span>${lv > 1 ? `<small>${lv}</small>` : ""}</span>`;
       })
       .join("");
   }

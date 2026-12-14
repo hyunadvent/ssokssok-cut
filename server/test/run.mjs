@@ -217,6 +217,16 @@ check("2배: 같은 요청 안의 판도 지급", r.json.results[1].ok === true 
 r = await call("POST", "/v1/sync", { token: alice, body: { ops: [op({ t: "runDouble", runOp: bobRun2.id, coins: 1 })] } });
 check("2배: 남의 판 거부", r.json.results[0].reason === "unknown_run", r.json.results[0]);
 
+// ── 소매치기: 기기가 보낸 금액은 무시하고 서버 프로필 코인의 5%(버림, 최소 1)를 뺀다 ──
+const steal = (c) => (c <= 0 ? 0 : Math.min(c, Math.max(1, Math.floor((c * 5) / 100))));
+const bobBefore = bobBase + runGot * 3;
+r = await call("POST", "/v1/sync", { token: bob, body: { ops: [op({ t: "pickpocket", coins: 1 }), op({ t: "pickpocket", amount: 99999 })] } });
+const afterOne = bobBefore - steal(bobBefore);
+const afterTwo = afterOne - steal(afterOne);
+check("소매치기: 서버 코인 기준 5%씩 두 번", r.json.results.every((x) => x.ok === true) && r.json.profile.coins === afterTwo, [bobBefore, r.json.profile.coins, afterTwo]);
+const ppLedger = await DB.prepare("SELECT delta, balance_after FROM coin_ledger WHERE user_id = ? AND reason = 'pickpocket' ORDER BY id").bind(bobId).all();
+check("소매치기: 장부에 음수로 기록", ppLedger.results.length === 2 && ppLedger.results[0].delta === -steal(bobBefore) && ppLedger.results[1].balance_after === afterTwo, ppLedger.results);
+
 // ── 다시 로그인하면 같은 사용자 ──
 r = await call("POST", "/v1/auth", { body: { code: "test:alice:2" } });
 check("재로그인 같은 사용자·이전 완료", r.json.userId === aliceId && r.json.needsMigration === false && r.json.profile.coins === 21590, r.json.profile?.coins);
@@ -291,6 +301,12 @@ r = await A("GET", "/stats?days=7");
 const today = r.json.days.at(-1);
 check("통계", r.status === 200 && r.json.days.length === 7 && today.dau === 2 && today.newUsers === 2 && today.plays > 30 && today.orders >= 2, today);
 check("캐릭터 판매 순위", r.json.characterRanking[0].total >= 1 && r.json.characterRanking.some((c) => c.id === "panda" && c.coin === 1) && r.json.characterRanking.some((c) => c.id === "wizard" && c.iap === 1), r.json.characterRanking);
+
+// 소매치기: 코인이 없는 새 사용자(관리자 통계 검사 뒤에 만든다)
+r = await call("POST", "/v1/auth", { body: { code: "test:carol:1" } });
+const carol = r.json.token;
+r = await call("POST", "/v1/sync", { token: carol, body: { ops: [op({ t: "pickpocket" })] } });
+check("소매치기: 코인 0이면 그대로 0", r.json.results[0].ok === true && r.json.profile.coins === 0, [r.json.results[0], r.json.profile.coins]);
 
 // ── 동시 저장 충돌 ──
 const u = await DB.prepare("SELECT rev FROM users WHERE id = ?").bind(aliceId).first();

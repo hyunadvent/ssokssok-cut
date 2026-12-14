@@ -166,6 +166,17 @@ function onGameEvent(e: GameEvent) {
       sfx.blast(game.rushCount);
       checkGoals();
       break;
+    case "pickpocket": {
+      // 코인은 model.ts의 pickpocket 작업이 지금 가진 코인으로 다시 계산한다(서버도 같은 규칙으로 확정)
+      const r = act({ t: "pickpocket" });
+      const stolen = r.ok ? -r.coins : 0;
+      haptic("error");
+      sfx.ignored();
+      const at = world.restScreen(1.75);
+      ui.floatText(stolen > 0 ? `소매치기! -${fmt(stolen)}코인` : "소매치기! 지갑이 비어 있었어요", at.x, Math.max(0.12, at.y - 0.12), "stolen");
+      track("pickpocket", { stolen, count: game.count });
+      break;
+    }
     case "rainbowTicket":
       // 문구 없이 소리·진동과 HUD 티켓 칸으로 알린다(앞사람을 가리지 않게)
       haptic("success");
@@ -221,6 +232,7 @@ function onGameEvent(e: GameEvent) {
         ui.floatText("🐼 판다 애교!", ps.x, ps.y - 0.12, "perfect");
       } else if (e.kind === "perk") {
         ui.floatText("💕 비상 애교!", ps.x, ps.y - 0.12, "perfect");
+        ui.updatePerks(game.perks, game.spentPerks); // 다 쓴 비상 애교는 흐리게 남긴다
       } else {
         act({ t: "itemUse" });
         ui.floatText("💕 애교부리기!", ps.x, ps.y - 0.12, "perfect");
@@ -258,7 +270,7 @@ function onGameEvent(e: GameEvent) {
       break;
     case "perkPick":
       ui.perkPick(e.side);
-      ui.updatePerks(game.perks);
+      ui.updatePerks(game.perks, game.spentPerks);
       if (e.perk) {
         haptic("confetti");
         sfx.milestone();

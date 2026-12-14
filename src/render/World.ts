@@ -175,6 +175,45 @@ const RAINBOW_TICKET_TEX = canvasTex(256, 144, (x) => {
   x.restore();
 });
 
+/** 소매치기 머리 위 경고판: 노란 삼각형 느낌표와 '소매치기' 글씨 */
+const THIEF_WARN_MAT = (() => {
+  const t = canvasTex(256, 224, (x) => {
+    x.lineJoin = "round";
+    // 삼각형 경고 표지
+    x.beginPath();
+    x.moveTo(128, 10);
+    x.lineTo(206, 140);
+    x.lineTo(50, 140);
+    x.closePath();
+    x.fillStyle = "#ffd43b";
+    x.strokeStyle = "#2a1c20";
+    x.lineWidth = 12;
+    x.fill();
+    x.stroke();
+    x.fillStyle = "#2a1c20";
+    x.font = "700 92px sans-serif";
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.fillText("!", 128, 92);
+    // 이름표
+    x.fillStyle = "#e5283d";
+    x.beginPath();
+    x.roundRect(16, 154, 224, 62, 31);
+    x.fill();
+    x.strokeStyle = "#2a1c20";
+    x.lineWidth = 8;
+    x.stroke();
+    x.fillStyle = "#ffffff";
+    x.font = "700 42px sans-serif";
+    x.fillText("소매치기", 128, 187);
+  });
+  return new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true });
+})();
+
+/** 소매치기 생김새: 검은 후드티·검은 모자(기존 캐릭터 빌더로 만든다) */
+const THIEF_LOOK = { hair: 3, top: 0, bottom: 0, skin: 2, hairColor: 0, topColor: 0, bottomColor: 1, height: 1.02 };
+const THIEF_TOPS = [0x23232e];
+
 /** 화난 군중 머리 위 분노 마크(빨간 핏대) */
 const ANGER_MAT = (() => {
   const t = canvasTex(128, 128, (x) => {
@@ -318,6 +357,9 @@ export class World {
   private ticketMeshes = new Map<number, THREE.Object3D>();
   /** 무지개 티켓(틈 id → 메시) */
   private rainbowMeshes = new Map<number, THREE.Mesh>();
+  /** 소매치기(틈 id → 캐릭터·경고판). 틈이 사라지면 fleeing으로 옮겨 옆으로 달아나게 한다 */
+  private thieves = new Map<number, { rig: CharacterRig; warn: THREE.Sprite; dir: number }>();
+  private fleeing: { rig: CharacterRig; warn: THREE.Sprite; dir: number; t: number; got: boolean }[] = [];
   /** 반짝이를 무지개색으로 바꿔 가며 그릴지 */
   private sparkRainbow = false;
   private sparkles: THREE.Points;
@@ -831,6 +873,12 @@ export class World {
     this.ticketMeshes.clear();
     for (const m of this.rainbowMeshes.values()) this.scene.remove(m);
     this.rainbowMeshes.clear();
+    for (const th of [...this.thieves.values(), ...this.fleeing]) {
+      this.release(th.rig);
+      this.scene.remove(th.warn);
+    }
+    this.thieves.clear();
+    this.fleeing = [];
     for (const [id, sp] of this.hintSprites) this.dropHint(id, sp);
     this.hintGapIds.clear();
     this.hintCount = 0;
@@ -931,6 +979,13 @@ export class World {
         this.birds.push({ obj, wings, x, z0: this.pz, z1: this.pz - TUNING.birdRange * SP - 2, t: 0 });
         this.burst(0x8fe3ff);
         this.punch = 0.6;
+        break;
+      }
+      case "pickpocket": {
+        // 털린 쪽 소매치기는 코인을 챙겨 잽싸게 달아난다(틈이 사라질 때 fleeing으로 옮겨지며 got 표시)
+        // 들어간 틈은 이미 줄에서 빠졌다: 그 틈의 소매치기가 털어 간 쪽
+        for (const id of [...this.thieves.keys()]) if (!this.game.gaps.some((x) => x.id === id)) this.fleeFrom(id, true);
+        this.punch = Math.max(this.punch, 0.5);
         break;
       }
       case "rainbowTicket":
@@ -1492,6 +1547,7 @@ export class World {
     this.syncPersons(dt);
     this.syncGoals();
     this.syncGaps();
+    this.syncThieves(dt);
     this.syncHints();
     this.syncGlow();
     this.syncCrowd(dt);
@@ -1773,6 +1829,70 @@ export class World {
         }
       }
     }
+  }
+
+  /** 소매치기: 초록 틈 옆, 기다리는 쪽에 서서 손을 비비며 플레이어를 쳐다본다. 머리 위에 경고판 */
+  private syncThieves(dt: number) {
+    const g = this.game;
+    const hide = this.sc > 0.02;
+    for (const gap of g.gaps) {
+      if (!gap.thief) continue;
+      let th = this.thieves.get(gap.id);
+      if (!th) {
+        const rig = buildCharacter(THIEF_LOOK, THIEF_TOPS, undefined, { angry: true });
+        this.scene.add(rig.root);
+        const warn = new THREE.Sprite(THIEF_WARN_MAT);
+        warn.renderOrder = 31;
+        this.scene.add(warn);
+        th = { rig, warn, dir: gap.thief === "left" ? -1 : 1 };
+        this.thieves.set(gap.id, th);
+      }
+      const z = slotZ(gap.slot);
+      const open = Math.min(1, gap.age / TUNING.gapOpenSec);
+      const ease = 1 - (1 - open) * (1 - open);
+      th.dir = gap.thief === "left" ? -1 : 1;
+      const { rig, warn, dir } = th;
+      rig.root.visible = warn.visible = !hide;
+      // 줄 옆에 비켜 서서 카메라(플레이어) 쪽을 비스듬히 본다
+      rig.root.position.set(dir * (0.9 + 0.25 * (1 - ease)), 0, z + 0.15);
+      rig.root.rotation.y = dir < 0 ? -Math.PI * 0.75 : Math.PI * 0.75;
+      // 두 손을 앞으로 모아 비빈다
+      const rub = Math.sin(this.time * 18) * 0.25;
+      rig.armL.rotation.set(-1.1 + rub, 0, -0.35);
+      rig.armR.rotation.set(-1.1 - rub, 0, 0.35);
+      rig.body.position.y = Math.abs(Math.sin(this.time * 6)) * 0.03;
+      tickRig(rig, dt);
+      const bob = Math.sin(this.time * 6) * 0.05;
+      warn.position.set(dir * 0.9, 2.25 + bob, z + 0.15);
+      const pulse = 1 + Math.max(0, Math.sin(this.time * 9)) * 0.12;
+      warn.scale.set(0.95 * ease * pulse, 0.83 * ease * pulse, 1);
+    }
+    // 틈이 사라진 소매치기는 옆으로 달아난다
+    for (const id of [...this.thieves.keys()]) if (!g.gaps.some((x) => x.id === id)) this.fleeFrom(id, false);
+    for (const f of this.fleeing) {
+      f.t += dt;
+      const speed = f.got ? 5 : 3;
+      f.rig.root.position.x += f.dir * speed * dt;
+      f.rig.root.rotation.y = f.dir < 0 ? -Math.PI / 2 : Math.PI / 2;
+      this.animateWalk(f.rig, true, f.got ? 1.8 : 1.2);
+      tickRig(f.rig, dt);
+      f.warn.position.x = f.rig.root.position.x;
+      f.warn.scale.multiplyScalar(Math.max(0, 1 - dt * 5));
+    }
+    this.fleeing = this.fleeing.filter((f) => {
+      if (f.t < 0.9) return true;
+      this.release(f.rig);
+      this.scene.remove(f.warn);
+      return false;
+    });
+  }
+
+  private fleeFrom(id: number, got: boolean) {
+    const th = this.thieves.get(id);
+    if (!th) return;
+    this.thieves.delete(id);
+    if (got) setExpression(th.rig, "happy", 1);
+    this.fleeing.push({ ...th, t: 0, got });
   }
 
   /** 분노한 추격 군중: 새치기할수록 길어지고, 눈치 바가 찰수록 다가온다. 화면 하단 영역에만 보인다. */

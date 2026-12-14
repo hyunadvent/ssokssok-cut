@@ -59,6 +59,8 @@ export interface Gap {
   golden: boolean;
   /** 무지개 티켓이 놓인 쪽(초록 틈에만 생긴다). 그쪽으로 들어가면 티켓을 얻는다. 없으면 null */
   rainbow: Side | null;
+  /** 소매치기가 기다리는 쪽(pickpocketFromCount명 이후 초록 틈에만). 그쪽으로 들어가면 보유 코인을 빼앗긴다. 없으면 null */
+  thief: Side | null;
 }
 
 /** 질주 종류: 황금 티켓 / Perfect 연속(콤보) / 무지개 티켓 */
@@ -78,6 +80,8 @@ export type GameEvent =
   | { type: "rushStart"; duration: number; kind: RushKind }
   /** 무지개 티켓을 주움. count: 지금 모은 장수(다 모으면 0으로 돌아가며 무지개 질주가 시작된다) */
   | { type: "rainbowTicket"; side: Side; slot: number; count: number }
+  /** 소매치기가 기다리던 쪽으로 들어감: 판은 계속되고, 보유 코인의 일부를 빼앗긴다(코인 계산은 model.ts의 pickpocket 작업) */
+  | { type: "pickpocket"; side: Side; slot: number }
   | { type: "rushBlast"; person: Person; side: Side; fromSlot: number; toSlot: number }
   | { type: "rushEnd" }
   /** 줄 도착: 멈추지 않고 그 자리에서 다음 테마 줄로 이어진다 */
@@ -165,6 +169,8 @@ export class Game {
   rainbowTickets = 0;
   /** 이번 판에 시작한 무지개 질주 횟수(서버 검증용) */
   rainbowRushes = 0;
+  /** 이번 판에 소매치기를 당한 횟수 */
+  pickpockets = 0;
   /** 지금(또는 마지막) 질주의 종류 */
   rushKind: RushKind = "golden";
   /** 질주 중 1명 제칠 때마다 얻는 점수(무지개 질주는 rainbowRushPointMult배) */
@@ -191,14 +197,18 @@ export class Game {
   pardonT = 0;
   /** 이어하기 직후 남은 숨 돌릴 시간: 이 동안은 새 틈이 생기지 않고 눈치 바도 0에서 오르지 않는다 */
   reviveT = 0;
+  /** 눈치 바가 오르지 않고 지금 값에서 멈추는 남은 시간(특전을 고른 직후·질주가 끝난 직후) */
+  nunchiHoldT = 0;
 
   /** 이번 판에 고른 줄 특전(같은 특전을 또 고르면 두 번 들어간다 = 단계) */
   perks: PerkId[] = [];
+  /** 이번 판에 다 쓴 특전(비상 애교). 고른 목록(perks)에는 그대로 남아 다시 나오지 않고, HUD는 흐리게 보여 준다 */
+  spentPerks: PerkId[] = [];
   /** 지금 보여 주는 특전 2장(왼쪽·오른쪽). 고르는 중이 아니면 null */
   perkOffer: PerkId[] | null = null;
   /** 특전 고르기 남은 시간 */
   perkT = 0;
-  /** 아직 보여 주지 못한 특전 고르기 횟수(질주·애교 중에 줄에 도착하면 끝난 뒤 보여 준다) */
+  /** 아직 보여 주지 못한 특전 고르기(0 또는 1). 질주·애교 중에 줄에 도착하면 끝난 뒤 보여 준다 */
   private perkQueued = 0;
   /** 특전 2장을 뽑는 난수(줄 배치와 따로 둬서, 같은 시드면 고른 대로 같은 특전이 나온다) */
   private perkRng: Rng;
@@ -338,12 +348,14 @@ export class Game {
     const p = this.playerSlot;
     const [lo, hi] = TUNING.gapSlotRange;
     const candidates: number[] = [];
-    // 이미 틈이 있으면 새 틈은 가장 가까운 틈보다 뒤쪽(먼 쪽)에만 생긴다.
-    // 범위는 기존 틈보다 더 먼 곳까지 넓힌다
-    const slots = this.gaps.map((g) => g.slot);
-    const near = slots.length ? Math.min(...slots) + 1 : p + lo;
+    // 틈은 늘 플레이어에게 가까운 쪽부터 생긴다: 앞에 틈이 없으면 바로 앞(p+lo부터) 가장 가까운 자리,
+    // 이미 틈이 있으면 가장 먼 틈보다 더 뒤쪽(먼 쪽)에만 생긴다. 그래서 기존 틈 사이에 끼어 생기는 일이 없다
+    const slots = this.gaps.filter((g) => g.slot > p).map((g) => g.slot);
+    const near = slots.length ? Math.max(...slots) + 2 : p + lo;
     const far = slots.length ? Math.max(...slots) + 3 : p + hi;
-    for (let s = Math.max(p + lo, near); s <= Math.max(p + hi, far); s++) {
+    // 단, 플레이어 앞 gapMaxAhead칸보다 멀리는 만들지 않는다(안개 속 틈 방지). 앞 틈들이 메워지거나 쓰이면 다시 생긴다
+    const last = Math.min(Math.max(p + hi, far), p + TUNING.gapMaxAhead);
+    for (let s = Math.max(p + lo, near); s <= last; s++) {
       const here = this.persons.get(s);
       const judge = this.persons.get(s - 1);
       if (!here || !judge) continue;
@@ -352,9 +364,9 @@ export class Game {
       candidates.push(s);
     }
     if (!candidates.length) return;
-    // 가까운 쪽 가중
+    // 앞에 틈이 없으면 가장 가까운 자리, 뒤에 덧붙일 때는 가까운 쪽 가중
     candidates.sort((a, b) => a - b);
-    const s = candidates[Math.min(candidates.length - 1, Math.floor(this.rng.next() ** 1.6 * candidates.length))];
+    const s = slots.length ? candidates[Math.min(candidates.length - 1, Math.floor(this.rng.next() ** 1.6 * candidates.length))] : candidates[0];
 
     // 줄이 앞으로 당겨지면서 틈이 생긴다: s 이상을 한 칸 앞으로
     this.shiftRange(s, Number.POSITIVE_INFINITY, 1);
@@ -363,7 +375,10 @@ export class Game {
     // 무지개 티켓: 판정자가 폰을 보는 초록 틈(양쪽 다 안전)에만, rainbowTicketChance 확률로 한쪽에 놓인다
     const judge = this.persons.get(s - 1);
     const rainbow: Side | null = !golden && judge?.phone && this.rng.chance(TUNING.rainbowTicketChance + this.perkValue("lucky")) ? (this.rng.chance(0.5) ? "left" : "right") : null;
-    const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden, rainbow };
+    // 소매치기: pickpocketFromCount명 이후, 판정자가 폰을 보는 초록 틈(티켓 없는 틈)에서 pickpocketChance 확률로 한쪽에 기다린다
+    const thief: Side | null =
+      !golden && !rainbow && judge?.phone && this.count >= TUNING.pickpocketFromCount && this.rng.chance(TUNING.pickpocketChance) ? (this.rng.chance(0.5) ? "left" : "right") : null;
+    const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden, rainbow, thief };
     this.gaps.push(gap);
     // 틈 뒷사람은 잠깐(기본 1초) 고개를 돌리지 않는다. 그 뒤로는 원래대로 무작위로 돌린다
     if (judge) judge.lockT = TUNING.gapJudgeLockSec;
@@ -469,6 +484,7 @@ export class Game {
       // 면죄부: 틈으로 들어갔다가 들켰지만 애교로 넘어간다(아래에서 새치기는 그대로 성공 처리)
       pardon = this.pardons.shift()!;
       this.pardonsUsed.push(pardon);
+      if (pardon === "perk") this.spentPerks.push("spare");
       judge.nextGaze = null;
       this.perfectStreak = 0;
     } else if (caught && judge) {
@@ -526,6 +542,11 @@ export class Game {
     this.fillAhead();
     this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden, nearMiss });
     this.advanceSkill(side);
+    // 소매치기가 기다리던 쪽으로 들어가면 코인을 빼앗긴다(새치기는 그대로 성공, 판은 계속된다)
+    if (target.thief && target.thief === side) {
+      this.pickpockets++;
+      this.emit({ type: "pickpocket", side, slot: target.slot });
+    }
     // 무지개 티켓이 놓인 쪽으로 들어가면 줍는다
     let rainbowRush = false;
     if (target.rainbow && target.rainbow === side) {
@@ -652,7 +673,9 @@ export class Game {
     this.linesCleared++;
     this.lineCount = 0;
     this.buffered = null;
-    this.perkQueued++; // 줄 특전 고르기: 이동·질주·애교가 끝난 뒤 update에서 보여 준다
+    // 줄 특전 고르기: 이동·질주·애교가 끝난 뒤 update에서 보여 준다.
+    // 긴 질주로 줄을 여러 개 지나도 고르기는 한 번만 띄운다(연달아 두 번 뜨던 문제)
+    this.perkQueued = 1;
     this.emit({ type: "themeChange", prev, theme: this.theme, next: this.nextTheme, time: this.timeOfDay, timeChanged: this.timeOfDay !== prevTime });
   }
 
@@ -684,7 +707,7 @@ export class Game {
   }
 
   private openPerkOffer() {
-    this.perkQueued--;
+    this.perkQueued = 0;
     const offer = rollPerkOffer(this.perkRng, this.perks);
     if (!offer.length) return;
     this.perkOffer = offer;
@@ -707,10 +730,17 @@ export class Game {
     if (perk) {
       this.perks.push(perk);
       if (perk === "golden") this.ticketNext = Math.max(5, this.ticketNext - TUNING.perks.golden.value);
-      if (perk === "spare") this.pardons.push("perk");
+      // 비상 애교는 판다 다음, 코인으로 산 애교부리기보다 먼저 쓴다(공짜인 것부터)
+      if (perk === "spare") {
+        const i = this.pardons.indexOf("phone");
+        if (i < 0) this.pardons.push("perk");
+        else this.pardons.splice(i, 0, "perk");
+      }
     }
     // 다시 이어질 때 바로 판정이 몰리지 않게 새 틈은 잠깐 뒤에
     this.spawnT = Math.max(this.spawnT, 0.3);
+    // 고른 직후 잠깐(기본 0.5초)은 눈치 바가 차지 않는다: 카드에서 줄로 눈을 옮길 시간
+    this.nunchiHoldT = Math.max(this.nunchiHoldT, TUNING.perkPickNunchiHoldSec);
     this.emit({ type: "perkPick", perk, side, level: perk ? perkLevel(this.perks, perk) : 0 });
   }
 
@@ -771,7 +801,9 @@ export class Game {
         this.phase = "playing";
         this.rushPoints = 1;
         this.nunchi = 0;
-        this.spawnT = TUNING.rushEndNoGapSec; // 질주가 끝나고 잠깐(기본 1초)은 새 틈이 생기지 않는다
+        this.spawnT = TUNING.rushEndNoGapSec; // 질주가 끝나고 잠깐은 새 틈이 생기지 않는다
+        // 질주 직후 유예: 틈이 다시 생기고 눈에 들어올 때까지 눈치 바가 0에서 멈춘다
+        this.nunchiHoldT = TUNING.rushEndNunchiHoldSec;
         this.buffered = null;
         this.emit({ type: "rushEnd" });
       }
@@ -832,6 +864,8 @@ export class Game {
       const [a, b] = TUNING.gapSpawnDelaySec;
       this.spawnT = this.rng.range(a, b);
     }
+    // 앞에 틈이 하나도 없으면 다음 틈을 오래 기다리지 않게 한다(눈치 바가 빨리 차는 후반에 막다른 상황 방지)
+    if (!this.gaps.length) this.spawnT = Math.min(this.spawnT, TUNING.gapEmptySpawnSec);
 
     // 마감: 시작하고 일정 시간 안에 첫 새치기를 못 하면 끝
     if (this.count === 0) {
@@ -847,6 +881,8 @@ export class Game {
     if (this.reviveT > 0) {
       this.reviveT = Math.max(0, this.reviveT - dt);
       this.nunchi = 0;
+    } else if (this.nunchiHoldT > 0) {
+      this.nunchiHoldT = Math.max(0, this.nunchiHoldT - dt);
     } else if (this.nunchiActive) {
       this.nunchi += dt / this.nunchiFill;
       if (this.nunchi >= 1) {
