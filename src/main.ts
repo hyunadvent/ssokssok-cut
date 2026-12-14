@@ -392,7 +392,7 @@ function showTitle() {
   screen = "title";
   titleShown.selected = profile.selected;
   titleShown.theme = profile.selectedTheme;
-  bgm.stop(0.3);
+  bgm.playTitle();
   mode = "normal";
   newGame();
   world.showcase("title");
@@ -486,6 +486,7 @@ async function startDaily() {
 }
 
 function startPlay() {
+  bgm.stop(0.9); // 처음 화면 곡을 서서히 줄인다(게임 곡은 카운트다운이 끝나면 시작)
   ui.closeScreen();
   newGame();
   world.showcase(null);
