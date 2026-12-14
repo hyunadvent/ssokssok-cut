@@ -125,7 +125,8 @@ function onGameEvent(e: GameEvent) {
         // 배율 문구는 화면을 가려 띄우지 않는다. 배율이 오르는 순간은 소리로만 알린다
         sfx.perfect(streak);
         if (comboUp) sfx.combo();
-        ui.floatText("Perfect!", land.x, land.y, "perfect");
+        // 연속 Perfect는 누적 횟수를 붙인다(Perfect! 2, Perfect! 3 …)
+        ui.floatText(streak >= 2 ? `Perfect! ${streak}` : "Perfect!", land.x, land.y, "perfect");
       } else {
         ui.floatText(`+${Math.floor(e.gained)}`, land.x, land.y);
       }
@@ -685,7 +686,10 @@ function openShare(score: number, title: string, summary: string) {
       }
     },
     onMessage: async () => {
-      if (await shareMessage(text)) track("share_message", {});
+      const r = await shareMessage(text);
+      if (r === "shared") track("share_message", {});
+      else if (r === "copied") ui.toast("공유 문구를 복사했어요. 메신저에 붙여 넣어 보내 보세요");
+      else ui.toast("이 기기에서는 메시지로 공유할 수 없어요. 이미지 저장으로 공유해 보세요");
     },
     onSave: async () => {
       const ok = await saveImage(image, `ssokssok-${Date.now()}.png`);

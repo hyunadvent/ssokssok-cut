@@ -276,13 +276,46 @@ export async function saveImage(dataUrl: string, fileName: string): Promise<bool
   }, false);
 }
 
-/** 네이티브 공유 시트로 결과 문구 + 앱 링크를 보낸다 */
-export async function shareMessage(text: string): Promise<boolean> {
-  return safe(async () => {
-    const link = await safe(() => Share.createLink({ path: SHARE_PATH }), "");
-    await Share.sendMessage({ message: link ? `${text}\n${link}` : text });
-    return true;
-  }, false);
+/** 응답이 없으면 fallback으로 끝낸다(브리지가 응답하지 않아 버튼이 먹통이 되는 것을 막는다) */
+function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
+}
+
+export type ShareResult = "shared" | "copied" | "failed";
+
+/**
+ * 결과 문구 + 앱 링크를 공유한다. 토스 공유 시트 → 기기 기본 공유(navigator.share) → 클립보드 복사 순으로 시도한다.
+ * 공유 링크 만들기가 늦거나 실패하면 링크 없이 문구만 보낸다.
+ */
+export async function shareMessage(text: string): Promise<ShareResult> {
+  const link = await within(
+    safe(() => Share.createLink({ path: SHARE_PATH }), ""),
+    2500,
+    "",
+  );
+  const message = link ? `${text}\n${link}` : text;
+  try {
+    await Share.sendMessage({ message });
+    return "shared";
+  } catch (e) {
+    console.warn("[share]", e);
+  }
+  try {
+    if (navigator.share) {
+      await navigator.share({ text: message });
+      return "shared";
+    }
+  } catch (e) {
+    // 사용자가 공유 시트를 닫은 경우도 여기로 온다
+    if ((e as DOMException)?.name === "AbortError") return "shared";
+    console.warn("[share]", e);
+  }
+  try {
+    await navigator.clipboard.writeText(message);
+    return "copied";
+  } catch {
+    return "failed";
+  }
 }
 
 export function isViralAvailable() {
