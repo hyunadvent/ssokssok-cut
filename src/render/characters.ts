@@ -140,17 +140,6 @@ const G = {
     [0.2, 0.23],
     [0, 0.23],
   ]),
-  /** 한 벌 옷(판다·고양이): 바지와 같은 모양으로 몸통 굵기에 맞춰 이어지는 엉덩이 */
-  hips: lathe([
-    [0, 0.055],
-    [0.08, 0.058],
-    [0.15, 0.075],
-    [0.198, 0.105],
-    [0.222, 0.145],
-    [0.228, 0.19],
-    [0.228, 0.23],
-    [0, 0.23],
-  ]),
   skirt: lathe([
     [0, 0],
     [0.29, 0],
@@ -188,6 +177,20 @@ const G = {
     [0.222, 0.118],
     [0.234, 0.148],
     [0.236, 0.24],
+    [0.23, 0.355],
+    [0.218, 0.455],
+    [0.185, 0.53],
+    [0.12, 0.58],
+    [0, 0.595],
+  ]),
+  /** 한 벌 몸(판다·고양이): 어깨에서 엉덩이까지 이음선 없이 이어지고 가랑이 쪽으로 둥글게 모인다 */
+  onesie: lathe([
+    [0, 0.11],
+    [0.08, 0.113],
+    [0.15, 0.13],
+    [0.198, 0.16],
+    [0.222, 0.2],
+    [0.229, 0.245],
     [0.23, 0.355],
     [0.218, 0.455],
     [0.185, 0.53],
@@ -774,8 +777,9 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
   return cached(`body:${top}:${bottom}:${extra}`, (p) => {
     const muscle = extra === "muscle";
     const tw = muscle ? 1.28 : extra === "panda" ? 1.08 : 1;
-    if (extra !== "wizard" && extra !== "boss") p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
-    if (extra === "panda" || extra === "cat") p.add("top", G.hips, [0, 0.05, 0], [0, 0, 0], [tw, 1, 1], 1.075);
+    const onesie = extra === "panda" || extra === "cat";
+    if (extra !== "wizard" && extra !== "boss" && !onesie) p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
+    if (onesie) p.add("top", G.onesie, [0, -0.005, 0], [0, 0, 0], [tw, 1, 1], 1.075);
     else if (extra === "wizard" || extra === "boss") {
       // 로브·재킷이 몸통과 엉덩이를 한 덩어리로 덮는다
     } else if (top === 3) p.add("top", G.skirt, [0, 0.12, 0], [0, 0, 0], [1.05, 1, 1.05], 1.05);
