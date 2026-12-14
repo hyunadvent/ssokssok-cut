@@ -785,7 +785,9 @@ export class Game {
         this.phase = "playing";
         this.rushPoints = 1;
         this.nunchi = 0;
-        this.spawnT = TUNING.rushEndNoGapSec; // 질주가 끝나고 잠깐(기본 1초)은 새 틈이 생기지 않는다
+        this.spawnT = TUNING.rushEndNoGapSec; // 질주가 끝나고 잠깐은 새 틈이 생기지 않는다
+        // 질주 직후 유예: 틈이 다시 생기고 눈에 들어올 때까지 눈치 바가 0에서 멈춘다
+        this.nunchiHoldT = TUNING.rushEndNunchiHoldSec;
         this.buffered = null;
         this.emit({ type: "rushEnd" });
       }
@@ -841,6 +843,8 @@ export class Game {
       const [a, b] = TUNING.gapSpawnDelaySec;
       this.spawnT = this.rng.range(a, b);
     }
+    // 앞에 틈이 하나도 없으면 다음 틈을 오래 기다리지 않게 한다(눈치 바가 빨리 차는 후반에 막다른 상황 방지)
+    if (!this.gaps.length) this.spawnT = Math.min(this.spawnT, TUNING.gapEmptySpawnSec);
 
     // 마감: 시작하고 일정 시간 안에 첫 새치기를 못 하면 끝
     if (this.count === 0) {
