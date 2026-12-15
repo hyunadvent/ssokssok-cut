@@ -8,7 +8,6 @@ export interface ShareCardData {
   title: string;
   summary: string;
   crowd: number;
-  daily: boolean;
   /** 게임 장면 캡처(돌아선 플레이어 + 화난 군중). 없으면 2D 군중으로 그린다 */
   scene?: HTMLCanvasElement;
 }
@@ -140,7 +139,7 @@ export function drawShareCard(d: ShareCardData): string {
   ctx.fillStyle = "#ffffff";
   ctx.fillText("쏙쏙 새치기", 40, 92);
   ctx.font = `700 28px ${FONT}`;
-  const tag = d.daily ? `오늘의 줄 · ${t.name}` : `${t.name} 줄`;
+  const tag = `${t.name} 줄`;
   const tagW = ctx.measureText(tag).width + 36;
   ctx.fillStyle = "rgba(25,31,40,0.72)";
   round(ctx, 40, 116, tagW, 48, 24);

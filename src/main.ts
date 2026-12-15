@@ -9,14 +9,11 @@ import { act, initSync, onSynced } from "./state/sync";
 import { THEMES } from "./game/themes";
 import { nextTitle, titleBonusPct, titleFor } from "./state/titles";
 import { runCoins } from "./state/model";
-import { rollDaily, today, type DailyInfo } from "./state/daily";
 import { bgm, isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
 import { isTutorialOff, setTutorialOff } from "./state/tutorial";
 import {
   AD_IDS,
-  PROMOTIONS,
   canSaveImage,
-  grantPromotion,
   closeApp,
   haptic,
   initPlatform,
@@ -60,9 +57,8 @@ let followBubble: { el: HTMLElement; slot: number } | null = null;
 /** 시작 카운트다운 남은 시간(초). 0 이하면 진행 중이 아님. 일시정지 중에는 멈춘다 */
 let countT = 0;
 const COUNT_SEC = 3;
-/** 일반 / 오늘의 줄 */
-let mode: "normal" | "daily" = "normal";
-let dailyInfo: DailyInfo | null = null;
+/** 판 종류. 오늘의 줄은 출시 버전에서 뺐다(서버 기록 형식은 그대로 둔다) */
+const mode = "normal";
 
 /** 이번 판을 시작한 캐릭터(판 도중 선택이 바뀌어도 결과는 이 캐릭터로 보낸다) */
 let runCharacter = profile.selected;
@@ -76,10 +72,7 @@ function newGame() {
   runStolen = 0;
   stageHintShown = false;
   const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0 };
-  game =
-    mode === "daily" && dailyInfo
-      ? new Game({ ...base, seed: dailyInfo.seed, themeOrder: dailyInfo.themeOrder })
-      : new Game({ ...base, themeOrder: themeOrder() });
+  game = new Game({ ...base, themeOrder: themeOrder() });
   world.setPlayerSkin(profile.selected);
   world.attach(game);
   game.on(onGameEvent);
@@ -98,10 +91,10 @@ let visSlowT = 0;
 let goals: { count: number; label: string; kind: "best" | "title"; done: boolean }[] = [];
 
 function setupGoals() {
-  const best = mode === "daily" && dailyInfo ? (profile.daily.date === dailyInfo.date ? profile.daily.bestCount : 0) : profile.bestCount;
+  const best = profile.bestCount;
   goals = [];
   // 첫 판(기록 0)에는 '최고 기록' 깃발을 꽂지 않는다
-  if (best > 0) goals.push({ count: best + 1, label: mode === "daily" ? "오늘 최고" : "내 최고", kind: "best", done: false });
+  if (best > 0) goals.push({ count: best + 1, label: "내 최고", kind: "best", done: false });
   const nt = nextTitle(profile.bestCount);
   if (nt) goals.push({ count: nt.def.min, label: nt.def.name, kind: "title", done: false });
   world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
@@ -407,7 +400,6 @@ function showTitle() {
   titleShown.selected = profile.selected;
   titleShown.theme = profile.selectedTheme;
   bgm.playTitle();
-  mode = "normal";
   newGame();
   world.showcase("title");
   ui.showHud(false);
@@ -420,11 +412,7 @@ function showTitle() {
       setMuted(!isMuted());
       return isMuted();
     },
-    onStart: () => {
-      mode = "normal";
-      startPlay();
-    },
-    onDaily: () => void startDaily(),
+    onStart: () => startPlay(),
     onRank: () => void openLeaderboard(),
     onSelect: (id) => {
       if (profile.selected !== id) {
@@ -492,13 +480,6 @@ function showTitle() {
   });
 }
 
-async function startDaily() {
-  dailyInfo = await today();
-  rollDaily(dailyInfo.date);
-  mode = "daily";
-  startPlay();
-}
-
 function startPlay() {
   bgm.stop(0.9); // 처음 화면 곡을 서서히 줄인다(게임 곡은 카운트다운이 끝나면 시작)
   ui.closeScreen();
@@ -513,11 +494,6 @@ function startPlay() {
   ui.showTutorial(!isTutorialOff()); // 처음 세 틈을 안내하는 동안 남긴다
   preloadAd(AD_IDS.rewardedContinue);
   preloadAd(AD_IDS.rewardedDouble);
-  if (mode === "daily") {
-    // 카운트다운 숫자와 겹치지 않게 HUD 바로 아래에 띄운다
-    ui.showBanner(`오늘의 줄 · ${game.theme.name}`, "오늘은 모두 같은 줄에서 시작해요", false, false, true);
-    setTimeout(() => ui.hideBanner(), 2600);
-  }
   track("game_start", { character: profile.selected, mode, items: profile.phoneItems });
   if (!profile.seenRules) {
     // 첫 게임: 규칙을 먼저 보여 주고, 확인하면 카운트다운
@@ -628,7 +604,6 @@ async function showResult() {
   const run = act({
     t: "run",
     mode,
-    date: mode === "daily" ? dailyInfo?.date : undefined,
     score,
     count: game.count,
     rushCount: game.rushCount,
@@ -642,31 +617,19 @@ async function showResult() {
   const coins = run.ok ? run.coins : 0;
   const titleBonus = run.ok && bonusPct > 0 ? { name: prevTitle, pct: bonusPct, coins: coins - runCoins({ count: game.count }) } : null;
   const best = run.ok && score > prevBest;
-  let dailyText = "";
-  if (mode === "daily" && dailyInfo) {
-    const d = profile.daily;
-    dailyText = `오늘의 줄 최고 ${fmt(d.best)}점 · 오늘 ${d.plays}번째 도전`;
-  }
 
   const ttl = titleFor(profile.bestCount).name;
   if (ttl !== prevTitle) setTimeout(() => ui.toast(`새 칭호를 얻었어요: ${ttl}`), 300);
   const nt = nextTitle(profile.bestCount);
 
-  if (score > 0 && game.isScorePlausible()) void submitScore(score);
+  // 리더보드는 새치기한 사람 수로 겨룬다(점수 아님)
+  if (game.count > 0 && game.isScorePlausible()) void submitScore(game.count);
   track("game_over", { reason: game.overReason ?? "", count: game.count, score, perfects: game.perfects, theme: game.theme.id, mode });
-
-  // 오늘의 줄 첫 플레이: 토스 포인트(1인 1회, 프로모션 코드가 설정된 경우만)
-  if (mode === "daily" && !profile.dailyPromoDone && game.count > 0) {
-    void grantPromotion(PROMOTIONS.dailyFirstPlay).then(({ result: r, key }) => {
-      if (r === "granted" || r === "already") act({ t: "promo", code: PROMOTIONS.dailyFirstPlay.code, amount: PROMOTIONS.dailyFirstPlay.amount, result: r, key });
-      if (r === "granted") ui.toast(`오늘의 줄 첫 도전 보상으로 토스 포인트 ${PROMOTIONS.dailyFirstPlay.amount}원을 받았어요`, 2600);
-    });
-  }
 
   const summary = summaryText();
   world.showcase(best && score > 0 ? "win" : "lose");
   ui.result({
-    themeName: mode === "daily" ? `오늘의 줄 · ${game.theme.name}` : game.theme.name,
+    themeName: game.theme.name,
     count: game.count,
     score,
     best,
@@ -690,7 +653,6 @@ async function showResult() {
     perfects: game.perfects,
     title: ttl,
     nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 최고 기록 ${nt.left}명 남았어요` : "최고 칭호를 얻었어요",
-    daily: dailyText,
     onRetry: async () => {
       if (!profile.adFree && profile.runs % INTERSTITIAL_EVERY === 0 && isAdReady(AD_IDS.interstitial)) {
         pauseForAd(true);
@@ -709,9 +671,9 @@ async function showResult() {
 
 function openShare(score: number, title: string, summary: string) {
   const scene = world.snapshot(720, SHARE_SCENE_H);
-  const image = drawShareCard({ theme: game.theme, count: game.count, score, title, summary, crowd: game.crowd, daily: mode === "daily", scene });
+  const image = drawShareCard({ theme: game.theme, count: game.count, score, title, summary, crowd: game.crowd, scene });
   // 미리보기 이미지는 고정이라 점수·기록은 문구에 담는다
-  const head = `[쏙쏙 새치기${mode === "daily" ? " · 오늘의 줄" : ""}] ${fmt(score)}점 · ${fmt(game.count)}명 새치기 · Perfect ${fmt(game.perfects)}회`;
+  const head = `[쏙쏙 새치기] ${fmt(score)}점 · ${fmt(game.count)}명 새치기 · Perfect ${fmt(game.perfects)}회`;
   const text = `${head}
 ${summary}
 칭호는 ‘${title}’! 나보다 많이 새치기할 수 있어?`;

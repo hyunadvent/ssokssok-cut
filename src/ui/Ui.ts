@@ -18,7 +18,6 @@ export interface TitleOptions {
   muted: boolean;
   onToggleMute: () => boolean;
   onStart: () => void;
-  onDaily: () => void;
   onRank: () => void;
   onSelect: (id: string) => void;
   /** 넘겨 본 캐릭터를 화면에 미리 보여 준다(잠긴 캐릭터도) */
@@ -602,7 +601,6 @@ export class Ui {
           </div>
           <button class="btn" data-start>시작하기</button>
           <div class="btn-row">
-            <button class="btn secondary" data-daily>오늘의 줄</button>
             <button class="btn secondary" data-rank>랭킹 보기</button>
           </div>
           <p class="title-best" data-best></p>
@@ -693,7 +691,6 @@ export class Ui {
       render();
     });
     start.addEventListener("click", opts.onStart);
-    $("[data-daily]").addEventListener("click", opts.onDaily);
     $("[data-rank]").addEventListener("click", opts.onRank);
     const mute = $<HTMLButtonElement>("[data-mute]");
     const drawMute = (m: boolean) => {
@@ -747,7 +744,6 @@ export class Ui {
     perfects: number;
     title: string;
     nextTitle: string;
-    daily: string;
     onRetry: () => void;
     onShare: () => void;
     onRank: () => void;
@@ -773,7 +769,6 @@ export class Ui {
           </div>
           ${opts.titleBonus ? '<div class="title-bonus" data-tb></div>' : ""}
           <div class="summary" data-sum></div>
-          <p style="margin-top:8px" data-daily></p>
           ${opts.canDouble ? '<button class="btn gold" data-double>광고 보고 코인 2배 받기</button><div class="ad-note" data-double-note></div>' : ""}
           <button class="btn ${opts.canDouble ? "secondary" : ""}" data-retry>다시 하기</button>
           <div class="btn-row">
@@ -805,9 +800,6 @@ export class Ui {
       tb.querySelector("b")!.textContent = b.name;
     }
     el.querySelector("[data-sum]")!.textContent = opts.summary;
-    const d = el.querySelector("[data-daily]") as HTMLElement;
-    d.textContent = opts.daily;
-    if (!opts.daily) d.remove();
     const dbl = el.querySelector<HTMLButtonElement>("[data-double]");
     if (dbl) {
       const note = el.querySelector("[data-double-note]")!;
