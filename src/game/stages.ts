@@ -1,0 +1,68 @@
+import { stageRules, type StageRules } from "../config/tuning";
+import type { PerkId } from "./perks";
+
+/**
+ * 스테이지(세계) 정의. 1 줄 기다리기 → 2 저승. 스테이지마다 1000명(stageLength)을 넘기면 클리어하고 다음 세계로 이어 간다.
+ * DOM·SDK를 가져오지 않는다(서버가 model.ts를 거쳐 import한다).
+ */
+export type StageId = "queue" | "underworld";
+/** 가운데 버튼의 뜻. none이면 가운데 버튼은 스킬 전용 */
+export type CenterAction = "none" | "slide";
+
+export interface StageDef {
+  id: StageId;
+  order: number;
+  name: string;
+  subtitle: string;
+  /** 이 스테이지의 테마 줄(THEMES id, 순서대로 돈다) */
+  themes: string[];
+  centerAction: CenterAction;
+  /** 이 스테이지에서 나오는 특전(카드 뽑기 순서도 이 순서) */
+  perks: PerkId[];
+  /** 구현돼 선택·진입 가능한지 */
+  playable: boolean;
+  rules: StageRules;
+}
+
+const COMMON: PerkId[] = ["calm", "eagle", "stamina", "lucky", "golden", "combo", "patience"];
+
+export const STAGES: StageDef[] = [
+  {
+    id: "queue",
+    order: 1,
+    name: "줄 기다리기",
+    subtitle: "맛집부터 화장실까지",
+    themes: ["openrun", "idol", "amusement", "blackfriday", "toilet"],
+    centerAction: "none",
+    perks: [...COMMON, "phone", "spare"],
+    playable: true,
+    rules: stageRules("queue"),
+  },
+  {
+    id: "underworld",
+    order: 2,
+    name: "저승",
+    subtitle: "빠른 환생을 위한 영혼 줄",
+    themes: ["styx", "yeomra", "rebirth"],
+    centerAction: "slide",
+    perks: [...COMMON, "spare", "mist"],
+    playable: true,
+    rules: stageRules("underworld"),
+  },
+];
+
+export const STAGE_IDS = STAGES.map((s) => s.id);
+
+export function isStageId(id: unknown): id is StageId {
+  return typeof id === "string" && (STAGE_IDS as string[]).includes(id);
+}
+
+export function stageDef(id: string | undefined | null): StageDef {
+  return STAGES.find((s) => s.id === id) ?? STAGES[0];
+}
+
+/** 다음 playable 스테이지(없으면 null) */
+export function nextStage(id: StageId): StageDef | null {
+  const cur = stageDef(id);
+  return STAGES.find((s) => s.order === cur.order + 1 && s.playable) ?? null;
+}

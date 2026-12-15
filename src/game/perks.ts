@@ -5,7 +5,7 @@ import type { Rng } from "./rng";
  * 줄 특전: 줄에 도착할 때마다 2장 중 하나를 골라 이번 판 동안 갖는다.
  * 같은 특전을 다시 고르면 단계가 오른다(최대 단계까지). 효과 크기는 tuning.json의 perks.
  */
-export type PerkId = "calm" | "eagle" | "stamina" | "lucky" | "golden" | "combo" | "patience" | "phone" | "spare";
+export type PerkId = "calm" | "eagle" | "stamina" | "lucky" | "golden" | "combo" | "patience" | "phone" | "spare" | "mist";
 
 export interface PerkDef {
   id: PerkId;
@@ -29,6 +29,7 @@ export const PERKS: PerkDef[] = [
   { id: "patience", icon: "⏳", name: "느긋한 줄", desc: `틈이 ${v("patience")}초 늦게 닫혀요`, tint: "#d4ecff" },
   { id: "phone", icon: "📱", name: "폰 삼매경", desc: `폰 보는 사람이 ${Math.round(v("phone") * 100)}%p 늘어요`, tint: "#d9f3f0" },
   { id: "spare", icon: "💕", name: "비상 애교", desc: "한 번 들켜도 봐줘요", tint: "#ffdcec" },
+  { id: "mist", icon: "🌫️", name: "저승 안개", desc: "안개가 짙어 영혼들이 고개를 덜 돌려요", tint: "#e3e0f5" },
 ];
 
 export const PERK_IDS = PERKS.map((p) => p.id);
@@ -48,9 +49,12 @@ export function perkLevel(perks: readonly string[], id: PerkId): number {
   return Math.min(n, perkMax(id));
 }
 
-/** 아직 최대 단계가 아닌 특전 중에서 서로 다른 2장(남은 게 적으면 그만큼) */
-export function rollPerkOffer(rng: Rng, perks: readonly PerkId[]): PerkId[] {
-  const pool = PERK_IDS.filter((id) => perkLevel(perks, id) < perkMax(id));
+/**
+ * 아직 최대 단계가 아닌 특전 중에서 서로 다른 2장(남은 게 적으면 그만큼).
+ * pool: 이 스테이지에서 나오는 특전(순서 그대로 뽑는다), cap: 이 스테이지의 최고 단계
+ */
+export function rollPerkOffer(rng: Rng, perks: readonly PerkId[], ids: readonly PerkId[] = PERK_IDS, cap = Infinity): PerkId[] {
+  const pool = ids.filter((id) => perkLevel(perks, id) < Math.min(perkMax(id), cap));
   const out: PerkId[] = [];
   while (out.length < 2 && pool.length) out.push(pool.splice(Math.floor(rng.next() * pool.length), 1)[0]);
   return out;

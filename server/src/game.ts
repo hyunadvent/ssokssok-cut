@@ -100,7 +100,8 @@ export function sanitizeSnapshot(raw: unknown): Profile {
   const s = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const p = defaultProfile();
   p.coins = clampInt(s.coins, 0, LIMITS.migrateMaxCoins);
-  p.bestCount = clampInt(s.bestCount, 0, 5000);
+  // 스테이지를 이어 가면 5000명이 넘는 판도 나온다. 해금한 스테이지(unlockedStages)는 기기 값을 믿지 않는다(판 결과로만 해금)
+  p.bestCount = clampInt(s.bestCount, 0, 20000);
   p.bestScore = Math.min(clampInt(s.bestScore, 0, 100000), p.bestCount * 3 + 1);
   p.runs = clampInt(s.runs, 0, 100000);
   p.unlocked = strList(s.unlocked, new Set(CHARACTERS.map((c) => c.id)));
@@ -112,7 +113,7 @@ export function sanitizeSnapshot(raw: unknown): Profile {
   p.grantedOrders = strList(s.grantedOrders);
   const d = (s.daily && typeof s.daily === "object" ? s.daily : {}) as Record<string, unknown>;
   if (typeof d.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.date)) {
-    p.daily = { date: d.date, best: clampInt(d.best, 0, 100000), bestCount: clampInt(d.bestCount, 0, 5000), plays: clampInt(d.plays, 0, 10000) };
+    p.daily = { date: d.date, best: clampInt(d.best, 0, 100000), bestCount: clampInt(d.bestCount, 0, 20000), plays: clampInt(d.plays, 0, 10000) };
   }
   p.dailyPromoDone = s.dailyPromoDone === true;
   p.seenRules = s.seenRules === true;

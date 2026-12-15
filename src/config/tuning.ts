@@ -48,3 +48,24 @@ export function comboMultiplier(streak: number): number {
   for (const step of TUNING.comboSteps) if (streak >= step.streak) return step.mult;
   return 1;
 }
+
+/** 스테이지 규칙(tuning.json의 stages). 모르는 id는 queue 값 */
+export type StageRules = Tuning["stages"]["queue"];
+export function stageRules(id: string): StageRules {
+  const all = TUNING.stages as Record<string, StageRules>;
+  return all[id] ?? all.queue;
+}
+
+/** 스테이지 안 인원(stageCount)을 1스테이지 난이도 표의 인원으로 바꾼다 */
+export function stageDiffCount(rules: StageRules, stageCount: number): number {
+  return stageCount < rules.diffFrom ? 0 : rules.diffStart + stageCount - rules.diffFrom;
+}
+
+/** 우는 귀신 확률(stageCount 기준, ghostKeys 사이 선형 보간) */
+export function ghostChanceAt(rules: StageRules, stageCount: number): number {
+  const [a, b] = rules.ghostChance;
+  const [k0, k1] = rules.ghostKeys;
+  if (stageCount <= k0) return a;
+  if (stageCount >= k1) return b;
+  return a + ((b - a) * (stageCount - k0)) / (k1 - k0);
+}

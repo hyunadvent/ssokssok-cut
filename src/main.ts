@@ -7,7 +7,8 @@ import { Ui } from "./ui/Ui";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfile, profile, themeOrder } from "./state/profile";
 import { act, initSync, onSynced } from "./state/sync";
 import { THEMES } from "./game/themes";
-import { nextTitle, titleBonusPct, titleFor } from "./state/titles";
+import { nextTitle, nextUnderworldTitle, titleBonusPct, titleFor, underworldTitleFor } from "./state/titles";
+import { type StageDef } from "./game/stages";
 import { runCoins } from "./state/model";
 import { bgm, isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
 import { isTutorialOff, setTutorialOff } from "./state/tutorial";
@@ -71,8 +72,9 @@ function newGame() {
   runCharacter = profile.selected;
   runStolen = 0;
   stageHintShown = false;
-  const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0 };
-  game = new Game({ ...base, themeOrder: themeOrder() });
+  stx = null;
+  const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0, tutorialStages: isTutorialOff("underworld") ? [] : (["underworld"] as const).slice() };
+  game = new Game({ ...base, themeOrder: themeOrder(), stage: profile.selectedStage });
   world.setPlayerSkin(profile.selected);
   world.attach(game);
   game.on(onGameEvent);
@@ -91,6 +93,7 @@ let visSlowT = 0;
 let goals: { count: number; label: string; kind: "best" | "title"; done: boolean }[] = [];
 
 function setupGoals() {
+  if (game.stage.id === "underworld") return setupStageGoals();
   const best = profile.bestCount;
   goals = [];
   // 첫 판(기록 0)에는 '최고 기록' 깃발을 꽂지 않는다
@@ -100,12 +103,23 @@ function setupGoals() {
   world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
 }
 
+/** 저승: 저승 최고 기록과 다음 저승 칭호 깃발(저승 안 인원 기준이라 지금 count에 더해 꽂는다) */
+function setupStageGoals() {
+  const base = game.count - game.stageCount;
+  const best = profile.stageBest.underworld ?? 0;
+  goals = [];
+  if (best > 0) goals.push({ count: base + best + 1, label: "저승 최고", kind: "best", done: false });
+  const nt = nextUnderworldTitle(best);
+  if (nt) goals.push({ count: base + nt.def.min, label: nt.def.name, kind: "title", done: false });
+  world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
+}
+
 /** 목표 인원을 넘었는지 본다(새치기·질주·어깨빵 뒤) */
 function checkGoals() {
-  // 700명을 넘기면 한 번: 1000명에서 다음 세계가 열린다는 힌트(이미 1000명을 넘겨 본 사람에게는 띄우지 않는다)
-  if (!stageHintShown && game.count >= TUNING.stageHintCount && profile.bestCount < TUNING.stageUnlockCount) {
+  // 700명을 넘기면 한 번: 1000명에서 다음 세계가 열린다는 힌트(이미 다음 세계를 연 사람에게는 띄우지 않는다)
+  if (!stageHintShown && game.stage.id === "queue" && game.stageCount >= TUNING.stageHintCount && !profile.unlockedStages.includes("underworld")) {
     stageHintShown = true;
-    ui.flashBanner(`${fmt(TUNING.stageUnlockCount)}명을 넘기면 새로운 세계가 열려요`, 2600, `앞으로 ${fmt(TUNING.stageUnlockCount - game.count)}명!`);
+    ui.flashBanner(`${fmt(TUNING.stageUnlockCount)}명을 넘기면 새로운 세계가 열려요`, 2600, `앞으로 ${fmt(TUNING.stageUnlockCount - game.stageCount)}명!`);
   }
   for (const g of goals) {
     if (g.done || game.count < g.count) continue;
@@ -160,8 +174,17 @@ function onGameEvent(e: GameEvent) {
     }
     case "tapIgnored":
       sfx.ignored();
-      world.nudge(e.side);
+      if (e.side !== "center") world.nudge(e.side);
       break;
+    case "stageClear":
+      onStageClear(e.from, e.to);
+      break;
+    case "stageStart": {
+      ui.updatePerks(game.perks, game.spentPerks);
+      if (e.movedPerks > 0) setTimeout(() => ui.toast("📱 → 🌫️ 폰 대신 저승 안개가 짙어졌어요", 2600), 1400);
+      setupGoals();
+      break;
+    }
     case "rushStart":
       haptic("confetti");
       sfx.rushStart();
@@ -330,6 +353,11 @@ function stale(ts: number): boolean {
 }
 
 function tap(side: Side) {
+  if (stx) {
+    // 전환 연출: 이미 연 세계면 부딪힌 뒤 눌러 검은 화면으로 건너뛴다
+    if (stx.skippable && stx.t > STX.hit && stx.t < STX.dark) stx.t = STX.dark;
+    return;
+  }
   if (screen !== "play" || paused || countT > 0 || rulesOpen) return; // 카운트다운·안내 중 입력은 무시
   ui.flashHint(side);
   game.tap(side);
@@ -345,21 +373,90 @@ window.addEventListener(
   { capture: true },
 );
 
-// 스킬 버튼(건달 '어깨빵' 등): 화면 아래 가운데 버튼으로 쓴다. 좌우 터치는 기다리지 않고 바로 움직인다
+/**
+ * 가운데 버튼: 1스테이지는 스킬(건달 '어깨빵') 전용, 저승은 슬라이딩(우는 귀신 틈)·어깨빵.
+ * 좌우 터치는 기다리지 않고 바로 움직인다
+ */
 function useSkill() {
-  if (screen !== "play" || paused || countT > 0 || rulesOpen || game.phase !== "playing" || !game.skillReady) return;
+  if (screen !== "play" || paused || countT > 0 || rulesOpen || stx) return;
+  if (game.stage.centerAction === "slide") {
+    if (game.phase !== "playing" && game.phase !== "rush") return;
+    haptic("tickWeak");
+    game.tapCenter();
+    return;
+  }
+  if (game.phase !== "playing" || !game.skillReady) return;
   if (game.opts.skill === "shove") {
-    if (game.tapBoth()) return;
+    if (game.tapCenter() === "shove") return;
     const ps = world.playerScreen();
     ui.floatText("틈이 생기면 써요", ps.x, ps.y - 0.12, "broken");
   }
 }
 ui.onSkill = useSkill;
-ui.onTutorialToggle = (off) => {
-  setTutorialOff(off);
-  world.setHints(!off);
-  if (off) ui.showTutorial(false);
+ui.onTutorialToggle = (off, stage) => {
+  setTutorialOff(off, stage);
+  if (screen === "play" && game.stage.id === stage) {
+    world.setHints(!off);
+    if (off) ui.showTutorial(false);
+  }
 };
+
+// ───────── 스테이지 클리어 → 다음 세계(유모차 연출) ─────────
+
+/** 전환 연출 진행: t초, swapped: 새 세계 줄로 바꿨는지 */
+let stx: { t: number; swapped: boolean; to: StageDef; skippable: boolean } | null = null;
+/** 전환 시각(초): 부딪힘 → 검은 화면 → 새 줄로 교체 → 밝아짐 → 이름 카드 끝 */
+const STX = { hit: 1.2, dark: 2.0, swap: 2.2, light: 2.4 } as const;
+
+function onStageClear(from: StageDef, to: StageDef | null) {
+  haptic("confetti");
+  sfx.milestone();
+  track("stage_clear", { stage: from.id, count: game.count });
+  if (!to) {
+    // 마지막 세계: 배너만 띄우고 그대로 이어 간다(보상 없음)
+    ui.milestone(`${from.name} ${fmt(TUNING.stageLength)}명 돌파!`);
+    return;
+  }
+  bgm.setRush(false);
+  bgm.stop(1.2);
+  ui.hideBanner();
+  ui.speedLines(false);
+  ui.showTutorial(false);
+  ui.perkPick(null);
+  ui.flashBanner(`${fmt(TUNING.stageLength)}명 돌파!`, 1500, profile.unlockedStages.includes(to.id) ? "" : "…어? 저쪽에서 뭔가 와요");
+  // 이미 저승을 연 사람은 부딪힌 뒤 화면을 누르면 건너뛸 수 있다
+  stx = { t: 0, swapped: false, to, skippable: profile.unlockedStages.includes(to.id) };
+}
+
+function updateStageTransition(dt: number) {
+  if (!stx) return;
+  const prev = stx.t;
+  stx.t += dt;
+  const t = stx.t;
+  if (prev < STX.hit && t >= STX.hit) {
+    haptic("error");
+    sfx.caught();
+    ui.flash();
+  }
+  if (prev < STX.dark && t >= STX.dark) ui.fade(true);
+  if (!stx.swapped && t >= STX.swap) {
+    stx.swapped = true;
+    game.enterNextStage();
+  }
+  if (prev < STX.light && t >= STX.light) {
+    ui.fade(false);
+    ui.stageCard(`${stx.to.order} ${stx.to.name}`, stx.to.subtitle);
+  }
+  if (t >= TUNING.stageTransitionSec) {
+    const to = stx.to;
+    stx = null;
+    // 새 세계: 튜토리얼 안내 → 짧은 카운트다운(1초) 뒤 시작
+    const tut = !isTutorialOff(to.id);
+    world.setHints(tut);
+    ui.showTutorial(tut && game.inTutorial, to.id);
+    startCountdown(1);
+  }
+}
 
 function press(side: Side) {
   tap(side);
@@ -429,6 +526,13 @@ function showTitle() {
       haptic("success");
       track("character_unlock", { id, via: "coin" });
     },
+    onSelectStage: (id) => {
+      if (profile.selectedStage !== id) {
+        act({ t: "select", stage: id });
+        newGame(); // 타이틀 뒤 배경도 고른 세계로
+        world.showcase("title");
+      }
+    },
     onSelectTheme: (id) => {
       if (profile.selectedTheme !== id) {
         act({ t: "select", theme: id });
@@ -489,9 +593,10 @@ function startPlay() {
   lastMult = 1;
   ui.speedLines(false);
   ui.showHud(true);
-  world.setHints(!isTutorialOff());
+  const st = game.stage.id;
+  world.setHints(!isTutorialOff(st));
   tutCuts = 0;
-  ui.showTutorial(!isTutorialOff()); // 처음 세 틈을 안내하는 동안 남긴다
+  ui.showTutorial(!isTutorialOff(st), st); // 처음 틈들을 안내하는 동안 남긴다
   preloadAd(AD_IDS.rewardedContinue);
   preloadAd(AD_IDS.rewardedDouble);
   track("game_start", { character: profile.selected, mode, items: profile.phoneItems });
@@ -508,11 +613,11 @@ function startPlay() {
   startCountdown();
 }
 
-/** 3·2·1 → 시작! 직후 첫 틈이 생긴다 */
-function startCountdown() {
-  countT = COUNT_SEC;
-  ui.countdown(COUNT_SEC);
-  sfx.countdown(COUNT_SEC);
+/** 3·2·1 → 시작! 직후 첫 틈이 생긴다(새 세계에 내려왔을 때는 1초) */
+function startCountdown(sec = COUNT_SEC) {
+  countT = sec;
+  ui.countdown(sec);
+  sfx.countdown(sec);
   haptic("tickWeak");
 }
 
@@ -546,10 +651,23 @@ function showGameOver() {
   ui.showTutorial(false);
   const canContinue = !game.revived && isAdReady(AD_IDS.rewardedContinue);
   ui.gameOver({
-    title: game.overReason === "caught" ? "들켰어요!" : game.overReason === "closed" ? "줄이 마감됐어요!" : "따라잡혔어요!",
+    title:
+      game.overReason === "ghost"
+        ? "우는 귀신에게 들켰어요!"
+        : game.overReason === "slideCaught"
+          ? "발목을 잡혔어요!"
+          : game.overReason === "caught"
+            ? "들켰어요!"
+            : game.overReason === "closed"
+              ? "줄이 마감됐어요!"
+              : "따라잡혔어요!",
     line: game.overLine,
     tip:
-      game.overReason === "caught" && !game.opts.phonePardon
+      game.overReason === "ghost"
+        ? "우는 귀신 뒤 틈은 가운데 버튼으로 미끄러져 지나가요."
+        : game.overReason === "slideCaught"
+          ? "가운데 버튼은 우는 귀신 뒤 틈에서만 써요. 보통 틈은 보는 쪽 반대편으로!"
+          : game.overReason === "caught" && !game.opts.phonePardon
         ? `💕 애교부리기가 있으면 들켜도 한 번 넘어가요. 처음 화면에서 ${PHONE_ITEM_PRICE}코인으로 준비할 수 있어요.`
         : undefined,
     canContinue,
@@ -580,13 +698,16 @@ function pauseForAd(on: boolean) {
 }
 
 function summaryText(): string {
-  const theme = game.theme.name;
-  const n = game.count;
+  const theme = game.stage.id === "queue" ? game.theme.name : `${game.stage.name} ${game.theme.name}`;
+  const n = fmt(game.count);
+  if (game.overReason === "ghost") return `${theme} 줄에서 ${n}명 새치기, 우는 귀신에게 들킴`;
+  if (game.overReason === "slideCaught") return `${theme} 줄에서 ${n}명 새치기, 미끄러지다 발목 잡힘`;
   if (game.overReason === "caught" && game.overBy) {
+    if (game.stage.id === "underworld") return `${theme} 줄에서 ${n}명 새치기, ${game.overBy.waitedMin}년 기다린 망자에게 들킴`;
     return `${theme} 줄에서 ${n}명 새치기, ${game.overBy.waitedMin}분 기다린 ${game.overBy.persona}에게 들킴`;
   }
   if (game.overReason === "closed") {
-    return n > 0 ? `${theme} 줄에서 ${n}명 새치기, 머뭇거리다 줄이 마감됨` : `${theme} 줄 앞에서 머뭇거리다 줄이 마감돼서 못 들어감`;
+    return game.count > 0 ? `${theme} 줄에서 ${n}명 새치기, 머뭇거리다 줄이 마감됨` : `${theme} 줄 앞에서 머뭇거리다 줄이 마감돼서 못 들어감`;
   }
   return `${theme} 줄에서 ${n}명 새치기, 화난 사람 ${Math.max(1, game.crowd)}명에게 따라잡힘`;
 }
@@ -598,6 +719,7 @@ async function showResult() {
   const score = Math.floor(game.score);
   const prevBest = profile.bestScore;
   const prevTitle = titleFor(profile.bestCount).name;
+  const prevUw = underworldTitleFor(profile.stageBest.underworld ?? 0)?.name ?? "";
   // 칭호 효과는 판을 시작할 때 가진 칭호로 정한다(model.ts의 titleBonusCoins와 같은 기준)
   const bonusPct = titleBonusPct(profile.bestCount);
   // 코인·기록 반영은 model.ts 규칙(서버와 같음). 타당성에서 떨어진 판은 코인·기록을 주지 않는다
@@ -613,23 +735,31 @@ async function showResult() {
     rainbowRushes: game.rainbowRushes,
     perks: game.perks,
     character: runCharacter,
+    startStage: game.startStage,
+    stageCounts: game.allStageCounts,
   });
   const coins = run.ok ? run.coins : 0;
   const titleBonus = run.ok && bonusPct > 0 ? { name: prevTitle, pct: bonusPct, coins: coins - runCoins({ count: game.count }) } : null;
   const best = run.ok && score > prevBest;
 
-  const ttl = titleFor(profile.bestCount).name;
-  if (ttl !== prevTitle) setTimeout(() => ui.toast(`새 칭호를 얻었어요: ${ttl}`), 300);
+  const ttl0 = titleFor(profile.bestCount).name;
+  const uw = underworldTitleFor(profile.stageBest.underworld ?? 0)?.name ?? "";
+  const ttl = uw ? `${ttl0} · ${uw}` : ttl0;
+  if (ttl0 !== prevTitle) setTimeout(() => ui.toast(`새 칭호를 얻었어요: ${ttl0}`), 300);
+  else if (uw && uw !== prevUw) setTimeout(() => ui.toast(`새 저승 칭호를 얻었어요: ${uw}`), 300);
   const nt = nextTitle(profile.bestCount);
 
   // 리더보드는 새치기한 사람 수로 겨룬다(점수 아님)
   if (game.count > 0 && game.isScorePlausible()) void submitScore(game.count);
-  track("game_over", { reason: game.overReason ?? "", count: game.count, score, perfects: game.perfects, theme: game.theme.id, mode });
+  track("game_over", { reason: game.overReason ?? "", count: game.count, score, perfects: game.perfects, theme: game.theme.id, mode, stage: game.stage.id, startStage: game.startStage });
 
-  const summary = summaryText();
+  // 스테이지를 넘은 판이면 '줄 기다리기 1,000명 → 저승 240명'
+  const path = game.stageCounts.length ? [...game.stageCounts.map((c, i) => `${i === 0 ? "줄 기다리기" : "저승"} ${fmt(c)}명`), `${game.stage.name} ${fmt(game.stageCount)}명`].join(" → ") : "";
+  const summary = path ? `${summaryText()}
+${path}` : summaryText();
   world.showcase(best && score > 0 ? "win" : "lose");
   ui.result({
-    themeName: game.theme.name,
+    themeName: game.stage.id === "queue" ? game.theme.name : `${game.stage.name} · ${game.theme.name}`,
     count: game.count,
     score,
     best,
@@ -759,6 +889,7 @@ function frame(now: number) {
   lastFrameAt = performance.now();
   if (!paused) {
     updateCountdown(dt);
+    updateStageTransition(dt);
     if (slowT > 0) {
       slowT -= dt;
       timeScale = 0.3;
@@ -778,10 +909,20 @@ function frame(now: number) {
     if (screen === "play" || screen === "over") ui.update(game);
     ui.tapGuide(screen === "play" && countT <= 0 ? world.tapGuide() : null);
     ui.guidePath(screen === "play" && countT <= 0 && !isTutorialOff() ? world.guidePaths() : []);
-    if (ui.tutorialShown && screen === "play") {
-      const st = world.tutorialStep();
-      if (st === null) ui.showTutorial(false);
-      else ui.tutorialStep(Math.min(3, tutCuts + 1));
+    if (ui.tutorialShown && screen === "play" && !stx) {
+      if (game.stage.id === "underworld") {
+        // 저승 튜토리얼: 처음 6명(보통·귀신 번갈아)
+        if (!game.inTutorial && game.phase !== "ready") ui.showTutorial(false);
+        else {
+          ui.tutorialStep(Math.min(game.rules.tutorialCuts, game.stageCount + 1));
+          const near = game.gaps.filter((x) => x.slot > game.playerSlot).sort((a, b) => a.slot - b.slot)[0];
+          ui.tutorialGhost(near ? near.kind === "ghost" : null);
+        }
+      } else {
+        const st = world.tutorialStep();
+        if (st === null) ui.showTutorial(false);
+        else ui.tutorialStep(Math.min(3, tutCuts + 1));
+      }
     }
     // 첫 새치기 전 마지막 5초는 마감 카운트를 띄운다
     const left = screen === "play" ? game.firstMoveLeft : null;

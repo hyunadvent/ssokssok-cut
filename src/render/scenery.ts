@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { Theme } from "../game/themes";
+import { isUnderworldTheme, type Theme } from "../game/themes";
 import type { TimeOfDay } from "../game/Game";
 import { toon } from "./characters";
+import { uwBlockJob, uwGroundTexture, uwLight, uwStyle, uwTextures, type UwKind, type UwTex } from "./underworld";
 
 /**
  * 테마별 배경(바닥·차단봉·가게·소품·입구). 길이 BLOCK짜리 블록 N개를 만들어 두고
@@ -18,10 +19,10 @@ export const SPAN = BLOCK * BLOCKS;
 /** 바닥 텍스처 한 장이 덮는 길이(줄 네 칸). 바닥은 이 길이 단위로 맞춰 움직인다 */
 export const GROUND_TILE = BLOCK * 2;
 const GROUND_W = 16;
-const LANE = 1.2; // 줄 서는 길 반폭
+export const LANE = 1.2; // 줄 서는 길 반폭
 const WALL = 2.3; // 가게 앞면 x
 
-const FONT = "'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif";
+export const FONT = "'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif";
 
 export interface SceneLight {
   hemiSky: number;
@@ -65,7 +66,7 @@ export function setAnisotropy(n: number) {
 
 // ───────── 도우미 ─────────
 
-function canvasTex(w: number, h: number, draw: (x: CanvasRenderingContext2D, w: number, h: number) => void, repeat = false): THREE.CanvasTexture {
+export function canvasTex(w: number, h: number, draw: (x: CanvasRenderingContext2D, w: number, h: number) => void, repeat = false): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
@@ -78,15 +79,15 @@ function canvasTex(w: number, h: number, draw: (x: CanvasRenderingContext2D, w: 
   return t;
 }
 
-const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
-function shade(c: number, k: number): number {
+export const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
+export function shade(c: number, k: number): number {
   const col = new THREE.Color(c);
   if (k >= 0) col.lerp(new THREE.Color(0xffffff), k);
   else col.lerp(new THREE.Color(0x000000), -k);
   return col.getHex();
 }
 
-function rrect(x: CanvasRenderingContext2D, px: number, py: number, w: number, h: number, r: number) {
+export function rrect(x: CanvasRenderingContext2D, px: number, py: number, w: number, h: number, r: number) {
   x.beginPath();
   x.moveTo(px + r, py);
   x.arcTo(px + w, py, px + w, py + h, r);
@@ -104,7 +105,7 @@ function heart(x: CanvasRenderingContext2D, cx: number, cy: number, s: number) {
   x.fill();
 }
 
-function star(x: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
+export function star(x: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
   x.beginPath();
   for (let i = 0; i < 10; i++) {
     const a = -Math.PI / 2 + (i * Math.PI) / 5;
@@ -116,7 +117,7 @@ function star(x: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
 }
 
 /** 결정적 난수(테마·블록별로 늘 같은 배치) */
-function rng(seed: number) {
+export function rng(seed: number) {
   let s = seed >>> 0 || 1;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -124,7 +125,7 @@ function rng(seed: number) {
   };
 }
 
-function fitText(x: CanvasRenderingContext2D, text: string, maxW: number, size: number, weight = 700) {
+export function fitText(x: CanvasRenderingContext2D, text: string, maxW: number, size: number, weight = 700) {
   let s = size;
   do {
     x.font = `${weight} ${s}px ${FONT}`;
@@ -134,7 +135,7 @@ function fitText(x: CanvasRenderingContext2D, text: string, maxW: number, size: 
 
 // ───────── 공유 지오메트리 ─────────
 
-const GEO = {
+export const GEO = {
   box: new THREE.BoxGeometry(1, 1, 1),
   plane: new THREE.PlaneGeometry(1, 1),
   cyl: new THREE.CylinderGeometry(1, 1, 1, 14),
@@ -150,7 +151,7 @@ const GEO = {
 
 type Mat = THREE.Material;
 const basicCache = new Map<string, THREE.MeshBasicMaterial>();
-function basic(color: number, opts: { map?: THREE.Texture; transparent?: boolean; opacity?: number; additive?: boolean; alphaTest?: number } = {}): THREE.MeshBasicMaterial {
+export function basic(color: number, opts: { map?: THREE.Texture; transparent?: boolean; opacity?: number; additive?: boolean; alphaTest?: number } = {}): THREE.MeshBasicMaterial {
   const key = `${color}_${opts.map?.uuid ?? ""}_${opts.opacity ?? 1}_${opts.additive ? 1 : 0}_${opts.alphaTest ?? 0}`;
   let m = basicCache.get(key);
   if (!m) {
@@ -169,7 +170,7 @@ function basic(color: number, opts: { map?: THREE.Texture; transparent?: boolean
   return m;
 }
 const mapCache = new Map<string, THREE.MeshToonMaterial>();
-function toonMap(map: THREE.Texture, opts: { side?: THREE.Side; emissive?: number; alphaTest?: number } = {}): THREE.MeshToonMaterial {
+export function toonMap(map: THREE.Texture, opts: { side?: THREE.Side; emissive?: number; alphaTest?: number } = {}): THREE.MeshToonMaterial {
   const key = `${map.uuid}_${opts.side ?? 0}_${opts.emissive ?? 0}_${opts.alphaTest ?? 0}`;
   let m = mapCache.get(key);
   if (!m) {
@@ -193,7 +194,7 @@ function toonMap(map: THREE.Texture, opts: { side?: THREE.Side; emissive?: numbe
 }
 
 /** 메시 하나 만들어 parent에 붙이기 */
-function put(parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: Mat, pos: [number, number, number], scale: number | [number, number, number] = 1, rot: [number, number, number] = [0, 0, 0]): THREE.Mesh {
+export function put(parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: Mat, pos: [number, number, number], scale: number | [number, number, number] = 1, rot: [number, number, number] = [0, 0, 0]): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(...pos);
   if (typeof scale === "number") m.scale.setScalar(scale);
@@ -224,7 +225,7 @@ function mergeStatic(block: THREE.Group): THREE.Group {
 
 /** 블록 안의 정적 메시를 재질별로 합친다. 메시 MERGE_CHUNK개·재질 묶음 하나마다 yield한다 */
 const MERGE_CHUNK = 14;
-function* mergeStaticJob(block: THREE.Group): Generator<void, THREE.Group> {
+export function* mergeStaticJob(block: THREE.Group): Generator<void, THREE.Group> {
   block.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(block.matrixWorld).invert();
   const buckets = new Map<Mat, { mat: Mat; geos: THREE.BufferGeometry[]; order: number }>();
@@ -292,11 +293,13 @@ function* mergeStaticJob(block: THREE.Group): Generator<void, THREE.Group> {
 
 // ───────── 테마 스타일 ─────────
 
-type Ground = "paver" | "carpet" | "park" | "night" | "tile";
-type Kind = "shops" | "booths" | "restroom";
+type Ground = "paver" | "carpet" | "park" | "night" | "tile" | "water" | "court" | "hall";
+type Kind = "shops" | "booths" | "restroom" | "uw";
 
-interface Style {
+export interface Style {
   kind: Kind;
+  /** 저승 줄(삼도천·염라 심판정·환생 접수처) */
+  uw?: UwKind;
   ground: Ground;
   lane: number;
   laneEdge: number;
@@ -311,7 +314,7 @@ interface Style {
   night: boolean;
   window: "food" | "goods" | "tv" | "none";
   light: SceneLight;
-  particles?: { shape: "petal" | "heart" | "confetti" | "sparkle" | "bubble"; colors: number[]; size: number; fall: number; sway: number };
+  particles?: { shape: "petal" | "heart" | "confetti" | "sparkle" | "bubble" | "wisp"; colors: number[]; size: number; fall: number; sway: number };
 }
 
 const DAY: SceneLight = {
@@ -328,6 +331,7 @@ const DAY: SceneLight = {
 };
 
 function styleFor(t: Theme): Style {
+  if (t.id === "styx" || t.id === "yeomra" || t.id === "rebirth") return uwStyle(t.id, uwLight(t.id));
   switch (t.id) {
     case "idol":
       return {
@@ -442,6 +446,7 @@ function styleFor(t: Theme): Style {
 // ───────── 바닥 ─────────
 
 function groundTexture(st: Style): THREE.CanvasTexture {
+  if (st.uw) return uwGroundTexture(st, GROUND_W, GROUND_TILE);
   const PX = 64; // 1유닛당 픽셀
   const W = GROUND_W * PX;
   const H = Math.round(GROUND_TILE * PX);
@@ -901,7 +906,21 @@ function particleTexture(shape: NonNullable<Style["particles"]>["shape"]): THREE
   return canvasTex(64, 64, (x) => {
     x.clearRect(0, 0, 64, 64);
     x.fillStyle = "#ffffff";
-    if (shape === "heart") heart(x, 32, 38, 26);
+    if (shape === "wisp") {
+      // 도깨비불: 밝은 심지 + 둥근 빛 번짐(위로 살짝 뾰족한 불꽃)
+      const g = x.createRadialGradient(32, 36, 0, 32, 34, 30);
+      g.addColorStop(0, "rgba(255,255,255,1)");
+      g.addColorStop(0.3, "rgba(255,255,255,0.85)");
+      g.addColorStop(0.65, "rgba(255,255,255,0.35)");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      x.fillStyle = g;
+      x.beginPath();
+      x.moveTo(32, 2);
+      x.bezierCurveTo(46, 20, 60, 34, 54, 48);
+      x.arc(32, 44, 22, 0.2, Math.PI - 0.2);
+      x.bezierCurveTo(4, 34, 18, 20, 32, 2);
+      x.fill();
+    } else if (shape === "heart") heart(x, 32, 38, 26);
     else if (shape === "sparkle") {
       const g = x.createRadialGradient(32, 32, 0, 32, 32, 30);
       g.addColorStop(0, "rgba(255,255,255,1)");
@@ -946,12 +965,12 @@ function glowTexture(): THREE.CanvasTexture {
   });
 }
 let glowTex: THREE.Texture | null = null;
-const glow = () => (glowTex ??= glowTexture());
+export const glow = () => (glowTex ??= glowTexture());
 
 // ───────── 소품 ─────────
 
 /** 줄 서기 차단봉(크롬 기둥 + 띠) */
-function stanchions(b: THREE.Group, st: Style) {
+export function stanchions(b: THREE.Group, st: Style) {
   const chrome = toon(st.night ? 0xb8c0e0 : 0xd9dde6);
   const beltMat = toon(st.belt);
   for (const s of [-1, 1]) {
@@ -1011,7 +1030,7 @@ function flowerPot(b: THREE.Group, x: number, z: number, c: number) {
   }
 }
 
-function bench(b: THREE.Group, x: number, z: number, c: number) {
+export function bench(b: THREE.Group, x: number, z: number, c: number) {
   const wood = toon(c);
   const leg = toon(0x4a4a58);
   put(b, GEO.box, wood, [x, 0.3, z], [0.36, 0.06, 0.9]);
@@ -1270,6 +1289,8 @@ function restroomWall(b: THREE.Group, st: Style, s: number, i: number, tex: Them
 // ───────── 블록 조립 ─────────
 
 interface ThemeTex {
+  /** 저승 줄 전용 텍스처 */
+  uw?: UwTex;
   facades: THREE.CanvasTexture[];
   heights: number[];
   signs: Map<string, THREE.CanvasTexture>;
@@ -1324,6 +1345,10 @@ function restroomFacade(st: Style, v: number): THREE.CanvasTexture {
 /** 테마 텍스처를 한 장씩 만든다(만들 때마다 yield → 프레임을 나눠 진행) */
 function* buildTexturesJob(st: Style, t: Theme): Generator<void, ThemeTex> {
   const heights = [3.1, 3.7, 2.9, 3.4];
+  if (st.uw) {
+    const uw = yield* uwTextures(st.uw);
+    return { uw, facades: [], heights, signs: new Map(), blades: new Map(), stripes: new Map(), scallops: new Map() };
+  }
   const facades: THREE.CanvasTexture[] = [];
   if (st.kind === "restroom") {
     for (const v of [0, 1, 2]) {
@@ -1361,6 +1386,11 @@ function* buildTexturesJob(st: Style, t: Theme): Generator<void, ThemeTex> {
 function* buildBlockJob(st: Style, i: number, tex: ThemeTex): Generator<void, THREE.Group> {
   const b = new THREE.Group();
   const r = rng(i * 7919 + st.lane);
+  if (st.uw && tex.uw) {
+    yield* uwBlockJob(b, st, i, tex.uw, r);
+    yield;
+    return yield* mergeStaticJob(b);
+  }
   stanchions(b, st);
   for (const s of [-1, 1]) {
     yield;
@@ -1503,6 +1533,8 @@ const dusky = (c: number, k: number, to = 0x23264a) => mixHex(c, to, k);
 
 function styleAt(t: Theme, time: TimeOfDay): Style {
   const st = styleFor(t);
+  // 저승은 늘 같은 밤(시간대가 없다)
+  if (st.uw) return st;
   const light = timeLight(st.light, time, st.night);
   if (time === "day" || st.night) return { ...st, light };
   if (time === "dusk") {
@@ -1533,7 +1565,8 @@ function styleAt(t: Theme, time: TimeOfDay): Style {
 }
 
 export function sceneryKey(t: Theme, time: TimeOfDay): string {
-  return `${t.id}:${time}`;
+  // 저승은 시간대와 관계없이 한 장면을 쓴다(미리 만든 배경을 다시 만들지 않게)
+  return isUnderworldTheme(t) ? `${t.id}:uw` : `${t.id}:${time}`;
 }
 
 export function sceneryCached(t: Theme, time: TimeOfDay): Scenery | null {
@@ -1566,6 +1599,11 @@ export function* sceneryJob(t: Theme, time: TimeOfDay = "day"): Generator<void, 
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(60, SPAN * 2), toon(shade(st.side, -0.08)));
   outer.position.z = -0.01;
   ground.add(outer);
+  if (st.uw === "styx") {
+    // 삼도천: 바닥은 다리 아래로 낮게 깔린 검은 강물이고, 옆으로 천천히 흘러간다(World가 텍스처를 민다)
+    ground.userData.baseY = -0.6;
+    ground.userData.flow = 0.012;
+  }
   const p = st.particles;
   const sc: Scenery = {
     blocks,

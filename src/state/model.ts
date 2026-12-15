@@ -2,6 +2,7 @@ import { titleBonusPct } from "./titles";
 import { THEMES } from "../game/themes";
 import { TUNING } from "../config/tuning";
 import { validPerks, rushAllowance } from "../game/perks";
+import { STAGES, type StageId, isStageId, stageDef, nextStage } from "../game/stages";
 
 /**
  * 진행 데이터 모델과 변경 규칙. 클라이언트(낙관적 반영)와 서버(검증·확정)가 같은 파일을 쓴다.
@@ -32,6 +33,12 @@ export interface Profile {
   dailyPromoDone: boolean;
   /** 게임 방법 안내를 본 적 있는지(첫 게임 시작 전에 한 번 띄운다) */
   seenRules?: boolean;
+  /** 해금한 스테이지(queue는 늘 있다). 2개 이상이면 타이틀에 스테이지 선택이 보인다. 해금은 서버가 받은 판 결과로만 한다 */
+  unlockedStages: StageId[];
+  /** 스테이지 선택에서 마지막으로 고른 스테이지 */
+  selectedStage: StageId;
+  /** 스테이지별 최고 인원(그 스테이지 안에서 한 판에 제친 인원). 저승 칭호 기준 */
+  stageBest: Partial<Record<StageId, number>>;
 }
 
 export interface CharacterDef {
@@ -92,6 +99,9 @@ export function defaultProfile(): Profile {
     daily: { date: "", best: 0, bestCount: 0, plays: 0 },
     dailyPromoDone: false,
     seenRules: false,
+    unlockedStages: ["queue"],
+    selectedStage: "queue",
+    stageBest: {},
   };
 }
 
@@ -101,6 +111,18 @@ export function normalizeProfile(p: Profile): Profile {
   if (!p.unlocked.includes(p.selected)) p.selected = "basic";
   for (const t of THEMES) if (t.price === 0 && !p.unlockedThemes.includes(t.id)) p.unlockedThemes.push(t.id);
   if (!p.unlockedThemes.includes(p.selectedTheme)) p.selectedTheme = THEMES[0].id;
+  // 스테이지: 아는 playable id만, 해금된 스테이지의 앞 스테이지도 모두 해금(구멍 방지)
+  const got = Array.isArray(p.unlockedStages) ? p.unlockedStages.filter((id) => isStageId(id) && stageDef(id).playable) : [];
+  const top = Math.max(1, ...got.map((id) => stageDef(id).order));
+  p.unlockedStages = STAGES.filter((s) => s.playable && s.order <= top).map((s) => s.id);
+  if (!p.unlockedStages.includes(p.selectedStage)) p.selectedStage = "queue";
+  const best: Partial<Record<StageId, number>> = {};
+  const raw = p.stageBest && typeof p.stageBest === "object" ? p.stageBest : {};
+  for (const s of STAGES) {
+    const v = (raw as Record<string, unknown>)[s.id];
+    if (typeof v === "number" && Number.isInteger(v) && v > 0) best[s.id] = v;
+  }
+  p.stageBest = best;
   return p;
 }
 
@@ -123,12 +145,23 @@ export interface RunStats {
   perks?: string[];
   /** 이번 판 캐릭터 id(없으면 능력 없는 캐릭터로 본다: 예전 클라이언트). 서버는 가진 캐릭터일 때만 그 능력만큼 더 인정한다 */
   character?: string;
+  /** 이 판을 시작한 스테이지(없으면 queue: 예전 클라이언트) */
+  startStage?: string;
+  /** 스테이지마다 그 안에서 제친 인원, 지나온 순서대로(없으면 [count]) */
+  stageCounts?: number[];
+}
+
+/** 판 결과의 스테이지 경로: 시작 스테이지부터 stageCounts 길이만큼 */
+function runStages(r: RunStats): StageId[] {
+  const start = stageDef(r.startStage ?? "queue");
+  const n = (r.stageCounts ?? [r.count]).length;
+  return STAGES.filter((s) => s.playable && s.order >= start.order).slice(0, n).map((s) => s.id);
 }
 
 export type Op =
   | ({ t: "run" } & RunStats)
   | { t: "buy"; kind: "character" | "theme" | "item"; item?: string }
-  | { t: "select"; character?: string; theme?: string }
+  | { t: "select"; character?: string; theme?: string; stage?: string }
   | { t: "seenRules" }
   | { t: "itemUse" }
   | { t: "itemAd" }
@@ -168,13 +201,26 @@ export function checkRun(r: RunStats): string | null {
   if (rainbow * TUNING.rainbowTicketNeed > normal) return "rainbow_over_count";
   const perks = r.perks ?? [];
   if (!validPerks(perks, r.linesCleared)) return "bad_perks";
+  // 스테이지: 시작 스테이지·스테이지별 인원·클리어하고 넘어갔는지·끝난 스테이지에 있는 특전인지
+  const start = r.startStage ?? "queue";
+  if (!isStageId(start) || !stageDef(start).playable) return "bad_stage";
+  const sc = r.stageCounts ?? [r.count];
+  const avail = STAGES.filter((s) => s.playable && s.order >= stageDef(start).order).length;
+  if (!Array.isArray(sc) || !sc.length || sc.length > avail || !sc.every((v) => isInt(v, 0, 100000))) return "bad_stage_counts";
+  if (sc.reduce((a, b) => a + b, 0) !== r.count) return "bad_stage_counts";
+  if (sc.slice(0, -1).some((v) => v < TUNING.stageLength)) return "stage_not_cleared";
+  const path = runStages(r);
+  const end = stageDef(path[path.length - 1]);
+  if (perks.some((p) => !(end.perks as string[]).includes(p))) return "bad_stage_perks";
   if (r.perfects > normal) return "perfects_over_count";
   if (r.playTime < 1) {
     if (r.count > 3) return "too_fast";
   } else if (normal / r.playTime > TUNING.maxCutsPerSec) return "too_fast";
   // 질주 인원 상한: 황금 티켓(줄마다)·콤보 질주·무지개 질주·특전(perks.ts의 rushAllowance, 게임과 같은 기준)
   if (r.rushCount > rushAllowance(r.linesCleared, r.perfects, rainbow, perks, r.character === "perfect")) return "rush_too_long";
-  if (r.linesCleared > Math.floor(r.count / TUNING.arrivalCount) + 1) return "lines_over_count";
+  // 줄 도착은 스테이지마다 arrivalCount명마다, 스테이지 클리어(stageLength명)도 1번으로 친다
+  const lines = sc.reduce((a, v) => a + Math.floor(v / TUNING.arrivalCount) + (v >= TUNING.stageLength ? 1 : 0), 0);
+  if (r.linesCleared > lines + 1) return "lines_over_count";
   // 보통 새치기 1번당 최대: 인원×최대 배율 + 간발 보너스. 질주는 1명당 1점, 무지개 질주로 제친 인원은 rainbowRushPointMult점
   const rainbowMax = Math.min(r.rushCount, rainbow * TUNING.rainbowRushMaxBlast);
   const maxScore = normal * (MAX_MULT + TUNING.nearMissBonus) + r.rushCount + rainbowMax * (TUNING.rainbowRushPointMult - 1);
@@ -227,7 +273,8 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
   switch (op.t) {
     case "run": {
       // 캐릭터 능력은 가진 캐릭터일 때만 인정한다(안 가진 캐릭터를 적어 보내면 능력 없는 캐릭터로 본다)
-      const bad = checkRun(op.character && !p.unlocked.includes(op.character) ? { ...op, character: undefined } : op);
+      const locked = !p.unlockedStages.includes((op.startStage ?? "queue") as StageId);
+      const bad = locked ? "stage_locked" : checkRun(op.character && !p.unlocked.includes(op.character) ? { ...op, character: undefined } : op);
       const base = bad ? 0 : runCoins(op);
       const coins = base + titleBonusCoins(base, p.bestCount);
       p.runs += 1;
@@ -235,6 +282,13 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
       p.coins += coins;
       p.bestScore = Math.max(p.bestScore, op.score);
       p.bestCount = Math.max(p.bestCount, op.count);
+      // 스테이지별 최고 인원, 클리어한 스테이지의 다음 세계 해금
+      const sc = op.stageCounts ?? [op.count];
+      runStages(op).forEach((id, i) => {
+        p.stageBest[id] = Math.max(p.stageBest[id] ?? 0, sc[i]);
+        const nx = sc[i] >= TUNING.stageLength ? nextStage(id) : null;
+        if (nx && !p.unlockedStages.includes(nx.id)) p.unlockedStages.push(nx.id);
+      });
       if (op.mode === "daily" && op.date) {
         if (p.daily.date !== op.date) {
           // 지난 날짜 기록이 늦게 도착하면 오늘 기록을 덮지 않는다
@@ -284,6 +338,10 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
       if (op.theme !== undefined) {
         if (!p.unlockedThemes.includes(op.theme)) return { ok: false, reason: "not_owned" };
         p.selectedTheme = op.theme;
+      }
+      if (op.stage !== undefined) {
+        if (!isStageId(op.stage) || !p.unlockedStages.includes(op.stage)) return { ok: false, reason: "not_owned" };
+        p.selectedStage = op.stage;
       }
       return { ok: true, coins: 0 };
     }
