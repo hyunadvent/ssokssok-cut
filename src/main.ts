@@ -73,6 +73,8 @@ function newGame() {
   runStolen = 0;
   stageHintShown = false;
   stx = null;
+  stageWait = false;
+  ui.stageGo(null);
   const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0, tutorialStages: isTutorialOff("underworld") ? [] : (["underworld"] as const).slice() };
   game = new Game({ ...base, themeOrder: themeOrder(), stage: profile.selectedStage });
   world.setPlayerSkin(profile.selected);
@@ -358,7 +360,7 @@ function tap(side: Side) {
     if (stx.skippable && stx.t > STX.hit && stx.t < STX.dark) stx.t = STX.dark;
     return;
   }
-  if (screen !== "play" || paused || countT > 0 || rulesOpen) return; // 카운트다운·안내 중 입력은 무시
+  if (screen !== "play" || paused || countT > 0 || rulesOpen || stageWait) return; // 카운트다운·안내·시작 대기 중 입력은 무시
   ui.flashHint(side);
   game.tap(side);
 }
@@ -378,7 +380,7 @@ window.addEventListener(
  * 좌우 터치는 기다리지 않고 바로 움직인다
  */
 function useSkill() {
-  if (screen !== "play" || paused || countT > 0 || rulesOpen || stx) return;
+  if (screen !== "play" || paused || countT > 0 || rulesOpen || stx || stageWait) return;
   if (game.stage.centerAction === "slide") {
     if (game.phase !== "playing" && game.phase !== "rush") return;
     haptic("tickWeak");
@@ -455,8 +457,16 @@ function updateStageTransition(dt: number) {
     const tut = stageTutorial(to.id);
     world.setHints(tut);
     ui.showTutorial(tut && game.inTutorial, to.id);
-    startCountdown(2);
-    if (to.id === "underworld") arrivalLines();
+    // 바로 3·2·1을 세지 않는다: 안내·대사를 다 읽고 '시작하기'를 누르면 센다
+    stageWait = true;
+    const stopLines = to.id === "underworld" ? arrivalLines() : () => {};
+    ui.stageGo(() => {
+      if (!stageWait) return;
+      stageWait = false;
+      stopLines();
+      ui.stageGo(null);
+      startCountdown();
+    });
     // 처음 저승에 온 판: 다음 판부터 처음 화면에서 세계를 고를 수 있다고 알린다
     if (firstTime) setTimeout(() => ui.flashBanner("스테이지 선택이 열렸어요", 3200, "다음 판부터 처음 화면에서 세계를 골라 시작할 수 있어요"), 400);
   }
@@ -469,16 +479,27 @@ const ARRIVAL_LINES: [string, string][] = [
   ["잠깐만요, 줄 서 있었을 뿐인데!", "유모차가 이렇게 셀 줄 누가 알았냐고요 ㅠㅠ"],
   ["저 아직 1,000명밖에 안 제쳤는데…", "유모차 때문에 저승 줄이라니, 억울해!"],
 ];
-function arrivalLines() {
+/** 첫 마디 → 둘째 마디(시작하기를 누를 때까지 남는다). 돌려준 함수로 말풍선을 지운다 */
+function arrivalLines(): () => void {
   const [a, b] = ARRIVAL_LINES[Math.floor(Math.random() * ARRIVAL_LINES.length)];
+  let el: HTMLElement | null = null;
   const say = (text: string, ms: number) => {
     if (screen !== "play" || game.stage.id !== "underworld") return;
-    const rest = world.restScreen(0);
-    ui.bubble(text, rest.x, Math.min(0.9, rest.y + 0.06), ms);
+    el?.remove();
+    // 플레이어 머리 바로 위. 기다리는 동안 안내 카드는 화면 위로 올라가 있어 플레이어가 가려지지 않는다
+    const head = world.restScreen(1.55);
+    el = ui.sayMe(text, head.x, head.y, ms);
   };
-  say(a, 1500);
-  setTimeout(() => say(b, 2000), 1550);
+  say(a, 1800);
+  const t = setTimeout(() => say(b, 600000), 1900);
+  return () => {
+    clearTimeout(t);
+    el?.remove();
+  };
 }
+
+/** 새 세계에 내려와 '시작하기'를 기다리는 중(이때는 화면 터치로 시작하지 않는다) */
+let stageWait = false;
 
 function press(side: Side) {
   tap(side);

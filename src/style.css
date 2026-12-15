@@ -319,6 +319,58 @@ body {
   animation: pop 0.2s ease-out;
 }
 
+/* 긴 혼잣말(저승 도착)은 두 줄로 접는다 */
+.bubble.wrap {
+  white-space: normal;
+  word-break: keep-all;
+  width: max-content;
+  max-width: min(78vw, 300px);
+  text-align: center;
+  line-height: 1.4;
+}
+
+/* 새 세계 시작 버튼(누를 때까지 카운트다운을 미룬다) */
+.stage-go {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(var(--sa-bottom), 34px) + var(--space-2));
+  transform: translateX(-50%);
+  width: min(88%, 340px);
+  z-index: 30;
+  animation: pop 0.25s ease-out;
+}
+.stage-go .btn {
+  margin-top: 0;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+/* 시작 대기 중에는 안내 카드를 점수 아래로 올려, 아래쪽 플레이어와 말풍선이 가려지지 않게 한다 */
+.tutorial.lifted {
+  top: calc(var(--sa-top) + 104px);
+  bottom: auto;
+}
+
+/* 내 캐릭터 말풍선: 파란 테두리와 '나' 이름표로 앞줄 영혼의 말과 구별한다 */
+.bubble.me {
+  border-color: #1f8cff;
+  border-width: 3px;
+  padding-top: var(--space-3);
+}
+.bubble.me::after {
+  border-top-color: #1f8cff;
+}
+.bubble.me .who {
+  position: absolute;
+  top: -13px;
+  left: 14px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: #1f8cff;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
 .bubble::after {
   content: "";
   position: absolute;
@@ -353,10 +405,14 @@ body {
   word-break: keep-all;
 }
 
-/* 저승: 가운데 버튼 위로 올려 버튼을 가리지 않는다 */
+/* 저승 안내 카드: 저승 빛에 맞춘 옅은 청록 */
 .tutorial.uw {
-  bottom: calc(max(var(--sa-bottom), 34px) + 130px);
   background: rgba(232, 248, 244, 0.94);
+}
+/* 시작 대기 중에는 점수 아래로 올린다(위 .tutorial.lifted보다 뒤에 와서 저승 카드에도 적용) */
+.tutorial.uw.lifted {
+  top: calc(var(--sa-top) + 104px);
+  bottom: auto;
 }
 .rules-sub {
   margin: var(--space-4) 0 var(--space-2);

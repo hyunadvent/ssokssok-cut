@@ -461,9 +461,38 @@ export class Ui {
     setTimeout(() => el.remove(), 850);
   }
 
-  bubble(text: string, x: number, y: number, ms = 1600): HTMLElement {
-    const el = h(`<div class="bubble"></div>`);
+  bubble(text: string, x: number, y: number, ms = 1600, wrap = false): HTMLElement {
+    const el = h(`<div class="bubble${wrap ? " wrap" : ""}"></div>`);
     el.textContent = text;
+    Ui.placeBubble(el, x, y);
+    this.root.append(el);
+    setTimeout(() => el.remove(), ms);
+    return el;
+  }
+
+  private stageGoEl: HTMLElement | null = null;
+  /**
+   * 새 세계에 내려온 뒤 '시작하기' 버튼. 누를 때까지 카운트다운을 시작하지 않아 안내·대사를 천천히 읽을 수 있다.
+   * 떠 있는 동안 튜토리얼 카드는 버튼 위로 올린다
+   */
+  stageGo(onGo: (() => void) | null) {
+    this.stageGoEl?.remove();
+    this.stageGoEl = null;
+    this.tutorial?.classList.toggle("lifted", !!onGo);
+    if (!onGo) return;
+    const el = h(`<div class="stage-go"><button class="btn" type="button">시작하기</button></div>`);
+    el.querySelector("button")!.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      onGo();
+    });
+    this.root.append(el);
+    this.stageGoEl = el;
+  }
+
+  /** 내 캐릭터의 말풍선: 파란 테두리 + '나' 이름표, 꼬리가 플레이어 머리를 가리킨다 */
+  sayMe(text: string, x: number, y: number, ms = 1600): HTMLElement {
+    const el = h(`<div class="bubble wrap me"><span class="who">나</span><span data-t></span></div>`);
+    el.querySelector("[data-t]")!.textContent = text;
     Ui.placeBubble(el, x, y);
     this.root.append(el);
     setTimeout(() => el.remove(), ms);
