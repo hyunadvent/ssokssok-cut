@@ -331,6 +331,8 @@ interface PersonView {
   bob: number;
   /** 우는 귀신으로 변한 정도(0..1, 긴 머리가 자라나듯 커진다) */
   ghostK?: number;
+  /** 빨간 도깨비로 만든 뷰인지(사람이 도깨비로 바뀌면 다시 만든다) */
+  dk?: boolean;
 }
 
 /** 저승 영혼이 떠 있는 높이(꼬리 끝이 바닥에 닿지 않게) */
@@ -936,7 +938,7 @@ export class World {
     if (this.fxWarmed) return;
     this.fxWarmed = true;
     const kit = new THREE.Group();
-    for (const k of ["gap", "safe", "gold", "ghost"] as const) {
+    for (const k of ["gap", "safe", "gold", "ghost", "dk"] as const) {
       kit.add(new THREE.Mesh(this.beamGeo, this.markMats[k].beam), new THREE.Mesh(this.spotGeo, this.markMats[k].spot));
     }
     kit.add(new THREE.Mesh(this.ticketGeo, this.ticketMat));
@@ -1408,7 +1410,7 @@ export class World {
   private obtain(per: Person): CharacterRig {
     // 지오메트리·재질은 공유하므로 인물 하나는 가벼운 Object3D 묶음이다.
     // 화면 밖(뒤로 지나간) 인물은 release로 장면에서 빼서 개수를 일정하게 유지한다.
-    const rig = buildCharacter(per.look, this.theme.topColors, undefined, { soul: this.uw });
+    const rig = buildCharacter(per.look, this.theme.topColors, undefined, { soul: this.uw, dokkaebi: this.uw && per.dokkaebi });
     this.scene.add(rig.root);
     return rig;
   }
@@ -1817,13 +1819,18 @@ export class World {
       if (per.slot < minSlot) continue;
       let v = this.views.get(per.id);
       const tz = slotZ(per.slot) + (spread.get(per.slot) ?? 0);
+      // 튜토리얼 첫 틈처럼 줄 선 사람이 도깨비로 바뀌면 그 자리에서 새로 만든다
+      if (v && !!v.dk !== (this.uw && per.dokkaebi)) {
+        this.dropView(per.id);
+        v = undefined;
+      }
       if (!v) {
         // 안개 너머 사람은 아직 만들지 않는다. 한 프레임에 여러 명이 필요하면(판 시작·질주) 가까운 쪽부터 몇 명씩 나눠 만든다
         const relNew = per.slot - g.playerSlot;
         if (relNew > FAR_SLOTS || (made >= MAKE_PER_FRAME && relNew > 4)) continue;
         made++;
         const rig = this.obtain(per);
-        v = { rig, z: tz, bob: Math.random() * 10 };
+        v = { rig, z: tz, bob: Math.random() * 10, dk: this.uw && per.dokkaebi };
         this.views.set(per.id, v);
       }
       seen.add(per.id);
@@ -1839,7 +1846,7 @@ export class World {
       const ks = this.sc * this.sc * (3 - 2 * this.sc);
       v.rig.root.position.set(Math.sin(per.id * 12.9898) * 0.06 + SHOW_LINE_X * ks, 0, v.z);
       // 저승: 영혼은 바닥에서 살짝 떠서 저마다 다른 박자로 둥실거린다
-      if (v.rig.soul) floatRig(v.rig, SOUL_FLOAT + Math.sin(this.time * 2.1 + per.id * 1.7) * 0.045);
+      if (v.rig.soul && !v.rig.dokkaebi) floatRig(v.rig, SOUL_FLOAT + Math.sin(this.time * 2.1 + per.id * 1.7) * 0.045);
       this.animateWalk(v.rig, walking, 1);
       this.poseHead(v, per, dt, judges.has(per.slot), walking);
       this.syncSoul(v, per, dt);
@@ -1978,6 +1985,8 @@ export class World {
     gold: { beam: World.beamMat(0xffb800), spot: World.spotMat("rgba(255,184,0,A)", "#ffb300") },
     // 우는 귀신 틈: 푸른 보랏빛(좌우로는 못 들어간다는 것을 색으로도 구별)
     ghost: { beam: World.beamMat(0xa98bff), spot: World.spotMat("rgba(160,130,255,A)", "#9a7cff") },
+    // 도깨비 앞 틈: 붉은 주황(들어가면 눈치 바가 절반 찬다). 호롱불을 들여다보는 도깨비면 초록이 먼저다
+    dk: { beam: World.beamMat(0xff5a3a), spot: World.spotMat("rgba(255,90,58,A)", "#ff4d2e") },
   };
   private beamGeo = new THREE.CylinderGeometry(0.4, 0.46, 1.25, 20, 1, true).translate(0, 0.625, 0);
   // 바닥 틈 자리: 앞뒤 사람에 가려지지 않게 양옆으로 길게 늘린 타원(가로 2.1 × 세로 1.1)
@@ -1992,7 +2001,7 @@ export class World {
     for (const gap of g.gaps) {
       seen.add(gap.id);
       let m = this.gapMarkers.get(gap.id);
-      const kind = gap.golden ? "gold" : gap.kind === "ghost" ? "ghost" : g.persons.get(gap.slot - 1)?.gaze === "phone" ? "safe" : "gap";
+      const kind = gap.golden ? "gold" : gap.kind === "ghost" ? "ghost" : g.persons.get(gap.slot - 1)?.gaze === "phone" ? "safe" : gap.kind === "dokkaebi" ? "dk" : "gap";
       const mats = this.markMats[kind];
       if (!m) {
         m = new THREE.Mesh(this.beamGeo, mats.beam);
@@ -2027,7 +2036,7 @@ export class World {
       const open = Math.min(1, gap.age / TUNING.gapOpenSec);
       const ease = 1 - (1 - open) * (1 - open);
       // 메워지기 직전에는 빠르게 깜빡여 남은 시간을 알린다
-      const hold = g.gapLife;
+      const hold = g.gapLife + gap.extraLife;
       const late = gap.age > hold * 0.7;
       const pulse = 1 + Math.sin(this.time * (late ? 26 : 8)) * (late ? 0.12 : 0.06);
       m.material = mats.beam;
@@ -2088,7 +2097,7 @@ export class World {
       s.veil.scale.set(k > 0 ? 0.9 + 0.1 * e : 0, e, k > 0 ? 0.9 + 0.1 * e : 0);
     }
     // 귀신이 되면 머리 위 호롱불이 꺼지고(귀신불이 맴돈다), 초록 틈 영혼은 호롱불을 손에 내려 든다
-    s.lampTop.scale.setScalar(per.phone || k > 0.5 ? 0 : 0.85);
+    s.lampTop.scale.setScalar(per.phone || k > 0.5 || v.rig.dokkaebi ? 0 : 0.85);
     s.lampHand.scale.setScalar(per.phone ? 0.85 : 0);
   }
 

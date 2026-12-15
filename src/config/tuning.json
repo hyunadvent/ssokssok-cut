@@ -39,9 +39,12 @@
   "stageLength": 1000,
   "stageTransitionSec": 3.2,
   "stages": {
-    "queue": { "diffFrom": 0, "diffStart": 0, "tutorialCuts": 0, "pickpocket": true, "ghostChance": [0, 0], "ghostFromCount": 0, "ghostKeys": [0, 300], "perkLevelCap": 2 },
-    "underworld": { "diffFrom": 7, "diffStart": 500, "tutorialCuts": 0, "pickpocket": false, "ghostChance": [0, 0], "ghostFromCount": 2, "ghostKeys": [0, 300], "perkLevelCap": 3 }
+    "queue": { "diffFrom": 0, "diffStart": 0, "tutorialCuts": 0, "pickpocket": true, "ghostChance": [0, 0], "ghostFromCount": 0, "ghostKeys": [0, 300], "dokkaebiChance": 0, "perkLevelCap": 2 },
+    "underworld": { "diffFrom": 6, "diffStart": 500, "tutorialCuts": 6, "pickpocket": false, "ghostChance": [0, 0], "ghostFromCount": 2, "ghostKeys": [0, 300], "dokkaebiChance": 0.12, "perkLevelCap": 3 }
   },
+  "$dokkaebi": "빨간 도깨비(저승): 줄 선 사람이 dokkaebiChance 확률로 도깨비다(바로 뒷사람이 도깨비면 아니다). 도깨비가 판정자인 틈이 생기면 그 바로 앞에 틈이 하나 더 생기고(수명 dokkaebiPartnerLifeSec초 더 김), 도깨비 앞 틈에 들어가면 눈치 바가 dokkaebiNunchi만큼 찬 채로 시작한다(가득 찰 때까지 turnNunchiMinLeftSec초는 남긴다). 저승 튜토리얼 첫 틈은 늘 도깨비 틈이다",
+  "dokkaebiNunchi": 0.5,
+  "dokkaebiPartnerLifeSec": 1.2,
   "$ghost": "우는 귀신: ghostFromCount명 이후 새 틈의 판정자가 초록(호롱불)이 아니면 ghostChance(stageCount가 ghostKeys 사이면 보간) 확률로 우는 귀신이 된다. 귀신 틈은 가운데(슬라이딩)로만 지나갈 수 있다. 같은 귀신 틈이 ghostMaxInRow번 넘게 연달아 나오지 않는다",
   "ghostMaxInRow": 2,
   "gapOpenSec": 0.25,

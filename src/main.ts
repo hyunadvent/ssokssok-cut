@@ -449,13 +449,35 @@ function updateStageTransition(dt: number) {
   }
   if (t >= TUNING.stageTransitionSec) {
     const to = stx.to;
+    const firstTime = !stx.skippable;
     stx = null;
-    // 새 세계: 튜토리얼 안내 → 짧은 카운트다운(1초) 뒤 시작
+    // 새 세계: 튜토리얼 안내 → 짧은 카운트다운(2초) 뒤 시작. 그 사이 플레이어가 억울해하는 혼잣말을 한다
     const tut = stageTutorial(to.id);
     world.setHints(tut);
     ui.showTutorial(tut && game.inTutorial, to.id);
-    startCountdown(1);
+    startCountdown(2);
+    if (to.id === "underworld") arrivalLines();
+    // 처음 저승에 온 판: 다음 판부터 처음 화면에서 세계를 고를 수 있다고 알린다
+    if (firstTime) setTimeout(() => ui.flashBanner("스테이지 선택이 열렸어요", 3200, "다음 판부터 처음 화면에서 세계를 골라 시작할 수 있어요"), 400);
   }
+}
+
+/** 저승에 떨어진 플레이어의 혼잣말: 유모차에 치여 왔다는 걸 깨닫고 억울해한다(두 마디) */
+const ARRIVAL_LINES: [string, string][] = [
+  ["어라…? 여기 저승이에요?!", "유모차에 치여서 왔다고요? 억울해요 ㅠㅠ"],
+  ["유모차한테 치여서 저승이라니…", "새치기 좀 했다고 이건 너무하잖아요!"],
+  ["잠깐만요, 줄 서 있었을 뿐인데!", "유모차가 이렇게 셀 줄 누가 알았냐고요 ㅠㅠ"],
+  ["저 아직 1,000명밖에 안 제쳤는데…", "유모차 때문에 저승 줄이라니, 억울해!"],
+];
+function arrivalLines() {
+  const [a, b] = ARRIVAL_LINES[Math.floor(Math.random() * ARRIVAL_LINES.length)];
+  const say = (text: string, ms: number) => {
+    if (screen !== "play" || game.stage.id !== "underworld") return;
+    const rest = world.restScreen(0);
+    ui.bubble(text, rest.x, Math.min(0.9, rest.y + 0.06), ms);
+  };
+  say(a, 1500);
+  setTimeout(() => say(b, 2000), 1550);
 }
 
 function press(side: Side) {
@@ -918,12 +940,12 @@ function frame(now: number) {
     ui.guidePath(screen === "play" && countT <= 0 && !isTutorialOff() ? world.guidePaths() : []);
     if (ui.tutorialShown && screen === "play" && !stx) {
       if (game.stage.id === "underworld") {
-        // 저승 튜토리얼: 처음 6명(보통·귀신 번갈아)
+        // 저승 튜토리얼: 처음 6명. 첫 틈은 늘 도깨비 틈 → 들어가면 눈치 바 절반 → 곧장 앞 틈으로
         if (!game.inTutorial && game.phase !== "ready") ui.showTutorial(false);
         else {
           ui.tutorialStep(Math.min(game.rules.tutorialCuts, game.stageCount + 1));
           const near = game.gaps.filter((x) => x.slot > game.playerSlot).sort((a, b) => a.slot - b.slot)[0];
-          ui.tutorialGhost(near ? near.kind === "ghost" : null);
+          ui.tutorialDokkaebi(game.dokkaebiChain ? "chain" : near?.kind === "dokkaebi" || !game.dokkaebiTaught ? "before" : "normal");
         }
       } else {
         const st = world.tutorialStep();

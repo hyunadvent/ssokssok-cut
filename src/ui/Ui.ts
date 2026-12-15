@@ -509,7 +509,7 @@ export class Ui {
   private tutStepN = 0;
   private tutStage = "queue";
   private tutTextEl: HTMLElement | null = null;
-  private tutGhost: boolean | null = null;
+  private tutDk: "before" | "chain" | "normal" | null = null;
   private centerCue: HTMLElement | null = null;
 
   showTutorial(on: boolean, stage = "queue") {
@@ -518,14 +518,14 @@ export class Ui {
     this.tutStepEl = null;
     this.tutTextEl = null;
     this.tutStepN = 0;
-    this.tutGhost = null;
+    this.tutDk = null;
     this.tutStage = stage;
     this.showCenterCue(false);
     if (!on) return;
     const uw = stage === "underworld";
     this.tutorial = h(`
       <div class="tutorial${uw ? " uw" : ""}">
-        <p class="tut-text" data-tt>${uw ? "우는 귀신 뒤 틈은 <b>가운데 버튼</b>으로 미끄러져요" : "틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요"}</p>
+        <p class="tut-text" data-tt>${uw ? "빨간 <b>도깨비</b> 앞 틈에 들어가면 눈치 바가 <b>절반</b> 차요" : "틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요"}</p>
         <div class="tut-row">
           <span class="tut-step">${uw ? "저승 안내 · <b data-ts>1</b>/6" : "처음 3명 안내 · <b data-ts>1</b>/3"}</span>
           <label class="tut-off"><input type="checkbox" data-to /><span>튜토리얼 끄기</span></label>
@@ -568,17 +568,17 @@ export class Ui {
     setTimeout(() => el.remove(), 1900);
   }
 
-  /** 저승 튜토리얼: 앞 틈이 우는 귀신인지에 따라 문구와 가운데 버튼 위 안내를 바꾼다 */
-  tutorialGhost(ghost: boolean | null) {
-    if (!this.tutorial || this.tutStage !== "underworld" || ghost === this.tutGhost) return;
-    this.tutGhost = ghost;
+  /** 저승 튜토리얼: 도깨비 틈 앞(들어가면 눈치 바 절반) → 들어온 직후(곧장 앞 틈으로) → 그 뒤 보통 틈 */
+  tutorialDokkaebi(state: "before" | "chain" | "normal") {
+    if (!this.tutorial || this.tutStage !== "underworld" || state === this.tutDk) return;
+    this.tutDk = state;
     if (this.tutTextEl)
-      this.tutTextEl.innerHTML = ghost
-        ? "우는 귀신은 다 봐요! <b>가운데 버튼</b>으로 미끄러져요"
-        : ghost === false
-          ? "보통 틈은 <b>보는 쪽 반대편</b>으로! 가운데는 들켜요"
-          : "우는 귀신 뒤 틈은 <b>가운데 버튼</b>으로 미끄러져요";
-    this.showCenterCue(!!ghost);
+      this.tutTextEl.innerHTML =
+        state === "chain"
+          ? "눈치 바가 벌써 절반! <b>바로 앞 틈</b>으로 한 번 더 가요"
+          : state === "before"
+            ? "빨간 <b>도깨비</b> 앞 틈에 들어가면 눈치 바가 <b>절반</b> 차요"
+            : "도깨비 앞 틈 바로 앞에는 늘 <b>틈이 하나 더</b> 생겨요";
   }
 
   private showCenterCue(on: boolean) {
@@ -1042,8 +1042,10 @@ export class Ui {
             profile.unlockedStages.includes("underworld")
               ? `<h3 class="rules-sub">저승에서는</h3>
           <ol class="rules-list">
-            <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>호롱불을 들여다보는 영혼은 안전해요</b><p>초록으로 빛나면 좌우 어느 쪽이든 들어가요.</p></div></li>
-          </ol>`
+            <li><span class="rule-ico">${RULE_ICONS.bar}</span><div><b>빨간 도깨비 앞 틈은 눈치 바가 절반 차요</b><p>그 바로 앞에 틈이 하나 더 생겨요. 들어가자마자 다음 틈으로 옮기세요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>호롱불을 들여다보는 영혼은 안전해요</b><p>초록으로 빛나면 좌우 어느 쪽이든 들어가요. 도깨비도 호롱불을 봐요.</p></div></li>
+          </ol>
+          <label class="tut-off rules-tut"><input type="checkbox" data-to-uw ${isTutorialOff("underworld") ? "checked" : ""} /><span>저승 튜토리얼 끄기</span></label>`
               : ""
           }
           <button class="btn" data-ok></button>

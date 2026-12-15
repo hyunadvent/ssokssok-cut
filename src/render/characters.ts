@@ -230,6 +230,27 @@ const G = {
   hatBand: new THREE.TorusGeometry(0.3, 0.035, 6, 24),
   /** 마법사 지팡이(손잡이 기준 아래로 길게) */
   staff: new THREE.CylinderGeometry(0.026, 0.032, 0.95, 8).translate(0, 0.12, 0),
+  /** 도깨비 방망이: 손잡이에서 끝으로 갈수록 굵어지는 몽둥이 */
+  club: lathe([[0, -0.1], [0.03, -0.1], [0.034, 0.12], [0.06, 0.34], [0.085, 0.52], [0.088, 0.6], [0.07, 0.67], [0, 0.69]], 10),
+  /** 방망이에 박힌 뿔 같은 돌기(굵은 쪽에 엇갈려 박는다) */
+  clubStuds: (() => {
+    const list: THREE.BufferGeometry[] = [];
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < 9; i++) {
+      const y = 0.36 + (i % 3) * 0.1;
+      const a = i * 2.4 + (i % 3) * 0.5;
+      const r = y > 0.5 ? 0.085 : 0.07;
+      const c = new THREE.ConeGeometry(0.02, 0.06, 6).translate(0, 0.03, 0);
+      // 원뿔 끝이 바깥을 향하게 눕힌 뒤 둘레 자리로 옮긴다
+      m.makeRotationZ(-Math.PI / 2);
+      c.applyMatrix4(m);
+      m.makeRotationY(-a);
+      c.applyMatrix4(m);
+      c.translate(Math.cos(a) * r * 0.92, y, Math.sin(a) * r * 0.92);
+      list.push(c);
+    }
+    return mergeGeometries(list, false);
+  })(),
   /** 건달두목 중절모(모자 원점 = 챙 높이): 정수리가 움푹 들어간 몸통 + 가장자리가 살짝 들린 챙 + 띠. 셋 다 같은 원점이라 한꺼번에 기울일 수 있다 */
   fedoraCrown: lathe([[0.287, 0], [0.274, 0.1], [0.252, 0.215], [0.215, 0.262], [0.17, 0.256], [0.1, 0.212], [0, 0.218]], 28),
   fedoraBrim: lathe([[0.2, 0.012], [0.3, 0.004], [0.42, 0.016], [0.475, 0.045], [0.49, 0.06], [0.48, 0.062], [0.43, 0.036], [0.3, 0.026], [0.2, 0.03]], 30),
@@ -424,6 +445,8 @@ export interface CharacterRig {
    * lampTop은 머리 위, lampHand는 오른손(호롱불을 들여다볼 때), veil은 귀신이 될 때만 보인다
    */
   soul?: { lampTop: THREE.Object3D; lampHand: THREE.Object3D; veil: THREE.Object3D | null };
+  /** 빨간 도깨비(저승): 영혼처럼 손에 호롱불을 들 수 있지만 떠다니지 않고 머리 위 호롱불도 없다 */
+  dokkaebi?: boolean;
   detailOn: boolean;
   state: { blinkT: number; blink: number; expr: Expression; exprT: number; seed: number };
 }
@@ -866,6 +889,23 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
           p.add("acc", G.ball, [x, y, z], [0, 0, 0], r, 1.2);
         break;
       }
+      case "dokkaebi": {
+        // 뒤에서도 도깨비로 읽히게: 정수리에만 짧은 곱슬머리를 얹어 붉은 뒤통수가 보이고, 큰 뿔 두 개가 위로 솟는다
+        for (const [yw, y, r] of [[0, 0.33, 0.1], [-0.8, 0.29, 0.085], [0.8, 0.29, 0.085], [2.3, 0.3, 0.09], [-2.3, 0.3, 0.09], [3.14, 0.31, 0.09]] as const) {
+          const t = onHead(yw, y, 0.33);
+          p.add("hair", G.ball, t.pos, [0, t.rotY, 0], [r, r * 0.8, r], 1.12);
+        }
+        for (const sd of [-1, 1]) {
+          p.add("acc", G.cone, [sd * 0.17, 0.41, 0.02], [0, 0, -sd * 0.42], [0.62, 1.55, 0.62], 1.14);
+          const b = onHead(sd * 0.34, 0.1, HEAD_R + 0.004);
+          p.add("hair", G.brow, b.pos, [0, b.rotY, Math.PI / 2 + sd * 0.35], [1.8, 1.25, 1], 1.1);
+          const f = onHead(sd * 0.2, -0.19, HEAD_R - 0.01);
+          p.add("white", G.cone, f.pos, [0, f.rotY, 0], [0.16, 0.3, 0.16], 1.2);
+        }
+        // 뒤통수 가운데 곱슬 한 줌(빈 머리가 민둥해 보이지 않게)
+        p.add("hair", G.ball, [0, 0.12, 0.33], [0, 0, 0], [0.09, 0.08, 0.06], 1.12);
+        break;
+      }
       case "muscle":
         p.add("hair", G.hairTop);
         p.add("hair", hairBack(Math.PI * 0.55));
@@ -884,7 +924,8 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
 function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.BufferGeometry> {
   return cached(`body:${top}:${bottom}:${extra}`, (p) => {
     const muscle = extra === "muscle";
-    const tw = muscle ? 1.28 : extra === "panda" ? 1.08 : 1;
+    const dkb = extra === "dokkaebi";
+    const tw = muscle ? 1.28 : dkb ? 1.16 : extra === "panda" ? 1.08 : 1;
     const onesie = extra === "panda" || extra === "cat";
     if (extra !== "wizard" && extra !== "boss" && !onesie) p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
     if (onesie) p.add("top", G.onesie, [0, -0.005, 0], [0, 0, 0], [tw, 1, 1], 1.075);
@@ -968,6 +1009,16 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       for (const sd of [-1, 1]) p.add("acc", G.ball, [sd * 0.17, 0.5, 0], [0, 0, sd * 0.5], [0.1, 0.085, 0.13], 1.08);
       p.add("acc", G.band, [0, 0.5, 0.01], [Math.PI / 2 + 0.12, 0, 0], [0.74, 0.8, 1.6]);
       p.add("top", G.ball, [0, 0.19, 0.235], [0, 0, 0], 0.07, 1.15);
+    }
+    if (dkb) {
+      // 웃통을 벗은 붉은 몸 + 호피 허리 두르개(누런 바탕에 검은 줄무늬)와 굵은 허리띠
+      for (const sd of [-1, 1]) p.add("skin", G.ball, [sd * 0.2, 0.5, 0], [0, 0, 0], [0.1, 0.09, 0.1]);
+      p.add("dark", G.brow, [0, 0.33, -0.27], [0, 0, Math.PI / 2], [0.7, 1.1, 0.5]);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + 0.2;
+        p.add("acc2", G.brow, [Math.sin(a) * 0.255, 0.1 + (i % 2) * 0.04, -Math.cos(a) * 0.255], [0, -a, 0.25], [1.6, 1.1, 0.8]);
+      }
+      p.add("acc2", G.band, [0, 0.235, 0], [Math.PI / 2, 0, 0], [1.08, 1.08, 1.3]);
     }
     if (muscle) {
       // 등 가운데 골(넓은 등판이 읽히게)
@@ -1090,6 +1141,8 @@ export interface BuildOpts {
   angry?: boolean;
   /** 영혼(저승): 다리 대신 바래는 꼬리, 창백한 얼굴, 이마 삼각건, 머리 위 호롱불 */
   soul?: boolean;
+  /** 빨간 도깨비(저승 줄): 붉은 피부·뿔·송곳니·호피 두르개·방망이. 다리로 서 있고 손 호롱불만 든다 */
+  dokkaebi?: boolean;
 }
 
 /** 영혼 꼬리 끝이 바래 가는 색(저승 안개빛) */
@@ -1106,10 +1159,11 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   const topC = player ? player.top : topColors[look.topColor % topColors.length];
   const botC = player ? player.bottom : BOTTOM[look.bottomColor];
   const hairC = player ? player.hair : HAIR[look.hairColor];
-  const extra = player?.extra;
+  const dk = !!opts.dokkaebi && !player;
+  const extra = dk ? "dokkaebi" : player?.extra;
   const muscle = extra === "muscle";
-  const topIdx = player ? (extra ? 0 : 1) : look.top;
-  const botIdx = player ? 0 : look.bottom;
+  const topIdx = dk ? 0 : player ? (extra ? 0 : 1) : look.top;
+  const botIdx = dk ? 1 : player ? 0 : look.bottom;
   const bare = topIdx === 3 || botIdx === 1 || botIdx === 2;
   const style = extra ?? (player ? "short" : HAIR_STYLES[look.hair % HAIR_STYLES.length]);
   const blushC = new THREE.Color(skinC).lerp(new THREE.Color(0xff7f93), 0.55).getHex();
@@ -1158,7 +1212,18 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     colors.white = 0xfff7ef;
   }
   if (extra === "cat") colors.leg = topC;
-  const soul = !!opts.soul;
+  if (dk) {
+    // 붉은 피부(맨몸·맨다리), 검은 곱슬머리, 상아빛 뿔, 호피 두르개
+    const red = [0xe0402e, 0xd23a2a, 0xea5236][seed % 3];
+    colors.skin = colors.top = colors.leg = red;
+    colors.blush = new THREE.Color(red).lerp(new THREE.Color(0x8a1414), 0.45).getHex();
+    colors.hair = 0x221416;
+    colors.shine = 0x4a3236;
+    colors.bottom = 0xf0a632;
+    colors.acc = 0xf6e7bc;
+    colors.acc2 = 0x231a16;
+  }
+  const soul = !!opts.soul && !dk;
   if (soul) {
     // 핏기 없는 창백한 얼굴, 꼬리는 안개빛으로 바랜다
     colors.skin = new THREE.Color(skinC).lerp(new THREE.Color(0xe6eefa), 0.5).getHex();
@@ -1198,11 +1263,11 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   topMesh.position.y = LIFT;
 
   // 팔(어깨 기준 회전)
-  const armColors = { ...colors, top: muscle ? skinC : extra === "panda" ? 0x2b2b35 : topC, skin: extra === "panda" ? 0x2b2b35 : skinC };
-  const ap = armParts(muscle);
+  const armColors = dk ? { ...colors } : { ...colors, top: muscle ? skinC : extra === "panda" ? 0x2b2b35 : topC, skin: extra === "panda" ? 0x2b2b35 : skinC };
+  const ap = armParts(muscle || dk);
   const armL = new THREE.Mesh();
   const armR = new THREE.Mesh();
-  const ax = (muscle ? 0.29 : 0.205) * wide;
+  const ax = (muscle ? 0.29 : dk ? 0.25 : 0.205) * wide;
   armL.position.set(-ax, 0.5 + LIFT, 0);
   armR.position.set(ax, 0.5 + LIFT, 0);
   armL.rotation.z = -ARM_REST;
@@ -1247,6 +1312,19 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     armL.add(staff);
   }
 
+  // 도깨비 방망이(왼손): 굵은 끝이 어깨 위로 솟게 비스듬히 든다
+  if (dk) {
+    const club = new THREE.Mesh(G.club, toon(0x7a4626));
+    club.position.set(-0.03, -0.22, -0.04);
+    club.rotation.set(-0.25, 0, -0.32);
+    const clubLine = new THREE.Mesh(G.club, outline);
+    clubLine.scale.set(1.35, 1.04, 1.35);
+    clubLine.position.y = -0.012;
+    club.add(clubLine);
+    club.add(new THREE.Mesh(G.clubStuds, toon(0xf6e7bc)));
+    armL.add(club);
+  }
+
   // 머리
   const headPivot = new THREE.Group();
   headPivot.position.y = 0.88 + LIFT;
@@ -1257,7 +1335,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   // 영혼: 머리 위 호롱불(몸 뼈대) + 오른손 호롱불(들여다볼 때만) + 우는 귀신 긴 머리(줄 선 영혼만)
   const extraBones: THREE.Mesh[] = [];
   let soulParts: CharacterRig["soul"];
-  if (soul) {
+  if (soul || dk) {
     const lampColors = { lamp: 0xffe9a8, lampDark: 0x3a1a1c, acc: 0xd8443a };
     const lpp = lanternParts();
     const lampTop = new THREE.Mesh();
@@ -1272,7 +1350,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     armR.add(lampHand);
     extraBones.push(lampTop, lampHand);
     let veil: THREE.Mesh | null = null;
-    if (!player) {
+    if (!player && !dk) {
       veil = new THREE.Mesh();
       attach(headPivot, veilParts(), { veil: 0x16131c, shine: 0x5a6688 }, outline, veil);
       headPivot.add(veil);
@@ -1311,11 +1389,12 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
 
   // 플레이어는 카메라에 가까워 크게 보이므로 조금 작게 둔다
   // 크기는 고르게만 바꾼다(가로만 늘리면 머리가 타원으로 눌려 보인다)
-  root.scale.setScalar(player ? 0.94 : look.height);
+  root.scale.setScalar(player ? 0.94 : look.height * (dk ? 1.1 : 1));
 
-  const skinned = skinify(root, [legL, legR, body, armL, armR, headPivot, ...extraBones], [legL, legR, topMesh, armL, armR, head, ...extraBones], outline, `${muscle ? "m" : ""}${soul ? "s" : ""}`);
+  const skinned = skinify(root, [legL, legR, body, armL, armR, headPivot, ...extraBones], [legL, legR, topMesh, armL, armR, head, ...extraBones], outline, `${muscle ? "m" : ""}${soul ? "s" : ""}${dk ? "d" : ""}`);
   // 바인드한 뒤에 숨긴다(크기 0인 뼈대에 묶인 정점은 한 점으로 모여 보이지 않는다)
   if (soulParts) {
+    if (dk) soulParts.lampTop.scale.setScalar(0);
     soulParts.lampHand.scale.setScalar(0);
     soulParts.veil?.scale.setScalar(0);
   }
@@ -1344,6 +1423,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   rig.detail.push(faceGroup);
   rig.skinned = skinned;
   rig.soul = soulParts;
+  if (dk) rig.dokkaebi = true;
   if (opts.angry) setExpression(rig, "angry");
   return rig;
 }
