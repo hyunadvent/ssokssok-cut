@@ -858,6 +858,42 @@ export class Ui {
     this.root.append(el);
   }
 
+  /** 종료 확인(안드로이드 뒤로가기). 닫는 함수를 돌려준다 */
+  exitSheet(opts: { playing: boolean; onStay: () => void; onExit: () => void }): () => void {
+    const el = h(`
+      <div class="sheet-wrap exit-wrap">
+        <div class="sheet exit" role="dialog" aria-label="게임 종료 확인">
+          <h2 class="rules-title">게임을 끝낼까요?</h2>
+          <p class="exit-note"></p>
+          <div class="btn-row">
+            <button class="btn secondary" data-exit>종료하기</button>
+            <button class="btn" data-stay>계속하기</button>
+          </div>
+        </div>
+      </div>`);
+    el.querySelector(".exit-note")!.textContent = opts.playing
+      ? "지금 하던 판은 기록되지 않아요."
+      : "코인과 기록은 저장돼 있어요.";
+    let done = false;
+    const stay = () => {
+      if (done) return;
+      done = true;
+      el.remove();
+      opts.onStay();
+    };
+    el.querySelector("[data-stay]")!.addEventListener("click", stay);
+    el.querySelector("[data-exit]")!.addEventListener("click", () => {
+      if (done) return;
+      done = true;
+      opts.onExit();
+    });
+    el.addEventListener("click", (e) => {
+      if (e.target === el) stay();
+    });
+    this.root.append(el);
+    return stay;
+  }
+
   /** 게임 방법 안내(첫 게임 시작 전·타이틀의 '게임 방법') */
   rulesSheet(onDone: () => void, cta = "알겠어요, 시작할게요") {
     const el = h(`

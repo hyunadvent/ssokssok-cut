@@ -17,8 +17,10 @@ import {
   PROMOTIONS,
   canSaveImage,
   grantPromotion,
+  closeApp,
   haptic,
   initPlatform,
+  onBack,
   adStatus,
   isAdReady,
   isViralAvailable,
@@ -754,9 +756,32 @@ function resize() {
 window.addEventListener("resize", resize);
 
 // 전화·앱 전환 시 게임과 소리 정지
+let exitOpen: (() => void) | null = null;
 document.addEventListener("visibilitychange", () => {
-  paused = document.hidden;
-  setAudioPaused(document.hidden);
+  paused = document.hidden || exitOpen !== null;
+  setAudioPaused(paused);
+});
+
+// 안드로이드 뒤로가기: 종료 확인을 띄운다. 열려 있으면 닫고 이어서 한다
+onBack(() => {
+  if (exitOpen) {
+    exitOpen();
+    return;
+  }
+  paused = true;
+  setAudioPaused(true);
+  exitOpen = ui.exitSheet({
+    playing: screen === "play" && game.phase === "playing",
+    onStay: () => {
+      exitOpen = null;
+      paused = document.hidden;
+      setAudioPaused(paused);
+    },
+    onExit: () => {
+      track("exit_confirm");
+      void closeApp();
+    },
+  });
 });
 
 let last = performance.now();

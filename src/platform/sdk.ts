@@ -12,6 +12,7 @@ import {
   Storage,
   User,
   getUserKeyForGame,
+  graniteEvent,
   loadFullScreenAd,
   showFullScreenAd,
   type HapticFeedbackType,
@@ -78,6 +79,26 @@ export async function initPlatform() {
     if (r && typeof r === "object" && r.type === "HASH") userHash = r.hash;
   }, undefined);
   track("app_open");
+}
+
+// ───────── 뒤로가기·종료 ─────────
+
+/** 안드로이드 시스템 뒤로가기를 받는다. 구독하면 기본 동작(바로 닫힘)은 막힌다. */
+export function onBack(fn: () => void): () => void {
+  try {
+    return graniteEvent.addEventListener("backEvent", {
+      onEvent: fn,
+      onError: (e) => console.warn("[sdk] backEvent", e),
+    });
+  } catch (e) {
+    console.warn("[sdk]", e);
+    return () => {};
+  }
+}
+
+/** 미니앱을 닫는다 */
+export async function closeApp() {
+  await safe(() => Screen.close(), undefined);
 }
 
 /**

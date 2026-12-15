@@ -1041,6 +1041,19 @@ body {
   100% { opacity: 0; transform: translate(-50%, -50%) scale(0.85); }
 }
 
+/* ───────── 종료 확인 ───────── */
+.exit-wrap {
+  z-index: 60;
+}
+
+.exit-note {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-body, 16px);
+  color: var(--color-text-subtle);
+  text-align: center;
+  word-break: keep-all;
+}
+
 /* ───────── 게임 방법 ───────── */
 .sheet.rules {
   max-height: 92%;
