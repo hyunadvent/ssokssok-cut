@@ -1,7 +1,9 @@
 import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
+import chevronDown from "../assets/icons/chevron-down.svg?raw";
 import helpIcon from "../assets/icons/help.svg?raw";
 import shoveIcon from "../assets/icons/skill-shove.svg?raw";
+import slideIcon from "../assets/icons/center-slide.svg?raw";
 import { type SkillKind, type Game, type Side } from "../game/Game";
 
 /** 버튼으로 쓰는 스킬의 아이콘. 새 스킬 캐릭터는 여기에 아이콘을 넣으면 같은 버튼을 쓴다 */
@@ -10,7 +12,8 @@ import { TUNING, comboMultiplier } from "../config/tuning";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/profile";
 import { THEMES } from "../game/themes";
 import { type PerkId, perkDef, perkLevel, perkMax } from "../game/perks";
-import { titleFor } from "../state/titles";
+import { titleFor, underworldTitleFor } from "../state/titles";
+import { STAGES, type StageId } from "../game/stages";
 import { isTutorialOff } from "../state/tutorial";
 import type { Grant } from "../platform/iap";
 
@@ -25,6 +28,8 @@ export interface TitleOptions {
   onPreview: (id: string) => void;
   onBuy: (id: string) => void;
   onSelectTheme: (id: string) => void;
+  /** 스테이지 선택(해금한 스테이지가 2개 이상일 때만 보인다) */
+  onSelectStage: (id: StageId) => void;
   onBuyTheme: (id: string) => void;
   /** 인앱 결제 가격 표시(판매 상품이 없으면 null) */
   price: (kind: Grant["kind"], id?: string) => string | null;
@@ -85,6 +90,7 @@ export class Ui {
   private rainbowPips!: HTMLElement;
   private rainbowPrev = -1;
   private skillBtn!: HTMLButtonElement;
+  private stageEl!: HTMLElement;
   /** 스킬 버튼을 눌렀을 때(main이 연결한다) */
   onSkill: (() => void) | null = null;
   private skillKey = "";
@@ -98,7 +104,7 @@ export class Ui {
     this.hud = h(`
       <div class="hud" aria-live="polite">
         <div class="hud-row">
-          <div class="hud-count"><span data-c>0</span><small>명</small></div>
+          <div class="hud-count"><span data-c>0</span><small>명</small><span class="hud-stage" data-st hidden>저승</span></div>
           <div style="display:flex;gap:8px;align-items:center">
             <span class="hud-mult off" data-m>×1</span>
             <span class="hud-score" data-s>0점</span>
@@ -126,6 +132,7 @@ export class Ui {
       this.onSkill?.();
     });
     this.countEl = this.hud.querySelector("[data-c]")!;
+    this.stageEl = this.hud.querySelector("[data-st]")!;
     this.scoreEl = this.hud.querySelector("[data-s]")!;
     this.multEl = this.hud.querySelector("[data-m]")!;
     this.nunchiEl = this.hud.querySelector("[data-n]")!;
@@ -174,6 +181,9 @@ export class Ui {
     // 앞에 틈이 있는지(두목 어깨빵은 틈이 없어도 쓸 수 있어 늘 있는 것으로 본다)
     const hasGap = g.opts.bossShove || g.gaps.some((x) => x.slot > g.playerSlot);
     const picking = !!g.perkOffer;
+    const slide = g.stage.centerAction === "slide";
+    if (slide) return this.updateCenter(g, ready && skill === "shove", picking);
+    this.skillBtn.classList.remove("center", "armed", "hot");
     const key = skill ? `${skill}:${g.skillCharge}:${ready}:${g.phase}:${hasGap}:${picking}` : "";
     if (key === this.skillKey) return;
     this.skillKey = key;
@@ -203,6 +213,37 @@ export class Ui {
     }
     // 앞에 틈이 없으면 눌러도 쓸 수 없어 흐리게 보인다
     this.skillBtn.classList.toggle("wait", btn && !hasGap);
+  }
+
+  /**
+   * 저승: 가운데 버튼(슬라이딩)은 늘 보인다. 어깨빵이 준비되면 금테, 튜토리얼 중 앞 틈이 우는 귀신이면 밝게 빛난다
+   */
+  private updateCenter(g: Game, armed: boolean, picking: boolean) {
+    const skill = g.opts.skill;
+    const near = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
+    const hot = g.inTutorial && near?.kind === "ghost";
+    const show = (g.phase === "playing" || g.phase === "rush") && !picking;
+    const key = `c:${show}:${armed}:${hot}:${skill}:${g.skillCharge}`;
+    if (key === this.skillKey) return;
+    this.skillKey = key;
+    this.skillEl.hidden = !skill;
+    if (skill) {
+      const max = g.skillChargeMax;
+      this.skillName.textContent = g.skillName;
+      this.skillPips.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < Math.min(max, g.skillCharge) ? "on" : ""}"></i>`).join("");
+      this.skillEl.classList.toggle("ready", g.skillReady);
+    }
+    this.skillPrompt.hidden = true;
+    this.skillBtn.hidden = !show;
+    if (this.skillBtn.dataset.kind !== "slide") {
+      this.skillBtn.dataset.kind = "slide";
+      this.skillBtn.innerHTML = slideIcon;
+      this.skillBtn.setAttribute("aria-label", "가운데: 미끄러져 들어가기");
+    }
+    this.skillBtn.classList.add("center");
+    this.skillBtn.classList.remove("wait");
+    this.skillBtn.classList.toggle("armed", armed);
+    this.skillBtn.classList.toggle("hot", hot);
   }
 
   private deadlineEl: HTMLElement | null = null;
@@ -307,6 +348,8 @@ export class Ui {
     }
     const count = fmt(g.count);
     if (count !== P.count) this.countEl.textContent = P.count = count;
+    const uw = g.stage.id === "underworld";
+    if (this.stageEl.hidden === uw) this.stageEl.hidden = !uw;
     const score = `${fmt(g.score)}점`;
     if (score !== P.score) this.scoreEl.textContent = P.score = score;
     const m = comboMultiplier(g.perfectStreak);
@@ -461,33 +504,93 @@ export class Ui {
     this.rushFill = null;
   }
 
-  /** 튜토리얼 끄기 체크박스를 바꿨을 때(off=true면 끔) */
-  onTutorialToggle?: (off: boolean) => void;
+  /** 튜토리얼 끄기 체크박스를 바꿨을 때(off=true면 끔). stage: 어느 스테이지 튜토리얼인지 */
+  onTutorialToggle?: (off: boolean, stage: string) => void;
   private tutStepEl: HTMLElement | null = null;
   private tutStepN = 0;
+  private tutStage = "queue";
+  private tutTextEl: HTMLElement | null = null;
+  private tutGhost: boolean | null = null;
+  private centerCue: HTMLElement | null = null;
 
-  showTutorial(on: boolean) {
+  showTutorial(on: boolean, stage = "queue") {
     this.tutorial?.remove();
     this.tutorial = null;
     this.tutStepEl = null;
+    this.tutTextEl = null;
     this.tutStepN = 0;
+    this.tutGhost = null;
+    this.tutStage = stage;
+    this.showCenterCue(false);
     if (!on) return;
+    const uw = stage === "underworld";
     this.tutorial = h(`
-      <div class="tutorial">
-        <p class="tut-text">틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요</p>
+      <div class="tutorial${uw ? " uw" : ""}">
+        <p class="tut-text" data-tt>${uw ? "우는 귀신 뒤 틈은 <b>가운데 버튼</b>으로 미끄러져요" : "틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요"}</p>
         <div class="tut-row">
-          <span class="tut-step">처음 3명 안내 · <b data-ts>1</b>/3</span>
+          <span class="tut-step">${uw ? "저승 안내 · <b data-ts>1</b>/6" : "처음 3명 안내 · <b data-ts>1</b>/3"}</span>
           <label class="tut-off"><input type="checkbox" data-to /><span>튜토리얼 끄기</span></label>
         </div>
       </div>`);
     this.tutStepEl = this.tutorial.querySelector("[data-ts]");
+    this.tutTextEl = this.tutorial.querySelector("[data-tt]");
     const cb = this.tutorial.querySelector<HTMLInputElement>("[data-to]")!;
     cb.addEventListener("change", () => {
       if (!cb.checked) return;
-      this.onTutorialToggle?.(true);
+      this.onTutorialToggle?.(true, stage);
       this.showTutorial(false);
     });
     this.root.append(this.tutorial);
+  }
+
+  private fadeEl: HTMLElement | null = null;
+
+  /** 화면 전체 흰 번쩍(부딪힘) */
+  flash() {
+    const el = h(`<div class="screen-flash" aria-hidden="true"></div>`);
+    this.root.append(el);
+    setTimeout(() => el.remove(), 400);
+  }
+
+  /** 화면을 검게 덮는다/걷는다(세계 전환) */
+  fade(on: boolean) {
+    if (!this.fadeEl) {
+      this.fadeEl = h(`<div class="screen-fade" aria-hidden="true"></div>`);
+      this.root.append(this.fadeEl);
+    }
+    const el = this.fadeEl;
+    requestAnimationFrame(() => el.classList.toggle("on", on));
+  }
+
+  /** 새 세계 이름 카드(1초 남짓) */
+  stageCard(name: string, sub: string) {
+    const el = h(`<div class="stage-title" role="status"><b>${name}</b><span>${sub}</span></div>`);
+    this.root.append(el);
+    setTimeout(() => el.remove(), 1900);
+  }
+
+  /** 저승 튜토리얼: 앞 틈이 우는 귀신인지에 따라 문구와 가운데 버튼 위 안내를 바꾼다 */
+  tutorialGhost(ghost: boolean | null) {
+    if (!this.tutorial || this.tutStage !== "underworld" || ghost === this.tutGhost) return;
+    this.tutGhost = ghost;
+    if (this.tutTextEl)
+      this.tutTextEl.innerHTML = ghost
+        ? "우는 귀신은 다 봐요! <b>가운데 버튼</b>으로 미끄러져요"
+        : ghost === false
+          ? "보통 틈은 <b>보는 쪽 반대편</b>으로! 가운데는 들켜요"
+          : "우는 귀신 뒤 틈은 <b>가운데 버튼</b>으로 미끄러져요";
+    this.showCenterCue(!!ghost);
+  }
+
+  private showCenterCue(on: boolean) {
+    if (!on) {
+      this.centerCue?.remove();
+      this.centerCue = null;
+      return;
+    }
+    if (this.centerCue) return;
+    this.centerCue = h(`<div class="center-cue" aria-hidden="true">${chevronDown}<span>가운데!</span></div>`);
+    this.root.append(this.centerCue);
   }
 
   /** 튜토리얼 안내 단계(1..3)를 갱신한다 */
@@ -600,6 +703,7 @@ export class Ui {
             <button class="btn sm secondary" data-item-ad>광고 보고 +1</button>
             <button class="btn sm secondary" data-item-buy></button>
           </div>
+          <div class="stage-pick" data-stages hidden></div>
           <button class="btn" data-start>시작하기</button>
           <div class="btn-row">
             <button class="btn secondary" data-daily>오늘의 줄</button>
@@ -652,7 +756,40 @@ export class Ui {
       start.style.display = owned && tOwned ? "" : "none";
       $("[data-coins]").textContent = `${fmt(profile.coins)}코인`;
       const ttl = titleFor(profile.bestCount).name;
-      $("[data-best]").textContent = profile.bestScore > 0 ? `${ttl} · 최고 ${fmt(profile.bestScore)}점 · ${fmt(profile.bestCount)}명` : "첫 새치기에 도전해 보세요";
+      const uwt = underworldTitleFor(profile.stageBest.underworld ?? 0);
+      $("[data-best]").textContent = profile.bestScore > 0 ? `${ttl}${uwt ? ` · ${uwt.name}` : ""} · 최고 ${fmt(profile.bestScore)}점 · ${fmt(profile.bestCount)}명` : "첫 새치기에 도전해 보세요";
+      // 스테이지 선택: 처음 1000명을 넘겨 다음 세계를 연 사람에게만 보인다(숨겨진 발견 요소)
+      const sp = $("[data-stages]");
+      const open = STAGES.filter((s) => profile.unlockedStages.includes(s.id));
+      sp.hidden = open.length < 2;
+      if (open.length >= 2) {
+        let fresh = false;
+        try {
+          fresh = localStorage.getItem("ssk-stage-select-seen") !== "1";
+        } catch {
+          /* noop */
+        }
+        sp.innerHTML =
+          (fresh ? `<p class="stage-new">새 세계가 열렸어요</p>` : "") +
+          `<div class="stage-cards">${open
+            .map((s) => {
+              const best = profile.stageBest[s.id] ?? 0;
+              return `<button class="stage-card${s.id === profile.selectedStage ? " on" : ""}${s.id === "underworld" ? " uw" : ""}" data-stage="${s.id}" aria-pressed="${s.id === profile.selectedStage}">
+                <b>${s.order} ${s.name}</b><span>${s.subtitle}</span><small>${best > 0 ? `최고 ${fmt(best)}명` : "아직 기록 없음"}</small></button>`;
+            })
+            .join("")}</div>`;
+        sp.querySelectorAll<HTMLButtonElement>("[data-stage]").forEach((b) =>
+          b.addEventListener("click", () => {
+            try {
+              localStorage.setItem("ssk-stage-select-seen", "1");
+            } catch {
+              /* noop */
+            }
+            opts.onSelectStage(b.dataset.stage as StageId);
+            render();
+          }),
+        );
+      }
       const adfree = opts.price("adFree");
       const af = $("[data-adfree]");
       af.style.display = adfree && !profile.adFree ? "" : "none";
@@ -909,13 +1046,26 @@ export class Ui {
           </ol>
           <p class="rules-note">처음 세 틈은 눈 아이콘과 화살표로 돌아갈 길을 알려 드려요.</p>
           <label class="tut-off rules-tut"><input type="checkbox" data-to ${isTutorialOff() ? "checked" : ""} /><span>튜토리얼 끄기</span></label>
+          ${
+            profile.unlockedStages.includes("underworld")
+              ? `<h3 class="rules-sub">저승에서는</h3>
+          <ol class="rules-list">
+            <li><span class="rule-ico">${RULE_ICONS.look}</span><div><b>우는 귀신 뒤 틈은 가운데 버튼</b><p>울고 있어도 좌우는 다 봐요. 가운데 버튼으로 발밑을 미끄러져 지나가요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.tap}</span><div><b>보통 틈은 지금처럼 좌우로</b><p>보통 틈에서 가운데를 누르면 발목을 잡혀요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>호롱불을 들여다보는 영혼은 안전해요</b><p>초록으로 빛나면 좌우 어느 쪽이든 들어가요.</p></div></li>
+          </ol>
+          <label class="tut-off rules-tut"><input type="checkbox" data-to-uw ${isTutorialOff("underworld") ? "checked" : ""} /><span>저승 튜토리얼 끄기</span></label>`
+              : ""
+          }
           <button class="btn" data-ok></button>
         </div>
       </div>`);
     const ok = el.querySelector("[data-ok]") as HTMLButtonElement;
     ok.textContent = cta;
     const cb = el.querySelector<HTMLInputElement>("[data-to]")!;
-    cb.addEventListener("change", () => this.onTutorialToggle?.(cb.checked));
+    cb.addEventListener("change", () => this.onTutorialToggle?.(cb.checked, "queue"));
+    const cbu = el.querySelector<HTMLInputElement>("[data-to-uw]");
+    cbu?.addEventListener("change", () => this.onTutorialToggle?.(cbu.checked, "underworld"));
     ok.addEventListener(
       "click",
       () => {

@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import type { Game, GameEvent, Person, Side, TimeOfDay } from "../game/Game";
-import type { Theme } from "../game/themes";
+import { isUnderworldTheme, type Theme } from "../game/themes";
 import { TUNING } from "../config/tuning";
-import { ARM_REST, PLAYER_SKINS, buildCharacter, disposeRig, setDetail, setExpression, tickRig, toon, type CharacterRig } from "./characters";
-import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, sceneryJob, sceneryKey, setAnisotropy, trimSceneryCache, type Scenery } from "./scenery";
+import { ARM_REST, LAMP_CENTER, PLAYER_SKINS, buildCharacter, disposeRig, setDetail, setExpression, tickRig, toon, type CharacterRig } from "./characters";
+import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, sceneryJob, sceneryKey, setAnisotropy, trimSceneryCache, type SceneLight, type Scenery } from "./scenery";
 
 /** 슬롯 한 칸의 월드 간격. 줄은 -z(화면 위쪽)로 이어진다. */
 /** 줄 간격(한 칸). 틈이 빈자리로 또렷이 보이게 사람 사이를 띄운다 */
@@ -237,6 +237,67 @@ const ANGER_MAT = (() => {
   return new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true });
 })();
 
+/** 호롱불·귀신불 빛 번짐(가산 혼합 점: 줄 전체를 그리기 호출 하나로) */
+const LAMP_TEX = canvasTex(64, 64, (x) => {
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 31);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.16, "rgba(255,255,255,0.8)");
+  g.addColorStop(0.42, "rgba(255,255,255,0.24)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+});
+
+/** 우는 귀신 눈물 한 방울 */
+const TEAR_MAT = (() => {
+  const t = canvasTex(32, 48, (x) => {
+    x.beginPath();
+    x.moveTo(16, 2);
+    x.bezierCurveTo(22, 16, 29, 24, 29, 32);
+    x.arc(16, 32, 13, 0, Math.PI);
+    x.bezierCurveTo(3, 24, 10, 16, 16, 2);
+    const g = x.createLinearGradient(0, 0, 0, 46);
+    g.addColorStop(0, "#d9f4ff");
+    g.addColorStop(1, "#5ab8f0");
+    x.fillStyle = g;
+    x.fill();
+    x.strokeStyle = "rgba(20,40,90,0.7)";
+    x.lineWidth = 2.5;
+    x.stroke();
+    x.fillStyle = "rgba(255,255,255,0.9)";
+    x.beginPath();
+    x.ellipse(11, 31, 3, 5, 0.3, 0, Math.PI * 2);
+    x.fill();
+  });
+  return new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false });
+})();
+
+/** 우는 귀신 머리 위 흐느낌 글씨 */
+const SOB_MAT = (() => {
+  const t = canvasTex(256, 112, (x) => {
+    x.font = "700 64px 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.lineJoin = "round";
+    x.lineWidth = 14;
+    x.strokeStyle = "rgba(16,20,48,0.92)";
+    x.strokeText("흐윽…", 128, 58);
+    x.fillStyle = "#cfe8ff";
+    x.fillText("흐윽…", 128, 58);
+  });
+  return new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false });
+})();
+
+/** 유모차 부품(전환 연출에서만 쓴다. 지오메트리는 한 번만 만든다) */
+const STROLLER_GEO = {
+  ball: new THREE.SphereGeometry(1, 18, 12),
+  hood: new THREE.SphereGeometry(1, 18, 10, 0, Math.PI, 0, Math.PI / 2),
+  rim: new THREE.TorusGeometry(1, 0.06, 6, 28),
+  bar: new THREE.CylinderGeometry(1, 1, 1, 8),
+  wheel: new THREE.CylinderGeometry(1, 1, 0.5, 16),
+  box: new THREE.BoxGeometry(1, 1, 1),
+};
+
 /** 뒤에서만 보이는 인물의 얼굴 메시를 끈다(드로우콜 절감) */
 function hideFace(rig: CharacterRig) {
   const f = rig.face;
@@ -248,7 +309,10 @@ const WARM_BUDGET_MS = 2;
 /** 한 프레임에 새로 만드는 인물 수(가까운 4칸 안은 제한 없음) */
 const MAKE_PER_FRAME = 4;
 const tmpColor = new THREE.Color();
+const tmpColor2 = new THREE.Color();
 const tmpV = new THREE.Vector3();
+const tmpV2 = new THREE.Vector3();
+const tmpV3 = new THREE.Vector3();
 const tmpSize2 = new THREE.Vector2();
 /** 꽃잎 재질이 처음부터 map을 갖게 해 셰이더가 바뀌지 않게 한다 */
 const MOTE_DUMMY = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -265,6 +329,27 @@ interface PersonView {
   rig: CharacterRig;
   z: number; // 현재 표시 z
   bob: number;
+  /** 우는 귀신으로 변한 정도(0..1, 긴 머리가 자라나듯 커진다) */
+  ghostK?: number;
+}
+
+/** 저승 영혼이 떠 있는 높이(꼬리 끝이 바닥에 닿지 않게) */
+const SOUL_FLOAT = 0.24;
+/** 리그를 띄운다: 발밑 그림자는 바닥에 남긴다 */
+function floatRig(rig: CharacterRig, y: number) {
+  rig.root.position.y = y;
+  let sh = rig.root.userData.shadowMesh as THREE.Object3D | undefined;
+  if (sh === undefined) {
+    sh = rig.detail.find((o) => o.userData.shadow);
+    rig.root.userData.shadowMesh = sh ?? null;
+  }
+  if (sh) {
+    const s = rig.root.scale.y || 1;
+    sh.position.y = 0.012 - y / s;
+    // 높이 뜰수록 그림자가 작고 옅어진다
+    const k = Math.max(0.35, 1 - y * 0.9);
+    sh.scale.setScalar(0.7 * k);
+  }
 }
 
 interface Flyer {
@@ -390,7 +475,9 @@ export class World {
   private nudgeT = 1;
   private nudgeSide: Side = "left";
   private caughtById = -1;
-  private caughtSide: Side | null = null;
+  private caughtSide: Side | "center" | null = null;
+  /** 들킨 방식(저승 연출: 귀신·슬라이딩) */
+  private caughtHow: "side" | "ghost" | "slide" | null = null;
   /** 들켰을 때 플레이어가 끼어들다 붙잡히는 위치(판정자 옆). 연출 진행도 0..1 */
   private caughtZ = 0;
   private caughtFromZ = 0;
@@ -448,6 +535,25 @@ export class World {
   /** 카메라 배치(플레이어 기준). 플레이어가 화면 높이 약 75%에 오도록 맞춘 값 */
   cam = { y: 5.6, back: 4.2, ahead: 3.0, lookY: 0.4, fov: 48 };
 
+  // ───── 저승 ─────
+  /** 지금 줄이 저승인지(사람을 영혼으로 그린다) */
+  private uw = false;
+  /** 호롱불·귀신불 빛(줄 전체를 점 하나로) */
+  private lampGlow: THREE.Points;
+  private ghostFx = new Map<number, { tears: THREE.Sprite[]; sob: THREE.Sprite }>();
+  /** 귀신에게 들켰을 때 화면이 잠깐 푸르게 어두워지는 정도(0..1) */
+  private ghostDim = 0;
+  private baseLight: SceneLight | null = null;
+  /** 가운데 미끄러지기 이동 중 */
+  private moveSlide = false;
+  private slidePuffT = 0;
+  /** 새 세계로 영혼이 내려오는 연출 진행(1이면 끝) */
+  private soulFall = 1;
+  /** 1000명 돌파 → 유모차 전환 연출 */
+  private stroller: { root: THREE.Group; wheels: THREE.Object3D[]; t: number; hit: boolean; fly: THREE.Vector3; flyV: THREE.Vector3; spin: number } | null = null;
+  private stxPull = 0;
+  private ghostDimApplied = false;
+
   constructor(canvas: HTMLCanvasElement) {
     // 캐릭터 외곽이 계단처럼 보이지 않게 안티앨리어싱을 늘 켜고, 해상도는 DPR 2까지 올린다.
     // 느린 폰은 adaptResolution이 1까지 낮춘다.
@@ -484,6 +590,17 @@ export class World {
     this.buildDashFx();
     this.glow = new THREE.Mesh(new THREE.SphereGeometry(0.75, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0, depthWrite: false }));
     this.scene.add(this.glow);
+    {
+      const N = 40;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+      geo.setDrawRange(0, 0);
+      this.lampGlow = new THREE.Points(geo, new THREE.PointsMaterial({ map: LAMP_TEX, size: 0.66, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      this.lampGlow.frustumCulled = false;
+      this.lampGlow.renderOrder = 8;
+      this.scene.add(this.lampGlow);
+    }
 
     // 들켰을 때 머리 위에 뜨는 "!"
     const c = document.createElement("canvas");
@@ -611,6 +728,7 @@ export class World {
     if (!target) return null;
     const sp = this.hintSprites.get(target.id);
     if (!sp || !sp.visible) return null;
+    if (target.kind === "ghost") return null; // 귀신 틈은 화면의 '가운데!' 안내가 맡는다
     const judge = g.persons.get(target.slot - 1);
     if (!judge || judge.nextGaze) return null; // 곧 고개를 돌릴 때는 섣불리 알려 주지 않는다
     if (judge.gaze === "phone") return { slot: target.slot, guide: "both" };
@@ -708,7 +826,7 @@ export class World {
         } else sp.visible = false;
         continue;
       }
-      const kind = judge.gaze === "left" || judge.gaze === "right" ? judge.gaze : judge.gaze === "phone" ? "phone" : null;
+      const kind = judge.ghost ? null : judge.gaze === "left" || judge.gaze === "right" ? judge.gaze : judge.gaze === "phone" ? "phone" : null;
       if (!kind) {
         sp.visible = false;
         continue;
@@ -809,7 +927,7 @@ export class World {
   private makePlayer(): CharacterRig {
     const skin = PLAYER_SKINS[this.playerSkinId] ?? PLAYER_SKINS.basic;
     const look = { hair: 2, top: 1, bottom: 0, skin: 0, hairColor: 0, topColor: 0, bottomColor: 0, height: 1 };
-    return buildCharacter(look, [skin.top], skin);
+    return buildCharacter(look, [skin.top], skin, { soul: this.uw });
   }
 
   /** 효과 재질(틈 표시·티켓·느낌표·분노 마크·새·휴대폰 등)의 셰이더·텍스처·지오메트리를 첫 판 전에 GPU에 올린다 */
@@ -818,7 +936,7 @@ export class World {
     if (this.fxWarmed) return;
     this.fxWarmed = true;
     const kit = new THREE.Group();
-    for (const k of ["gap", "safe", "gold"] as const) {
+    for (const k of ["gap", "safe", "gold", "ghost"] as const) {
       kit.add(new THREE.Mesh(this.beamGeo, this.markMats[k].beam), new THREE.Mesh(this.spotGeo, this.markMats[k].spot));
     }
     kit.add(new THREE.Mesh(this.ticketGeo, this.ticketMat));
@@ -886,8 +1004,15 @@ export class World {
     this.glowRigs.clear();
     this.glowGapIds.clear();
     this.glowCount = 0;
+    this.clearGhostFx();
+    this.endStroller();
+    this.soulFall = 1;
+    this.moveSlide = false;
+    this.ghostDim = 0;
+    this.caughtHow = null;
 
     this.game = game;
+    this.uw = isUnderworldTheme(game.theme);
     if (this.player) this.release(this.player);
     this.player = this.makePlayer();
     this.scene.add(this.player.root);
@@ -918,6 +1043,8 @@ export class World {
         break;
       case "cut": {
         this.startMove(e.side, e.toSlot, TUNING.moveSec);
+        this.moveSlide = !!e.slide;
+        this.slidePuffT = 0;
         for (const per of e.passed) this.dropView(per.id); // 제친 사람은 추격 군중으로 합류
         if (e.perfect) this.burst(0xffe066);
         setExpression(this.player, "happy", e.perfect ? 0.9 : 0.55);
@@ -998,10 +1125,14 @@ export class World {
         break;
       case "caught":
         this.caughtById = e.by.id;
-        this.caughtSide = e.side; // 누른 쪽으로 틈을 향해 가다가 판정자 옆에서 붙잡힌다
+        this.caughtSide = e.side; // 누른 쪽으로 틈을 향해 가다가 판정자 옆에서 붙잡힌다(가운데면 판정자 발밑까지 미끄러지다 발목을 잡힌다)
+        this.caughtHow = e.how;
         this.caughtFromZ = this.pz;
         this.caughtFromX = this.px;
-        this.caughtZ = slotZ(e.by.slot) + SP * 0.4;
+        this.caughtZ = slotZ(e.by.slot) + SP * (e.side === "center" ? 0.62 : 0.4);
+        this.moveSlide = false;
+        // 우는 귀신에게 들키면 화면이 잠깐 푸르게 어두워진다
+        if (e.how === "ghost") this.ghostDim = 1;
         this.caughtMoveT = 0;
         this.moveT = 1;
         this.caughtT = 0;
@@ -1031,7 +1162,15 @@ export class World {
         this.aegyoT = this.aegyoDur;
         this.caughtById = -1;
         this.caughtSide = null;
+        this.caughtHow = null;
+        this.ghostDim = 0;
         this.exclaim.visible = false;
+        break;
+      case "stageClear":
+        if (e.to) this.startStroller();
+        break;
+      case "stageStart":
+        this.enterStage(e.theme);
         break;
       case "themeChange":
         // 줄에 선 사람들과 추격 군중은 그대로 두고 배경·조명만 바꾼다.
@@ -1070,7 +1209,9 @@ export class World {
     // 미리 만들어 둔 장면을 쓴다(없으면 한 번에 만든다: 첫 화면·판 시작처럼 멈춰도 되는 때)
     const sc = sceneryCached(theme, time) ?? buildScenery(theme, time);
     this.themeKey = sceneryKey(theme, time);
+    this.uw = isUnderworldTheme(theme);
     const L = sc.light;
+    this.baseLight = L;
     this.bg.setHex(L.fog);
     this.fogObj.color.setHex(L.fog);
     this.fogObj.near = L.fogNear;
@@ -1267,7 +1408,7 @@ export class World {
   private obtain(per: Person): CharacterRig {
     // 지오메트리·재질은 공유하므로 인물 하나는 가벼운 Object3D 묶음이다.
     // 화면 밖(뒤로 지나간) 인물은 release로 장면에서 빼서 개수를 일정하게 유지한다.
-    const rig = buildCharacter(per.look, this.theme.topColors);
+    const rig = buildCharacter(per.look, this.theme.topColors, undefined, { soul: this.uw });
     this.scene.add(rig.root);
     return rig;
   }
@@ -1406,6 +1547,12 @@ export class World {
       this.applyTheme(this.pendingTheme.theme, this.pendingTheme.time);
       this.prewarmNext();
     }
+    // 1000명이 가까워지면 다음 세계 첫 배경을 미리 만들어 둔다(전환 검은 화면에 끊기지 않게)
+    if (!this.warm && g.phase !== "over" && g.stageCount >= TUNING.stageLength - 100) {
+      const nt = g.nextStageTheme;
+      if (nt) this.startWarm(nt, g.timeOfDay);
+    }
+    this.updateGhostDim(dt);
 
     // 플레이어 이동: 터치한 쪽으로 반 발짝 비켰다가 틈으로 들어온다(약 0.15초)
     if (this.caughtSide && this.caughtMoveT <= 1) {
@@ -1414,7 +1561,7 @@ export class World {
       const t = Math.min(1, this.caughtMoveT);
       const ez = 1 - (1 - t) * (1 - t);
       const ex = Math.min(1, t * 2.2);
-      const sideX = this.caughtSide === "left" ? -0.62 : 0.62;
+      const sideX = this.caughtSide === "left" ? -0.62 : this.caughtSide === "right" ? 0.62 : 0;
       this.pz = this.caughtFromZ + (this.caughtZ - this.caughtFromZ) * ez;
       this.px = this.caughtFromX + (sideX - this.caughtFromX) * (1 - (1 - ex) * (1 - ex));
     } else if (this.caughtSide) {
@@ -1426,7 +1573,8 @@ export class World {
       // 출발이 빠른 곡선: 터치한 다음 프레임부터 눈에 띄게 움직인다(첫 프레임 약 30%)
       const e = 1 - (1 - t) * (1 - t) * (1 - t);
       this.pz = this.moveFrom + (this.moveTo - this.moveFrom) * e;
-      this.px = (this.moveSide === "left" ? -1 : 1) * 0.62 * Math.sin(Math.PI * t);
+      // 가운데 슬라이딩은 옆으로 비키지 않고 판정자 다리 사이로 곧장 미끄러져 들어간다
+      this.px = this.moveSlide ? Math.sin(Math.PI * t * 2) * 0.03 : (this.moveSide === "left" ? -1 : 1) * 0.62 * Math.sin(Math.PI * t);
     } else {
       // 틈 메우기로 꼬리가 한 칸 앞으로 걸을 때 플레이어도 따라 걷는다
       const target = slotZ(g.playerSlot);
@@ -1440,6 +1588,7 @@ export class World {
     }
     const pr = this.player.root;
     pr.position.set(this.px + nx, 0, this.pz);
+    if (this.uw) floatRig(this.player, SOUL_FLOAT * (this.moveSlide && this.moveT < 1 ? 0.35 : 1) + Math.sin(this.time * 2.1) * 0.04);
     // 끼어들 때 몸을 납작하게 눌렀다 튕기는 스쿼시
     this.squash = Math.max(0, this.squash - dt * 6);
     const sq = Math.sin(this.squash * Math.PI) * 0.18;
@@ -1448,8 +1597,19 @@ export class World {
     if (this.caughtSide) {
       // 붙잡혀 몸이 뒤로 젖혀진다
       const k = Math.min(1, this.caughtMoveT);
-      this.player.body.rotation.z = (this.caughtSide === "left" ? 1 : -1) * 0.3 * (1 - k);
-      this.player.body.rotation.x = 0.35 * k;
+      if (this.caughtSide === "center") {
+        // 발목을 잡혀 앞으로 꼬꾸라진다
+        this.player.body.rotation.z = 0;
+        this.player.body.rotation.x = 0.55 * (1 - k) - 0.75 * k;
+      } else {
+        this.player.body.rotation.z = (this.caughtSide === "left" ? 1 : -1) * 0.3 * (1 - k);
+        this.player.body.rotation.x = 0.35 * k;
+      }
+    } else if (this.moveSlide && this.moveT < 1) {
+      // 슬라이딩: 몸을 뒤로 눕혀 미끄러진다
+      const s = Math.sin(Math.PI * this.moveT);
+      this.player.body.rotation.z = 0;
+      this.player.body.rotation.x = 0.85 * Math.sqrt(s);
     } else {
       this.player.body.rotation.z = this.moveT < 1 ? (this.moveSide === "left" ? 1 : -1) * 0.25 * Math.sin(Math.PI * this.moveT) : 0;
       this.player.body.rotation.x = 0;
@@ -1473,6 +1633,16 @@ export class World {
       // 붙잡혀 버둥거린다: 두 팔을 위로
       this.player.armL.rotation.set(0, 0, -2.4 - Math.sin(this.time * 22) * 0.3);
       this.player.armR.rotation.set(0, 0, 2.4 + Math.sin(this.time * 22 + 1) * 0.3);
+    } else if (this.moveSlide && this.moveT < 1) {
+      // 슬라이딩: 두 팔을 뒤로 뻗어 바닥을 짚고, 발밑에서 저승 안개가 피어오른다
+      this.player.armL.rotation.set(-1.15, 0, -0.55);
+      this.player.armR.rotation.set(-1.15, 0, 0.55);
+      this.player.body.position.y = -0.06 * Math.sin(Math.PI * this.moveT);
+      this.slidePuffT -= dt;
+      if (this.slidePuffT <= 0) {
+        this.slidePuffT = 0.018;
+        this.spawnPuff(this.px + (Math.random() - 0.5) * 0.4, 0.12, this.pz + 0.2, (Math.random() - 0.5) * 1.6, 0.5 + Math.random() * 0.6, 1.2 + Math.random(), 0xbfd4ff);
+      }
     } else if (!walking) {
       this.player.armL.rotation.set(0, 0, -ARM_REST);
       this.player.armR.rotation.set(0, 0, ARM_REST);
@@ -1507,9 +1677,24 @@ export class World {
       this.player.body.rotation.z = Math.sin(this.caughtT * 30) * 0.08 * Math.max(0, 1 - this.caughtT);
     }
 
+    this.updateStroller(dt);
+    if (this.soulFall < 1) {
+      // 새 세계: 영혼이 된 플레이어가 위에서 빙글빙글 천천히 내려와 줄 끝에 선다
+      this.soulFall = Math.min(1, this.soulFall + dt / 1.0);
+      const k = this.soulFall;
+      const e = 1 - (1 - k) * (1 - k) * (1 - k);
+      pr.position.y += (1 - e) * 3;
+      this.player.body.rotation.y = (1 - e) * Math.PI * 3;
+      this.player.armL.rotation.set(0, 0, -0.9 - Math.sin(this.time * 6) * 0.2 * (1 - e));
+      this.player.armR.rotation.set(0, 0, 0.9 + Math.sin(this.time * 6) * 0.2 * (1 - e));
+      if (k >= 1) this.burst(0xbfe6ff);
+    }
+
     // 카메라: 줄 뒤쪽 위에서 앞을 내려다본다. 플레이어가 화면 높이 약 75% 지점에 오도록.
     this.camZ += (this.pz - this.camZ) * Math.min(1, dt * 12);
-    const camY = this.cam.y;
+    // 유모차 연출: 옆길이 보이게 카메라를 살짝 뒤로 당긴다
+    this.stxPull += ((this.stroller && this.stroller.t < 2 ? 1 : 0) - this.stxPull) * Math.min(1, dt * 3);
+    const camY = this.cam.y + this.stxPull * 1.1;
     const lookAhead = this.cam.ahead;
     const lookY = this.cam.lookY;
     this.shake *= Math.pow(0.001, dt);
@@ -1530,11 +1715,20 @@ export class World {
     const sh = this.show;
     const showLook = sh.y - sh.d * Math.tan(sh.pitch);
     const cx = SHOW_PLAYER_X * k * k * (3 - 2 * k);
-    this.camera.position.set(sx * (1 - k) + cx, (camY + sy) * (1 - k) + sh.y * k, this.camZ + this.cam.back * (1 - k) + sh.d * k);
+    this.camera.position.set(sx * (1 - k) + cx, (camY + sy) * (1 - k) + sh.y * k, this.camZ + (this.cam.back + this.stxPull * 2.2) * (1 - k) + sh.d * k);
     this.camera.lookAt(cx, lookY * (1 - k) + showLook * k, this.camZ - lookAhead * (1 - k));
 
     // 바닥·배경 블록 재배치(무한 스크롤). 바닥은 무늬 한 장 길이 단위로 맞춰 움직여 무늬가 미끄러지지 않는다
-    if (this.ground) this.ground.position.z = Math.round((this.camZ - 22) / GROUND_TILE) * GROUND_TILE;
+    if (this.ground) {
+      this.ground.position.z = Math.round((this.camZ - 22) / GROUND_TILE) * GROUND_TILE;
+      // 삼도천 강물은 다리 아래로 낮게 깔리고 옆으로 천천히 흘러간다
+      this.ground.position.y = (this.ground.userData.baseY as number | undefined) ?? 0;
+      const flow = this.ground.userData.flow as number | undefined;
+      if (flow) {
+        const map = (this.ground.material as THREE.MeshToonMaterial).map;
+        if (map) map.offset.x = (this.time * flow) % 1;
+      }
+    }
     const span = SPAN;
     for (const o of this.props.children) {
       const base = o.userData.baseZ as number;
@@ -1551,6 +1745,7 @@ export class World {
     this.syncHints();
     this.syncGlow();
     this.syncCrowd(dt);
+    this.syncGhostFx();
     this.updateFlyers(dt);
     this.updateBirds(dt);
     this.updateSparkles(dt);
@@ -1643,23 +1838,43 @@ export class World {
       // 쇼케이스에서는 줄이 오른쪽으로 비켜 서고 플레이어는 왼쪽으로 나와, 머리가 겹치지 않는다
       const ks = this.sc * this.sc * (3 - 2 * this.sc);
       v.rig.root.position.set(Math.sin(per.id * 12.9898) * 0.06 + SHOW_LINE_X * ks, 0, v.z);
+      // 저승: 영혼은 바닥에서 살짝 떠서 저마다 다른 박자로 둥실거린다
+      if (v.rig.soul) floatRig(v.rig, SOUL_FLOAT + Math.sin(this.time * 2.1 + per.id * 1.7) * 0.045);
       this.animateWalk(v.rig, walking, 1);
       this.poseHead(v, per, dt, judges.has(per.slot), walking);
+      this.syncSoul(v, per, dt);
       tickRig(v.rig, dt);
       if (per.id === this.caughtById) {
-        // 들킨 상대가 끼어드는 플레이어 쪽(옆 뒤)으로 몸을 돌려 붙잡는다
+        // 들킨 상대가 끼어드는 플레이어 쪽(옆 뒤)으로 몸을 돌려 붙잡는다. 가운데로 미끄러지다 들키면 뒤돌아 허리를 숙여 발목을 잡는다
         const r = v.rig.root.rotation;
-        const face = this.caughtSide === "right" ? -Math.PI * 0.75 : Math.PI * 0.75;
+        const center = this.caughtSide === "center";
+        const face = center ? Math.PI : this.caughtSide === "right" ? -Math.PI * 0.75 : Math.PI * 0.75;
         r.y += (face - r.y) * Math.min(1, dt * 14);
         v.rig.headPivot.rotation.y *= 0.7;
         v.rig.body.rotation.y *= 0.7;
-        v.rig.armL.rotation.set(1.45, 0, -0.25); // 두 팔을 앞으로 뻗어 붙잡는다
-        v.rig.armR.rotation.set(1.45, 0, 0.25);
-        if (v.rig.state.expr !== "angry") setExpression(v.rig, "angry");
+        if (this.caughtHow === "ghost") {
+          // 우는 귀신: 울음을 뚝 그치고 두 팔을 늘어뜨린 채 플레이어를 내려다본다
+          v.rig.armL.rotation.set(0.15, 0, -0.12);
+          v.rig.armR.rotation.set(0.15, 0, 0.12);
+          v.rig.headPivot.rotation.x += (0.42 - v.rig.headPivot.rotation.x) * Math.min(1, dt * 10);
+          v.rig.body.rotation.z = 0;
+          if (v.rig.state.expr !== "normal") setExpression(v.rig, "normal");
+        } else if (center) {
+          v.rig.body.rotation.x = -0.45;
+          v.rig.headPivot.rotation.x = 0.35;
+          v.rig.armL.rotation.set(1.05, 0, -0.18);
+          v.rig.armR.rotation.set(1.05, 0, 0.18);
+          if (v.rig.state.expr !== "angry") setExpression(v.rig, "angry");
+        } else {
+          v.rig.armL.rotation.set(1.45, 0, -0.25); // 두 팔을 앞으로 뻗어 붙잡는다
+          v.rig.armR.rotation.set(1.45, 0, 0.25);
+          if (v.rig.state.expr !== "angry") setExpression(v.rig, "angry");
+        }
         this.exclaim.visible = true;
         this.exclaim.position.set(v.rig.root.position.x, 1.75 + Math.abs(Math.sin(this.time * 12)) * 0.08, v.z);
       } else if (v.rig.root.rotation.y !== 0) {
         v.rig.root.rotation.y = 0;
+        v.rig.body.rotation.x = 0;
       }
     }
     for (const [id, v] of this.views) {
@@ -1677,10 +1892,37 @@ export class World {
     let tilt = 0;
     // 시선 화살표는 쓰지 않는다: 얼굴(코·눈) 방향만 보고 판단하게 한다
     rig.arrow.visible = false;
-    rig.phone.visible = per.phone;
+    rig.phone.visible = per.phone && !rig.soul;
     if (!walking) rig.armL.rotation.set(0, 0, -ARM_REST); // 붙잡기 자세 등을 되돌린다
     rig.armL.rotation.z = -ARM_REST;
-    if (per.gaze === "phone") {
+    if (rig.soul && per.ghost) {
+      // 우는 귀신: 고개를 푹 숙이고 두 손으로 눈물을 훔치며 어깨를 들썩인다
+      const sob = Math.max(0, Math.sin(v.bob * 5.2 + per.id)) ** 3;
+      const rub = Math.sin(v.bob * 9 + per.id) * 0.1;
+      rig.armL.rotation.set(-0.42 + rub, 0, -2.72 - sob * 0.12);
+      rig.armR.rotation.set(-0.42 - rub, 0, 2.72 + sob * 0.12);
+      const hp = rig.headPivot.rotation;
+      hp.y += (0 - hp.y) * Math.min(1, dt * 12);
+      hp.x += (0.42 + sob * 0.08 - hp.x) * Math.min(1, dt * 12);
+      hp.z = Math.sin(v.bob * 1.4) * 0.05;
+      rig.body.rotation.y += (0 - rig.body.rotation.y) * Math.min(1, dt * 12);
+      rig.body.rotation.z = Math.sin(v.bob * 31) * 0.025 * (0.4 + sob);
+      v.bob += dt;
+      if (!walking) rig.body.position.y = sob * 0.035;
+      rig.body.scale.set(1, 1, 1);
+      return;
+    }
+    if (per.gaze === "phone" && rig.soul) {
+      // 저승 초록 틈: 호롱불을 오른손에 내려 들고 고개를 숙여 불빛을 멍하니 들여다본다(폰 자세와 같은 자리라 뒤에서도 불빛이 보인다)
+      pitch = 0.5;
+      yaw = -0.5;
+      const sway = Math.sin(v.bob * 1.7 + per.id) * 0.05;
+      rig.armR.rotation.set(1.62 + sway, 0, 0.6);
+      rig.armL.rotation.set(1.4, 0, 0.92);
+      // 등은 늘 아래로 매달린다(팔이 든 만큼 되돌린다)
+      rig.soul.lampHand.rotation.set(-rig.armR.rotation.x, 0, -rig.armR.rotation.z + sway * 2);
+      tilt = Math.sin(v.bob * 1.3 + per.id) * 0.04;
+    } else if (per.gaze === "phone") {
       // 휴대폰을 몸 옆 앞으로 들고 고개를 푹 숙여 들여다본다. 엄지로 화면을 넘기듯 손이 까딱인다
       // 폰은 머리 오른쪽 옆까지 들어 올려, 뒤·위에서 보는 카메라에 화면이 보이게 한다
       pitch = 0.55;
@@ -1734,6 +1976,8 @@ export class World {
     gap: { beam: World.beamMat(0x1fa8ff), spot: World.spotMat("rgba(31,168,255,A)", "#16a2ff") },
     safe: { beam: World.beamMat(0x22c55e), spot: World.spotMat("rgba(34,197,94,A)", "#1fc75a") },
     gold: { beam: World.beamMat(0xffb800), spot: World.spotMat("rgba(255,184,0,A)", "#ffb300") },
+    // 우는 귀신 틈: 푸른 보랏빛(좌우로는 못 들어간다는 것을 색으로도 구별)
+    ghost: { beam: World.beamMat(0xa98bff), spot: World.spotMat("rgba(160,130,255,A)", "#9a7cff") },
   };
   private beamGeo = new THREE.CylinderGeometry(0.4, 0.46, 1.25, 20, 1, true).translate(0, 0.625, 0);
   // 바닥 틈 자리: 앞뒤 사람에 가려지지 않게 양옆으로 길게 늘린 타원(가로 2.1 × 세로 1.1)
@@ -1748,7 +1992,7 @@ export class World {
     for (const gap of g.gaps) {
       seen.add(gap.id);
       let m = this.gapMarkers.get(gap.id);
-      const kind = gap.golden ? "gold" : g.persons.get(gap.slot - 1)?.gaze === "phone" ? "safe" : "gap";
+      const kind = gap.golden ? "gold" : gap.kind === "ghost" ? "ghost" : g.persons.get(gap.slot - 1)?.gaze === "phone" ? "safe" : "gap";
       const mats = this.markMats[kind];
       if (!m) {
         m = new THREE.Mesh(this.beamGeo, mats.beam);
@@ -1829,6 +2073,334 @@ export class World {
         }
       }
     }
+  }
+
+  // ───────── 저승: 영혼·우는 귀신·호롱불 ─────────
+
+  /** 영혼 한 명: 귀신으로 변하는 정도(긴 머리가 흘러내린다)와 호롱불(머리 위 / 손에 든 것) */
+  private syncSoul(v: PersonView, per: Person, dt: number) {
+    const s = v.rig.soul;
+    if (!s) return;
+    v.ghostK = Math.max(0, Math.min(1, (v.ghostK ?? 0) + (per.ghost ? dt / 0.4 : -dt / 0.3)));
+    const k = v.ghostK;
+    if (s.veil) {
+      const e = k * k * (3 - 2 * k);
+      s.veil.scale.set(k > 0 ? 0.9 + 0.1 * e : 0, e, k > 0 ? 0.9 + 0.1 * e : 0);
+    }
+    // 귀신이 되면 머리 위 호롱불이 꺼지고(귀신불이 맴돈다), 초록 틈 영혼은 호롱불을 손에 내려 든다
+    s.lampTop.scale.setScalar(per.phone || k > 0.5 ? 0 : 0.85);
+    s.lampHand.scale.setScalar(per.phone ? 0.85 : 0);
+  }
+
+  /** 우는 귀신: 볼을 타고 떨어지는 눈물과 머리 위 '흐윽…'. 들킨 귀신은 울음을 뚝 그친다 */
+  private syncGhostFx() {
+    const live = new Set<number>();
+    for (const [id, v] of this.views) {
+      const k = v.ghostK ?? 0;
+      if (k < 0.3 || !v.rig.root.visible || this.sc > 0.02) continue;
+      live.add(id);
+      let fx = this.ghostFx.get(id);
+      if (!fx) {
+        const tears = [0, 1, 2, 3].map(() => {
+          const t = new THREE.Sprite(TEAR_MAT);
+          t.renderOrder = 12;
+          this.scene.add(t);
+          return t;
+        });
+        const sob = new THREE.Sprite(SOB_MAT);
+        sob.renderOrder = 32;
+        this.scene.add(sob);
+        fx = { tears, sob };
+        this.ghostFx.set(id, fx);
+      }
+      const crying = id !== this.caughtById;
+      const hp = v.rig.headPivot;
+      fx.tears.forEach((t, i) => {
+        const side = i % 2 ? 1 : -1;
+        const ph = (this.time * 1.5 + i * 0.41 + id * 0.13) % 1;
+        tmpV.set(side * 0.21, -0.07, -0.24);
+        hp.localToWorld(tmpV);
+        t.visible = crying;
+        t.position.set(tmpV.x + side * ph * 0.1, tmpV.y - ph * ph * 0.6, tmpV.z);
+        const sc = 0.09 * Math.min(1, ph * 6) * k;
+        t.scale.set(sc * 0.68, sc, 1);
+      });
+      hp.getWorldPosition(tmpV);
+      fx.sob.visible = crying;
+      fx.sob.position.set(tmpV.x + Math.sin(this.time * 2 + id) * 0.05, tmpV.y + 0.64 + Math.abs(Math.sin(this.time * 5.2 + id)) * 0.05, tmpV.z);
+      const ss = 0.66 * k;
+      fx.sob.scale.set(ss, ss * 0.4375, 1);
+    }
+    for (const [id, fx] of this.ghostFx) if (!live.has(id)) this.dropGhostFx(id, fx);
+  }
+
+  private dropGhostFx(id: number, fx: { tears: THREE.Sprite[]; sob: THREE.Sprite }) {
+    for (const t of fx.tears) this.scene.remove(t);
+    this.scene.remove(fx.sob);
+    this.ghostFx.delete(id);
+  }
+
+  private clearGhostFx() {
+    for (const [id, fx] of this.ghostFx) this.dropGhostFx(id, fx);
+  }
+
+  /**
+   * 호롱불 빛: 줄 선 영혼·플레이어·군중의 등불 자리마다 가산 혼합 점 하나(줄 전체가 그리기 호출 1개).
+   * 들킨 판정자의 등불은 붉게 타오르고, 우는 귀신은 등불 대신 푸른 귀신불 두 개가 머리를 맴돈다
+   */
+  private syncLampGlow() {
+    const geo = this.lampGlow.geometry;
+    if (!this.uw) {
+      geo.setDrawRange(0, 0);
+      return;
+    }
+    const pos = geo.getAttribute("position") as THREE.BufferAttribute;
+    const col = geo.getAttribute("color") as THREE.BufferAttribute;
+    const N = pos.count;
+    let n = 0;
+    const near = this.fogObj.near;
+    const far = this.fogObj.far;
+    const cam = this.camera.position;
+    const add = (p: THREE.Vector3, c: number, gain: number) => {
+      if (n >= N) return;
+      // 안개 너머 등불은 흐리게(안개를 받지 않는 재질이라 직접 줄인다)
+      const f = 1 - 0.75 * Math.min(1, Math.max(0, (p.distanceTo(cam) - near) / (far - near)));
+      tmpColor.setHex(c).multiplyScalar(gain * f);
+      pos.setXYZ(n, p.x, p.y, p.z);
+      col.setXYZ(n, tmpColor.r, tmpColor.g, tmpColor.b);
+      n++;
+    };
+    const lampOf = (rig: CharacterRig): THREE.Vector3 | null => {
+      const s = rig.soul;
+      if (!s || !rig.root.visible) return null;
+      const o = s.lampHand.scale.x > 0.01 ? s.lampHand : s.lampTop.scale.x > 0.01 ? s.lampTop : null;
+      return o ? o.localToWorld(tmpV.copy(LAMP_CENTER)) : null;
+    };
+    const flick = (id: number) => 0.9 + 0.1 * Math.sin(this.time * 13 + id * 2.3) * Math.sin(this.time * 7.1 + id);
+    const pl = lampOf(this.player);
+    if (pl) add(pl, 0xffc070, flick(0));
+    for (const [id, v] of this.views) {
+      if (!v.rig.soul || !v.rig.root.visible) continue;
+      const gk = v.ghostK ?? 0;
+      if (gk > 0.3) {
+        v.rig.headPivot.getWorldPosition(tmpV2);
+        for (let i = 0; i < 2; i++) {
+          const a = this.time * 2.4 + i * Math.PI + id;
+          tmpV3.set(tmpV2.x + Math.cos(a) * 0.52, tmpV2.y + 0.12 + Math.sin(this.time * 3 + i) * 0.12, tmpV2.z + Math.sin(a) * 0.52);
+          add(tmpV3, 0x6fd6ff, gk * 0.95);
+        }
+        continue;
+      }
+      const p = lampOf(v.rig);
+      if (!p) continue;
+      if (id === this.caughtById && this.caughtHow !== "ghost") {
+        // 들킴: 등불이 붉게 확 타오른다(점 두 개를 겹쳐 더 밝게)
+        const fl = 1.3 + 0.3 * Math.sin(this.time * 24);
+        add(p, 0xff3a22, fl);
+        add(p, 0xff7a30, fl * 0.6);
+      } else if (v.rig.soul.lampHand.scale.x > 0.01) add(p, 0xffe68a, 1.25 * flick(id));
+      else add(p, 0xffb35a, 0.95 * flick(id));
+    }
+    for (const c of this.crowd) {
+      const p = lampOf(c.rig);
+      if (p) add(p, 0xff6a4a, 0.85);
+    }
+    geo.setDrawRange(0, n);
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+  }
+
+  /** 우는 귀신에게 들킨 순간: 조명이 푸르게 확 어두워졌다가 1.6초에 걸쳐 돌아온다 */
+  private updateGhostDim(dt: number) {
+    const L = this.baseLight;
+    if (!L || (this.ghostDim <= 0 && !this.ghostDimApplied)) return;
+    const k = this.ghostDim;
+    this.ghostDim = Math.max(0, this.ghostDim - dt / 1.6);
+    const e = k * k;
+    this.hemi.intensity = (L.hemi + (L.glow ?? 0) * 0.07) * (1 - 0.45 * e);
+    this.sun.intensity = L.sun * (1 - 0.5 * e);
+    tmpColor.setHex(L.fog).lerp(tmpColor2.setHex(0x0b1d48), 0.75 * e);
+    this.bg.copy(tmpColor);
+    this.fogObj.color.copy(tmpColor);
+    this.ghostDimApplied = k > 0;
+  }
+
+  /** 새 세계 시작: 줄·군중·표시를 모두 걷고 새 배경·영혼 플레이어로 바꾼다(전환 검은 화면 중) */
+  private enterStage(theme: Theme) {
+    const g = this.game;
+    this.endStroller();
+    for (const v of this.views.values()) this.release(v.rig);
+    this.views.clear();
+    for (const f of this.flyers) this.release(f.rig);
+    this.flyers = [];
+    for (const c of this.crowd) this.release(c.rig);
+    this.crowd = [];
+    for (const th of [...this.thieves.values(), ...this.fleeing]) {
+      this.release(th.rig);
+      this.scene.remove(th.warn);
+    }
+    this.thieves.clear();
+    this.fleeing = [];
+    for (const [id, sp] of this.hintSprites) this.dropHint(id, sp);
+    this.hintGapIds.clear();
+    this.hintCount = 0;
+    for (const r of this.glowRigs) this.setGlow(r, false);
+    this.glowRigs.clear();
+    this.glowGapIds.clear();
+    this.glowCount = 0;
+    this.clearGhostFx();
+    this.ghostDim = 0;
+    this.applyTheme(theme, g.timeOfDay);
+    this.prewarmNext();
+    this.release(this.player);
+    this.player = this.makePlayer();
+    this.scene.add(this.player.root);
+    this.pz = slotZ(g.playerSlot);
+    this.moveFrom = this.moveTo = this.pz;
+    this.moveT = 1;
+    this.px = 0;
+    this.camZ = this.pz;
+    this.caughtT = -1;
+    this.caughtById = -1;
+    this.caughtSide = null;
+    this.caughtHow = null;
+    this.exclaim.visible = false;
+    this.moveSlide = false;
+    this.shake = 0;
+    this.crowdNear = 0;
+    this.crowdDist = 2.6;
+    this.soulFall = this.uw ? 0 : 1;
+  }
+
+  // ───────── 1000명 돌파: 유모차 전환 연출(main의 STX 시각과 맞춘다: 1.2초 부딪힘, 2.0초 검은 화면) ─────────
+
+  private startStroller() {
+    this.endStroller();
+    const root = new THREE.Group();
+    const line = new THREE.MeshBasicMaterial({ color: 0x2a1c20, side: THREE.BackSide });
+    const hoodMat = toon(0xffa9c2).clone();
+    hoodMat.side = THREE.DoubleSide;
+    const G = STROLLER_GEO;
+    const part = (geo: THREE.BufferGeometry, mat: THREE.Material | number, pos: [number, number, number], scale: [number, number, number], rot: [number, number, number] = [0, 0, 0], outline = 1.07) => {
+      const m = new THREE.Mesh(geo, typeof mat === "number" ? toon(mat) : mat);
+      m.position.set(...pos);
+      m.scale.set(...scale);
+      m.rotation.set(...rot);
+      if (outline) {
+        const l = new THREE.Mesh(geo, line);
+        l.scale.setScalar(outline);
+        m.add(l);
+      }
+      root.add(m);
+      return m;
+    };
+    // 바구니(민트) + 흰 테두리 + 분홍 지붕과 리본
+    part(G.ball, 0x8fdcc8, [0, 0.78, 0], [0.62, 0.36, 0.44]);
+    part(G.rim, 0xffffff, [0, 0.98, 0], [0.58, 0.42, 1.4], [Math.PI / 2, 0, 0], 0);
+    part(G.hood, hoodMat, [0.12, 0.96, 0], [0.5, 0.5, 0.45], [0, Math.PI / 2, 0], 1.05);
+    part(G.ball, 0xff6f9a, [0.12, 1.47, 0], [0.09, 0.06, 0.05]);
+    for (const sd of [-1, 1]) part(G.ball, 0xff6f9a, [0.12, 1.45, sd * 0.09], [0.06, 0.05, 0.08], [0, 0, 0], 1.12);
+    // 손잡이
+    for (const sz of [-0.28, 0.28]) part(G.bar, 0xc9cdd8, [0.66, 1.15, sz], [0.032, 0.7, 0.032], [0, 0, -0.5], 0);
+    part(G.bar, 0x3a3a48, [0.84, 1.46, 0], [0.05, 0.66, 0.05], [Math.PI / 2, 0, 0]);
+    // X자 다리
+    for (const sz of [-0.3, 0.3]) for (const r of [-0.62, 0.62]) part(G.bar, 0xc9cdd8, [0, 0.42, sz], [0.028, 0.78, 0.028], [0, 0, r], 0);
+    // 바퀴(노란 바퀴통)
+    const wheels: THREE.Object3D[] = [];
+    for (const wx of [-0.4, 0.4]) {
+      for (const wz of [-0.36, 0.36]) {
+        wheels.push(part(G.wheel, 0x3a3a48, [wx, 0.17, wz], [0.17, 0.22, 0.17], [Math.PI / 2, 0, 0]));
+        part(G.ball, 0xffd23f, [wx, 0.17, wz * 1.17], [0.06, 0.06, 0.03], [0, 0, 0], 0);
+      }
+    }
+    // 아기 대신 장난감·짐: 곰 인형 + 기저귀 가방
+    part(G.ball, 0xc98a52, [-0.12, 1.07, 0.04], [0.16, 0.15, 0.15]);
+    for (const sd of [-1, 1]) part(G.ball, 0xc98a52, [-0.12 + sd * 0.12, 1.2, 0.04], [0.055, 0.055, 0.04]);
+    part(G.ball, 0xf2d2a8, [-0.12, 1.03, 0.17], [0.065, 0.05, 0.04], [0, 0, 0], 0);
+    for (const sd of [-1, 1]) part(G.ball, 0x2a1d22, [-0.12 + sd * 0.055, 1.1, 0.165], [0.018, 0.022, 0.012], [0, 0, 0], 0);
+    part(G.box, 0xffe08a, [0.74, 1.04, 0.3], [0.24, 0.2, 0.1], [0, 0, -0.1]);
+    part(G.ball, 0xff8fb0, [0.74, 1.05, 0.355], [0.04, 0.04, 0.01], [0, 0, 0], 0);
+    root.scale.setScalar(1.05);
+    root.position.set(4.4, 0, this.pz + 0.05);
+    this.scene.add(root);
+    this.stroller = { root, wheels, t: 0, hit: false, fly: new THREE.Vector3(), flyV: new THREE.Vector3(), spin: 0 };
+    root.userData.mats = [line, hoodMat];
+  }
+
+  private updateStroller(dt: number) {
+    const s = this.stroller;
+    if (!s) return;
+    s.t += dt;
+    const t = s.t;
+    const p = this.player;
+    const HIT = 1.2;
+    const STEP_X = 0.5;
+    const spinWheels = (speed: number) => {
+      for (const w of s.wheels) w.rotation.y += (speed * dt) / 0.17;
+    };
+    if (!s.hit) {
+      // 0~0.6초: 줄 밖으로 한 발 나서며 기지개, 0.85초부터 다가오는 소리에 고개를 돌려 놀란다
+      const k = Math.min(1, t / 0.6);
+      this.px = STEP_X * k * k * (3 - 2 * k);
+      p.root.position.x = this.px;
+      if (t < 0.85) {
+        const a = Math.min(1, t / 0.35);
+        p.armL.rotation.set(0, 0, -ARM_REST - (2.6 - ARM_REST) * a);
+        p.armR.rotation.set(0, 0, ARM_REST + (2.6 - ARM_REST) * a);
+        p.headPivot.rotation.x = -0.25 * a;
+      } else {
+        p.headPivot.rotation.x *= 0.8;
+        p.headPivot.rotation.y += (-1.25 - p.headPivot.rotation.y) * Math.min(1, dt * 12);
+        p.armL.rotation.set(0, 0, -0.95);
+        p.armR.rotation.set(0, 0, 0.95);
+        if (p.state.expr !== "shock") setExpression(p, "shock");
+      }
+      const from = 4.4;
+      const to = STEP_X + 0.75;
+      const sx = t < 0.6 ? from : from - ((t - 0.6) / 0.6) * (from - to);
+      s.root.position.set(sx, Math.abs(Math.sin(t * 22)) * 0.025, this.pz + 0.05);
+      if (t >= 0.6) spinWheels((from - to) / 0.6);
+      if (t >= HIT) {
+        s.hit = true;
+        s.fly.copy(p.root.position);
+        s.flyV.set(-1.4, 8.6, -1.6);
+        this.burst(0xffffff);
+        this.shake = 0.24;
+        this.punch = 1;
+        for (const v of this.views.values()) setExpression(v.rig, "shock", 1.6);
+      }
+    } else {
+      // 플레이어는 빙글빙글 하늘로 날아가고, 유모차는 멀쩡히 굴러간다
+      s.flyV.y -= 9 * dt;
+      s.fly.addScaledVector(s.flyV, dt);
+      s.spin += dt * 13;
+      p.root.position.copy(s.fly);
+      p.root.rotation.set(s.spin * 0.55, 0, s.spin);
+      p.armL.rotation.set(0, 0, -2.3 - Math.sin(this.time * 24) * 0.35);
+      p.armR.rotation.set(0, 0, 2.3 + Math.sin(this.time * 24 + 1) * 0.35);
+      s.root.position.x -= 3.4 * dt;
+      s.root.position.y = Math.abs(Math.sin(t * 18)) * 0.02;
+      spinWheels(3.4);
+    }
+  }
+
+  private endStroller() {
+    const s = this.stroller;
+    if (!s) return;
+    this.scene.remove(s.root);
+    for (const m of s.root.userData.mats as THREE.Material[]) m.dispose();
+    this.stroller = null;
+    if (this.player) this.player.root.rotation.set(0, 0, 0);
+  }
+
+  /** 발밑 안개·흙먼지 한 덩이(어깨빵 흙먼지와 같은 묶음을 돌려 쓴다) */
+  private spawnPuff(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: number) {
+    const p = this.dashPuffs.find((q) => q.t >= 1);
+    if (!p) return;
+    p.t = 0;
+    p.m.position.set(x, y, z);
+    p.v.set(vx, vy, vz);
+    (p.m.material as THREE.MeshBasicMaterial).color.setHex(color);
   }
 
   /** 소매치기: 초록 틈 옆, 기다리는 쪽에 서서 손을 비비며 플레이어를 쳐다본다. 머리 위에 경고판 */
@@ -1912,7 +2484,7 @@ export class World {
         bottomColor: (i * 5) % 8,
         height: 1,
       };
-      const rig = buildCharacter(look, this.theme.topColors, undefined, { angry: true });
+      const rig = buildCharacter(look, this.theme.topColors, undefined, { angry: true, soul: this.uw });
       this.scene.add(rig.root);
       // 가운데 줄(플레이어 바로 뒤)은 비워 둔다: 카메라와 플레이어 사이를 막지 않고 양옆에서 몰려든다
       const row = i < 4 ? 0 : 1;
@@ -1943,6 +2515,7 @@ export class World {
       c.phase += dt * (6 + this.crowdNear * 8);
       const jump = Math.abs(Math.sin(c.phase)) * (0.08 + this.crowdNear * 0.15);
       c.rig.root.position.set(c.ox, jump, this.camZ + dist + c.row * 0.7);
+      if (c.rig.soul) floatRig(c.rig, jump + SOUL_FLOAT);
       this.animateWalk(c.rig, true, 1.2);
       // 주먹을 머리 위로 흔든다
       c.rig.armL.rotation.set(0, 0, -2.5 - Math.sin(c.phase * 1.3) * 0.35);
@@ -2044,6 +2617,7 @@ export class World {
         const p = this.dashPuffs.find((q) => q.t >= 1);
         if (!p) break;
         p.t = 0;
+        (p.m.material as THREE.MeshBasicMaterial).color.setHex(0xcdb68e);
         p.m.position.set(this.px + (Math.random() - 0.5) * 0.5, 0.08, this.pz + 0.15);
         p.v.set((Math.random() - 0.5) * 2.2, 0.6 + Math.random() * 0.9, 1.6 + Math.random() * 1.6);
       }
@@ -2188,6 +2762,11 @@ export class World {
 
   render() {
     this.uploadWarm();
+    // 호롱불 빛은 이번 프레임 뼈대 위치에서 잡는다: 장면 행렬을 먼저 갱신하고 렌더러가 다시 갱신하지 않게 한다
+    this.scene.updateMatrixWorld();
+    this.syncLampGlow();
+    this.scene.matrixWorldAutoUpdate = false;
     this.renderer.render(this.scene, this.camera);
+    this.scene.matrixWorldAutoUpdate = true;
   }
 }

@@ -90,7 +90,7 @@ r = await call("GET", "/v1/profile", { token: "0".repeat(64) });
 check("모르는 토큰 401", r.status === 401);
 
 // ── 기기 데이터 이전 ──
-r = await call("POST", "/v1/migrate", { token: alice, body: { snapshot: { coins: 999999, bestScore: 900000, bestCount: 40, unlocked: ["basic", "cat", "bogus"], selected: "cat", unlockedThemes: ["amusement", "nope"], phoneItems: 9, runs: 12, grantedOrders: ["o1"], seenRules: true } } });
+r = await call("POST", "/v1/migrate", { token: alice, body: { snapshot: { coins: 999999, bestScore: 900000, bestCount: 40, unlocked: ["basic", "cat", "bogus"], selected: "cat", unlockedThemes: ["amusement", "nope"], phoneItems: 9, runs: 12, grantedOrders: ["o1"], seenRules: true, unlockedStages: ["queue", "underworld"], selectedStage: "underworld" } } });
 check("이전 성공", r.status === 200 && r.json.migrated === true, r.json);
 const mp = r.json.profile;
 check("코인 상한 적용", mp.coins === 20000, mp.coins);
@@ -99,6 +99,7 @@ check("없는 캐릭터 제거", JSON.stringify(mp.unlocked) === JSON.stringify(
 check("테마 걸러냄 + 기본 테마 보충", mp.unlockedThemes.includes("amusement") && !mp.unlockedThemes.includes("nope") && mp.unlockedThemes.includes("openrun"), mp.unlockedThemes);
 check("아이템 상한 3", mp.phoneItems === 3);
 check("선택 캐릭터 유지", mp.selected === "cat");
+check("⑥ 기기가 보낸 저승 해금은 믿지 않는다", JSON.stringify(mp.unlockedStages) === JSON.stringify(["queue"]) && mp.selectedStage === "queue", { u: mp.unlockedStages, s: mp.selectedStage });
 r = await call("POST", "/v1/migrate", { token: alice, body: { snapshot: { coins: 5 } } });
 check("두 번째 이전은 무시", r.status === 200 && r.json.migrated === false && r.json.profile.coins === 20000, r.json);
 
@@ -383,6 +384,44 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("콤보 달인 특전이면 퍼펙트맨 질주는 3연속", pc.at3.need === 3 && pc.at3.kind === "perfect" && pc.at4.kind === "combo", pc);
   const t = sim.simulate("thug", 1);
   check("건달 자동 플레이 판 인정", sim.serverVerdict(t.stats) === null, { reason: sim.serverVerdict(t.stats), ...t.stats });
+}
+
+// ── 스테이지(저승) ──
+{
+  const base = { mode: "normal", rushCount: 0, perfects: 0, rainbowRushes: 0, perks: [] };
+  const old = sim.applyRun({ ...base, score: 300, count: 150, playTime: 120, linesCleared: 1 });
+  check("① 새 필드 없는 예전 판도 통과", old.ok && JSON.stringify(old.unlockedStages) === JSON.stringify(["queue"]), old);
+  const two = { ...base, score: 3000, count: 1253, playTime: 900, linesCleared: 14, startStage: "queue", stageCounts: [1003, 250] };
+  const r2 = sim.applyRun(two);
+  check("② 1003→250 판 통과, 저승 해금, 저승 최고 250", r2.ok && r2.unlockedStages.includes("underworld") && r2.stageBest.underworld === 250 && r2.stageBest.queue === 1003, r2);
+  const r3 = sim.applyRun({ ...two, count: 1000, stageCounts: [900, 100] });
+  check("③ 클리어 없이 넘어간 판은 stage_not_cleared", r3.reason === "stage_not_cleared", r3);
+  const r4 = sim.applyRun({ ...two, stageCounts: [1003, 200] });
+  check("④ 합이 안 맞으면 bad_stage_counts", r4.reason === "bad_stage_counts", r4);
+  const r5 = sim.applyRun({ ...base, score: 300, count: 100, playTime: 90, linesCleared: 1, startStage: "underworld", stageCounts: [100] });
+  check("⑤ 잠긴 저승에서 시작한 판은 stage_locked, 코인 0", r5.reason === "stage_locked" && r5.coins === 0, r5);
+  const r5b = sim.applyRun({ ...base, score: 300, count: 100, playTime: 90, linesCleared: 1, startStage: "underworld", stageCounts: [100] }, { unlockedStages: ["queue", "underworld"] });
+  check("⑤ 해금했으면 저승에서 시작한 판 통과", r5b.ok && r5b.stageBest.underworld === 100, r5b);
+  const r7 = sim.applyRun({ ...base, score: 300, count: 150, playTime: 120, linesCleared: 1 }, { bestCount: 1200 });
+  check("⑦ 최고 인원이 커도 판 결과 없이는 저승이 열리지 않는다", r7.ok && !r7.unlockedStages.includes("underworld"), r7);
+  const r8 = sim.applyRun({ ...two, perks: ["calm", "calm", "calm"] });
+  check("⑧ 특전 3단계 통과", r8.ok, r8);
+  const r8b = sim.applyRun({ ...two, perks: ["calm", "calm", "calm", "calm"] });
+  check("⑧ 특전 4단계는 bad_perks", r8b.reason === "bad_perks", r8b);
+  const r9 = sim.applyRun({ ...base, score: 6000, count: 2103, playTime: 1600, linesCleared: 28, startStage: "queue", stageCounts: [1003, 1100] });
+  check("⑨ 저승도 클리어하고 계속한 판 통과(클리어 2번이 줄 수에 들어감)", r9.ok && r9.stageBest.underworld === 1100, r9);
+  const r9b = sim.applyRun({ ...base, score: 6000, count: 2103, playTime: 1600, linesCleared: 30, startStage: "queue", stageCounts: [1003, 1100] });
+  check("⑨ 줄 수 상한을 넘으면 lines_over_count", r9b.reason === "lines_over_count", r9b);
+  const r10 = sim.applyRun({ ...base, score: 300, count: 150, playTime: 120, linesCleared: 1, perks: ["mist"] });
+  check("⑩ 1스테이지로 끝난 판에 저승 안개가 있으면 bad_stage_perks", r10.reason === "bad_stage_perks", r10);
+  const r10b = sim.applyRun({ ...two, perks: ["phone"] });
+  check("⑩ 저승으로 끝난 판에 폰 삼매경이 있으면 bad_stage_perks", r10b.reason === "bad_stage_perks", r10b);
+  // 실제 규칙으로 1스테이지 → 저승을 끝까지 쳐 본다(슬라이드로 귀신 틈 통과)
+  for (const seed of [1, 2]) {
+    const run = sim.simulate("basic", seed, 1400, 0.1, 20, "queue");
+    const v = sim.serverVerdict(run.stats);
+    check(`자동 플레이 1스테이지→저승 판 인정(seed ${seed})`, v === null && run.stats.stageCounts.length === 2 && run.stats.stageCounts[1] > 0, { v, ...run.stats });
+  }
 }
 
 await proxy.dispose();

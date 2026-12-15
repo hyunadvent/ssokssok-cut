@@ -1,6 +1,7 @@
-import { TUNING, diff, nunchiFillSec, comboMultiplier, gapLifeSec } from "../config/tuning";
+import { TUNING, diff, nunchiFillSec, comboMultiplier, gapLifeSec, stageDiffCount, ghostChanceAt, type StageRules } from "../config/tuning";
 import { Rng } from "./rng";
-import { THEMES, PERSONAS, type Theme } from "./themes";
+import { THEMES, PERSONAS, GHOST_LINES, SLIDE_LINES, themeById, type Theme } from "./themes";
+import { type StageDef, type StageId, stageDef, nextStage } from "./stages";
 import { type PerkId, perkLevel, rollPerkOffer, rushAllowance } from "./perks";
 
 /**
@@ -17,8 +18,14 @@ export type Gaze = "left" | "right" | "phone" | "front";
 export type TimeOfDay = "day" | "dusk" | "night";
 const TIMES: TimeOfDay[] = ["day", "dusk", "night"];
 
-export type Phase = "ready" | "playing" | "rush" | "over";
-export type OverReason = "caught" | "nunchi" | "closed";
+/** stageClear: 스테이지를 깨고 다음 세계로 넘어가는 연출 중(규칙이 멈춘다) */
+export type Phase = "ready" | "playing" | "rush" | "stageClear" | "over";
+/** ghost: 우는 귀신 틈에 좌우로 들어가다 들킴, slideCaught: 보통 틈에 가운데로 미끄러지다 들킴(저승) */
+export type OverReason = "caught" | "nunchi" | "closed" | "ghost" | "slideCaught";
+/** 판정 종류. normal: 판정자 시선으로 좌우 판정, ghost: 우는 귀신(가운데 슬라이딩만 통과) */
+export type GapKind = "normal" | "ghost";
+/** 가운데 버튼 결과 */
+export type CenterResult = "ignored" | "buffered" | "rush" | "slide" | "shove" | "caught";
 
 export interface Look {
   hair: number; // 0..5
@@ -45,7 +52,10 @@ export interface Person {
   lockT: number;
   /** 예고 동작이 끝난 뒤 이 시간만큼 고개를 고정한다(파랑새를 본 사람) */
   holdT: number;
+  /** 초록 틈 판정자(1스테이지: 폰을 봄, 저승: 호롱불을 들여다봄). 양쪽 다 안전 */
   phone: boolean;
+  /** 우는 귀신(저승): 고개를 돌리지 않고 위를 보며 운다. 그 뒤 틈은 가운데로만 지나간다 */
+  ghost: boolean;
   look: Look;
   persona: string;
   waitedMin: number;
@@ -61,6 +71,7 @@ export interface Gap {
   rainbow: Side | null;
   /** 소매치기가 기다리는 쪽(pickpocketFromCount명 이후 초록 틈에만). 그쪽으로 들어가면 보유 코인을 빼앗긴다. 없으면 null */
   thief: Side | null;
+  kind: GapKind;
 }
 
 /** 질주 종류: 황금 티켓 / Perfect 연속(콤보) / 무지개 티켓 / 퍼펙트맨(Perfect perfectManStreak 연속) */
@@ -71,9 +82,15 @@ export type GameEvent =
   | { type: "gapSpawn"; gap: Gap }
   | { type: "gapFill"; gapId: number; filler: Person | null }
   /** nearMiss: 아슬아슬 판정(판정자가 고개 돌리는 중이었거나 눈치 바가 거의 찬 채로 성공) */
-  | { type: "cut"; side: Side; passed: Person[]; fromSlot: number; toSlot: number; perfect: boolean; mult: number; gained: number; golden: boolean; nearMiss: boolean }
-  | { type: "tapIgnored"; side: Side }
-  | { type: "caught"; side: Side; by: Person; line: string }
+  /** slide: 저승 가운데 슬라이딩으로 지나감(side는 의미 없음) */
+  | { type: "cut"; side: Side; passed: Person[]; fromSlot: number; toSlot: number; perfect: boolean; mult: number; gained: number; golden: boolean; nearMiss: boolean; slide?: boolean }
+  | { type: "tapIgnored"; side: Side | "center" }
+  /** how: side(보는 쪽으로 들어감) / ghost(우는 귀신 틈에 좌우로) / slide(보통 틈에 가운데로) */
+  | { type: "caught"; side: Side | "center"; by: Person; line: string; how: "side" | "ghost" | "slide" }
+  /** 스테이지 stageLength명 돌파. to가 null이면 다음 세계가 없어 그대로 이어 간다 */
+  | { type: "stageClear"; from: StageDef; to: StageDef | null; stageCount: number }
+  /** 다음 세계 줄이 준비됨(enterNextStage). movedPerks: 폰 삼매경에서 저승 안개로 옮긴 단계 */
+  | { type: "stageStart"; stage: StageDef; theme: Theme; carryRush: RushKind | null; movedPerks: number }
   | { type: "nunchiOver"; line: string }
   /** 시작하고 firstMoveSec 안에 한 번도 새치기하지 않아 줄이 마감됨 */
   | { type: "closed"; line: string }
@@ -88,7 +105,7 @@ export type GameEvent =
   | { type: "themeChange"; prev: Theme; theme: Theme; next: Theme; time: TimeOfDay; timeChanged: boolean }
   | { type: "revive" }
   /** 애교부리기(아이템) 또는 판다 능력으로 들킨 걸 봐줌: duration초 동안 틈이 모두 닫히고 눈치 바가 멈춘다 */
-  | { type: "pardon"; kind: PardonKind; side: Side; by: Person; duration: number }
+  | { type: "pardon"; kind: PardonKind; side: Side | "center"; by: Person; duration: number }
   /** 스킬 게이지가 다 차서 스킬을 쓸 수 있게 됨 / 쓰지 않고 지나가 사라짐 */
   | { type: "skillReady"; skill: SkillKind }
   | { type: "skillCancel"; skill: SkillKind }
@@ -127,6 +144,10 @@ export interface GameOptions {
   bossShove?: boolean;
   /** 퍼펙트맨: Perfect perfectManStreak(4, 콤보 달인 특전이면 3)번 연속마다 perfectManRushSec(2)초 황금 질주 */
   perfectRush?: boolean;
+  /** 시작 스테이지(기본 queue) */
+  stage?: StageId;
+  /** 튜토리얼이 켜진 스테이지(저승: 처음 tutorialCuts번의 틈을 보통·귀신 번갈아 낸다) */
+  tutorialStages?: StageId[];
 }
 
 const LINE_AHEAD = 22; // 플레이어 앞으로 생성해 두는 인원(화면엔 10~12명 + 안개 너머)
@@ -143,8 +164,26 @@ export class Game {
   persons = new Map<number, Person>(); // slot -> person
   gaps: Gap[] = [];
 
-  /** 누적 새치기 인원(난이도·결과 기준) */
+  /** 누적 새치기 인원(점수·코인·1스테이지 칭호 기준). 스테이지를 넘어도 이어진다 */
   count = 0;
+  /** 지금 스테이지 */
+  stage: StageDef;
+  /** 이 판을 시작한 스테이지 */
+  readonly startStage: StageId;
+  /** 지금 스테이지 안에서 제친 인원(난이도·클리어 기준) */
+  stageCount = 0;
+  /** 지나온(넘어간) 스테이지의 최종 stageCount */
+  stageCounts: number[] = [];
+  /** 스테이지 클리어(stageLength명) 횟수. 마지막 스테이지 클리어도 센다 */
+  stagesCleared = 0;
+  /** 이번 스테이지를 이미 클리어했는지(마지막 스테이지에서 계속 이어 갈 때) */
+  private clearedThisStage = false;
+  /** 다음 스테이지 시작하자마자 이어 갈 질주(클리어한 이동이 일으킨 질주) */
+  private carryRush: { kind: RushKind; sec: number } | null = null;
+  /** 연달아 나온 귀신 틈 수 */
+  private ghostRow = 0;
+  /** 지금 스테이지 줄 테마들(순서대로 돈다) */
+  private lineThemes: Theme[];
   /** 이번 줄에서 새치기한 인원(줄 도착 기준) */
   lineCount = 0;
   score = 0;
@@ -235,7 +274,7 @@ export class Game {
   }
 
   private moveT = 0; // 이동 연출 잔여 시간(입력 버퍼 기준)
-  private buffered: Side | null = null;
+  private buffered: Side | "center" | null = null;
   private spawnT = 0;
   private nextId = 1;
   private listeners: ((e: GameEvent) => void)[] = [];
@@ -252,7 +291,13 @@ export class Game {
       skill: opts.skill ?? null,
       bossShove: opts.bossShove ?? false,
       perfectRush: opts.perfectRush ?? false,
+      stage: opts.stage ?? "queue",
+      tutorialStages: opts.tutorialStages ?? [],
     };
+    this.stage = stageDef(this.opts.stage);
+    if (!this.stage.playable) this.stage = stageDef("queue");
+    this.startStage = this.stage.id;
+    this.lineThemes = this.stage.id === "queue" ? this.opts.themeOrder.map((i) => THEMES[i]) : this.stageThemes(this.stage);
     if (this.opts.pandaPardon) this.pardons.push("panda");
     if (this.opts.phonePardon) this.pardons.push("phone");
     this.rng = new Rng(this.opts.seed);
@@ -265,8 +310,33 @@ export class Game {
   }
 
   private themeAt(i: number): Theme {
-    const o = this.opts.themeOrder;
-    return THEMES[o[i % o.length]];
+    const o = this.lineThemes;
+    return o[i % o.length];
+  }
+
+  private stageThemes(st: StageDef): Theme[] {
+    const list = st.themes.map((id) => themeById(id)).filter((t): t is Theme => !!t);
+    return list.length ? list : [THEMES[0]];
+  }
+
+  /** 지금 스테이지 규칙 */
+  get rules(): StageRules {
+    return this.stage.rules;
+  }
+
+  /** 1스테이지 난이도 표를 읽을 인원(저승은 0~6명 = 0명, 7명부터 500명 + …) */
+  get diffCount(): number {
+    return stageDiffCount(this.rules, this.stageCount);
+  }
+
+  /** 저승 튜토리얼 구간(처음 tutorialCuts명): 보통·귀신 틈을 번갈아 정해 낸다 */
+  get inTutorial(): boolean {
+    return this.rules.tutorialCuts > 0 && this.stageCount < this.rules.tutorialCuts && this.opts.tutorialStages.includes(this.stage.id);
+  }
+
+  /** 결과에 보낼 스테이지별 인원(지나온 순서대로, 마지막이 끝난 스테이지) */
+  get allStageCounts(): number[] {
+    return [...this.stageCounts, this.stageCount];
   }
 
   on(fn: (e: GameEvent) => void): () => void {
@@ -283,6 +353,12 @@ export class Game {
     this.phase = "playing";
     this.spawnT = firstGapSec;
     this.emit({ type: "start" });
+    // 클리어한 이동이 일으킨 질주는 새 세계에 내리자마자 이어 간다('착지 질주')
+    const c = this.carryRush;
+    if (c) {
+      this.carryRush = null;
+      this.beginRush(c.sec, c.kind);
+    }
   }
 
   // ───────────────────────── 줄 생성 ─────────────────────────
@@ -317,7 +393,7 @@ export class Game {
         height: r.range(0.92, 1.08),
       };
     } while (behind && behind.look.hair === look.hair && behind.look.topColor === look.topColor);
-    const phone = r.chance(diff("phoneRatio", this.count) + this.perkValue("phone"));
+    const phone = r.chance(diff("phoneRatio", this.diffCount) + this.perkValue("phone"));
     return {
       id: this.nextId++,
       slot,
@@ -329,14 +405,17 @@ export class Game {
       lockT: 0,
       holdT: 0,
       phone,
+      ghost: false,
       look,
       persona: r.pick(PERSONAS),
       waitedMin: r.pick([10, 20, 30, 40, 60, 90, 120]),
     };
   }
 
+  /** 시선이 바뀌기까지 간격. 저승 안개 특전만큼 길다(난수는 더 뽑지 않는다) */
   private gazeInterval(): number {
-    return this.rng.range(diff("gazeChangeMinSec", this.count), diff("gazeChangeMaxSec", this.count));
+    const c = this.diffCount;
+    return this.rng.range(diff("gazeChangeMinSec", c), diff("gazeChangeMaxSec", c)) * (1 + this.perkValue("mist"));
   }
 
   gapAt(slot: number): Gap | undefined {
@@ -385,13 +464,33 @@ export class Game {
     this.shiftRange(s, Number.POSITIVE_INFINITY, 1);
     const golden = this.ticketPending;
     if (golden) this.ticketPending = false;
-    // 무지개 티켓: 판정자가 폰을 보는 초록 틈(양쪽 다 안전)에만, rainbowTicketChance 확률로 한쪽에 놓인다
     const judge = this.persons.get(s - 1);
+    // 우는 귀신(저승): 초록이 아닌 판정자만. 1스테이지는 ghostChance가 0이라 난수를 뽑지 않는다(난수 순서 유지)
+    let kind: GapKind = "normal";
+    if (judge && !golden && this.rules.ghostChance[1] > 0) {
+      if (this.inTutorial) {
+        // 튜토리얼: 보통 → 귀신 → 보통 → … (틈이 닫혀 놓치면 같은 차례가 다시 나온다)
+        if (this.stageCount % 2 === 1) {
+          kind = "ghost";
+          judge.phone = false;
+          if (judge.gaze === "phone") judge.gaze = "left";
+        }
+      } else if (!judge.phone && judge.lockT <= 0 && this.stageCount >= this.rules.ghostFromCount && this.ghostRow < TUNING.ghostMaxInRow) {
+        if (this.rng.chance(ghostChanceAt(this.rules, this.stageCount))) kind = "ghost";
+      }
+      this.ghostRow = kind === "ghost" ? this.ghostRow + 1 : 0;
+      if (kind === "ghost") {
+        judge.ghost = true;
+        judge.nextGaze = null;
+        judge.holdT = 0;
+      }
+    }
+    // 무지개 티켓: 판정자가 폰을 보는 초록 틈(양쪽 다 안전)에만, rainbowTicketChance 확률로 한쪽에 놓인다
     const rainbow: Side | null = !golden && judge?.phone && this.rng.chance(TUNING.rainbowTicketChance + this.perkValue("lucky")) ? (this.rng.chance(0.5) ? "left" : "right") : null;
     // 소매치기: pickpocketFromCount명 이후, 판정자가 폰을 보는 초록 틈(티켓 없는 틈)에서 pickpocketChance 확률로 한쪽에 기다린다
     const thief: Side | null =
-      !golden && !rainbow && judge?.phone && this.count >= TUNING.pickpocketFromCount && this.rng.chance(TUNING.pickpocketChance) ? (this.rng.chance(0.5) ? "left" : "right") : null;
-    const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden, rainbow, thief };
+      !golden && !rainbow && judge?.phone && this.rules.pickpocket && this.stageCount >= TUNING.pickpocketFromCount && this.rng.chance(TUNING.pickpocketChance) ? (this.rng.chance(0.5) ? "left" : "right") : null;
+    const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden, rainbow, thief, kind };
     this.gaps.push(gap);
     // 틈 뒷사람은 잠깐(기본 1초) 고개를 돌리지 않는다. 그 뒤로는 원래대로 무작위로 돌린다
     if (judge) judge.lockT = TUNING.gapJudgeLockSec;
@@ -406,6 +505,7 @@ export class Game {
     this.shiftRange(this.playerSlot + 1, gap.slot, 1);
     this.playerSlot += 1;
     if (filler) {
+      filler.ghost = false;
       filler.walkT = TUNING.gapFillSec;
       filler.nextGaze = null;
       filler.holdT = 0;
@@ -431,6 +531,76 @@ export class Game {
       return;
     }
     this.doMove(side);
+  }
+
+  /**
+   * 가운데 버튼. 우선순위: 질주 중 1명 전진(저승) → 귀신 틈 슬라이딩 → 준비된 어깨빵 → 저승 보통 틈이면 들킴 → 무시.
+   * 1스테이지는 지금처럼 어깨빵 전용이다(쓸 수 없으면 아무 일도 없다)
+   */
+  tapCenter(): CenterResult {
+    const slideStage = this.stage.centerAction === "slide";
+    if (this.phase === "rush") {
+      if (!slideStage) return "ignored";
+      this.rushTap("left");
+      return "rush";
+    }
+    if (this.phase !== "playing" || this.perkOffer || this.pardonT > 0) {
+      if (slideStage && this.phase === "playing") this.emit({ type: "tapIgnored", side: "center" });
+      return "ignored";
+    }
+    if (this.moveT > 0) {
+      if (!slideStage) return this.tapBoth() ? "shove" : "ignored";
+      if (this.moveT <= BUFFER_SEC) {
+        this.buffered = "center";
+        return "buffered";
+      }
+      return "ignored";
+    }
+    return this.doCenter();
+  }
+
+  private doCenter(): CenterResult {
+    const target = this.nearestGap();
+    if (target?.kind === "ghost") {
+      this.passGap(target, "left", null, false, true);
+      return "slide";
+    }
+    if (this.opts.skill === "shove" && this.skillReady && this.tapBoth()) return "shove";
+    if (this.stage.centerAction === "slide" && target) {
+      this.slideCaught(target);
+      return this.phase === "over" ? "caught" : "slide";
+    }
+    if (this.stage.centerAction === "slide") this.emit({ type: "tapIgnored", side: "center" });
+    return "ignored";
+  }
+
+  private nearestGap(): Gap | undefined {
+    const p = this.playerSlot;
+    return this.gaps.filter((g) => g.slot > p).sort((a, b) => a.slot - b.slot)[0];
+  }
+
+  /** 저승 보통 틈에 가운데로 미끄러져 들어감: 판정자에게 발목을 잡힌다(면죄부가 있으면 한 번 봐준다) */
+  private slideCaught(target: Gap) {
+    const judge = this.persons.get(target.slot - 1);
+    if (!judge) return;
+    const pardon = this.usePardon(judge);
+    if (!pardon) {
+      this.gameOver("slideCaught", judge, this.rng.pick(SLIDE_LINES));
+      this.emit({ type: "caught", side: "center", by: judge, line: this.overLine, how: "slide" });
+      return;
+    }
+    this.passGap(target, "left", pardon, false, true);
+  }
+
+  /** 면죄부(판다 → 비상 애교 → 애교부리기)를 하나 쓴다 */
+  private usePardon(judge: Person): PardonKind | null {
+    if (!this.pardons.length) return null;
+    const pardon = this.pardons.shift()!;
+    this.pardonsUsed.push(pardon);
+    if (pardon === "perk") this.spentPerks.push("spare");
+    judge.nextGaze = null;
+    this.perfectStreak = 0;
+    return pardon;
   }
 
   /** 버퍼에 남은 입력을 버린다(프레임이 튀었을 때·테마 전환·질주 시작/끝) */
@@ -467,6 +637,7 @@ export class Game {
     const gained = n * this.mult;
     this.score += gained;
     this.count += n;
+    this.stageCount += n;
     this.lineCount += n;
     this.sinceTicket += n;
     this.skillCharge = 0;
@@ -480,6 +651,7 @@ export class Game {
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
     if (target.golden) this.startRush();
     else if (perfect) this.perfectRushCheck();
+    this.checkStageClear();
     return true;
   }
 
@@ -512,6 +684,7 @@ export class Game {
     const gained = n * this.mult;
     this.score += gained;
     this.count += n;
+    this.stageCount += n;
     this.lineCount += n;
     this.crowd += n;
     this.sinceTicket += n;
@@ -526,6 +699,7 @@ export class Game {
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
     if (golden) this.startRush();
     else this.perfectRushCheck();
+    this.checkStageClear();
     return true;
   }
 
@@ -546,8 +720,7 @@ export class Game {
   }
 
   private doMove(side: Side) {
-    const p = this.playerSlot;
-    const target = this.gaps.filter((g) => g.slot > p).sort((a, b) => a.slot - b.slot)[0];
+    const target = this.nearestGap();
     if (!target) {
       // 미결 사항(제안안 채택): 앞에 틈이 없으면 입력 무시
       this.emit({ type: "tapIgnored", side });
@@ -557,22 +730,28 @@ export class Game {
     const gaze = judge ? Game.judgeGaze(judge) : "front";
     // 미결 사항(제안안 채택): 스마트폰 보는 사람은 양쪽 다 안전
     // 고개를 돌리는 중(예고 동작)이면 어느 쪽이든 들어갈 수 있다. 대신 눈치 바가 절반 찬 채로 시작한다
-    const turning = !!judge && !judge.phone && judge.nextGaze != null && judge.nextGaze !== judge.gaze;
-    const caught = !turning && (gaze === "left" || gaze === "right") && gaze === side;
+    const ghost = target.kind === "ghost";
+    const turning = !ghost && !!judge && !judge.phone && judge.nextGaze != null && judge.nextGaze !== judge.gaze;
+    // 우는 귀신 틈은 좌우 어느 쪽으로 들어가도 들킨다(가운데 슬라이딩만 통과)
+    const caught = ghost || (!turning && (gaze === "left" || gaze === "right") && gaze === side);
     let pardon: PardonKind | null = null;
-    if (caught && judge && this.pardons.length) {
+    if (caught && judge) {
       // 면죄부: 틈으로 들어갔다가 들켰지만 애교로 넘어간다(아래에서 새치기는 그대로 성공 처리)
-      pardon = this.pardons.shift()!;
-      this.pardonsUsed.push(pardon);
-      if (pardon === "perk") this.spentPerks.push("spare");
-      judge.nextGaze = null;
-      this.perfectStreak = 0;
-    } else if (caught && judge) {
-      this.gameOver("caught", judge, this.rng.pick(this.theme.protests));
-      this.emit({ type: "caught", side, by: judge, line: this.overLine });
-      return;
+      pardon = this.usePardon(judge);
+      if (!pardon) {
+        if (ghost) this.gameOver("ghost", judge, this.rng.pick(GHOST_LINES));
+        else this.gameOver("caught", judge, this.rng.pick(this.theme.protests));
+        this.emit({ type: "caught", side, by: judge, line: this.overLine, how: ghost ? "ghost" : "side" });
+        return;
+      }
     }
+    this.passGap(target, side, pardon, turning, false);
+  }
 
+  /** 틈으로 들어가 앞사람들을 제친다(좌우 새치기·가운데 슬라이딩 공통). slide면 side는 의미 없다 */
+  private passGap(target: Gap, side: Side, pardon: PardonKind | null, turning: boolean, slide: boolean) {
+    const p = this.playerSlot;
+    const judge = this.persons.get(target.slot - 1);
     // 성공: 플레이어와 틈 사이 사람들을 제치고 틈으로
     const passed: Person[] = [];
     for (let s = p + 1; s < target.slot; s++) {
@@ -602,6 +781,7 @@ export class Game {
     const gained = n * this.mult + (nearMiss ? TUNING.nearMissBonus : 0);
     this.score += gained;
     this.count += n;
+    this.stageCount += n;
     this.lineCount += n;
     this.crowd += n;
     this.sinceTicket += n;
@@ -620,16 +800,16 @@ export class Game {
     this.nunchiActive = true;
     this.moveT = TUNING.moveSec;
     this.fillAhead();
-    this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden, nearMiss });
+    this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden, nearMiss, slide });
     this.advanceSkill(side);
     // 소매치기가 기다리던 쪽으로 들어가면 코인을 빼앗긴다(새치기는 그대로 성공, 판은 계속된다)
-    if (target.thief && target.thief === side) {
+    if (!slide && target.thief && target.thief === side) {
       this.pickpockets++;
       this.emit({ type: "pickpocket", side, slot: target.slot });
     }
     // 무지개 티켓이 놓인 쪽으로 들어가면 줍는다
     let rainbowRush = false;
-    if (target.rainbow && target.rainbow === side) {
+    if (!slide && target.rainbow && target.rainbow === side) {
       this.rainbowTickets++;
       if (this.rainbowTickets >= TUNING.rainbowTicketNeed) {
         this.rainbowTickets = 0;
@@ -644,7 +824,7 @@ export class Game {
       this.nunchi = 0;
       for (const g of [...this.gaps].sort((a, b) => b.slot - a.slot)) this.fillGap(g);
       this.pardonT = target.golden ? 0 : TUNING.pardonSec;
-      this.emit({ type: "pardon", kind: pardon, side, by: judge, duration: TUNING.pardonSec });
+      this.emit({ type: "pardon", kind: pardon, side: slide ? "center" : side, by: judge, duration: TUNING.pardonSec });
     }
 
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
@@ -656,6 +836,7 @@ export class Game {
     }
     // Perfect 5연속마다 짧은 황금 질주(퍼펙트맨은 4연속마다 2초도)
     else if (perfect) this.perfectRushCheck();
+    this.checkStageClear();
   }
 
   /** 보통 새치기 한 번이 끝난 뒤 스킬 게이지 처리 */
@@ -681,7 +862,8 @@ export class Game {
     const p = this.playerSlot;
     for (let s = p + 1; s <= p + TUNING.birdRange; s++) {
       const per = this.persons.get(s);
-      if (!per || per.phone || per.walkT > 0) continue;
+      // 마법사 파랑새는 우는 귀신에게 통하지 않는다
+      if (!per || per.phone || per.ghost || per.walkT > 0) continue;
       per.lockT = 0;
       per.holdT = TUNING.birdHoldSec; // 새 쪽으로 돌린 뒤 1초 동안 그대로 본다
       per.nextGaze = side;
@@ -695,7 +877,11 @@ export class Game {
 
   /** base: 질주 기본 시간(초). 근육맨 등 질주 보너스 비율은 여기서 한 번에 붙인다 */
   private startRush(base: number = TUNING.ticketRushSec, kind: RushKind = "golden") {
-    const duration = Math.round((base + this.perkValue("stamina")) * (1 + this.opts.rushBonusRatio) * 100) / 100;
+    this.beginRush(Math.round((base + this.perkValue("stamina")) * (1 + this.opts.rushBonusRatio) * 100) / 100, kind);
+  }
+
+  /** 정해진 길이로 질주를 시작한다(보너스를 더 붙이지 않는다) */
+  private beginRush(duration: number, kind: RushKind) {
     this.rushKind = kind;
     this.rushPoints = kind === "rainbow" ? TUNING.rainbowRushPointMult : 1;
     this.phase = "rush";
@@ -716,15 +902,93 @@ export class Game {
     this.gaps = this.gaps.filter((g) => g.slot > q);
     this.playerSlot = q;
     this.count += 1;
+    this.stageCount += 1;
     this.lineCount += 1;
     this.rushCount += 1;
     this.score += this.rushPoints;
     this.fillAhead();
     this.emit({ type: "rushBlast", person: per, side, fromSlot: p, toSlot: q });
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme(); // 질주는 끊지 않고 이어 간다
+    this.checkStageClear();
+  }
+
+  // ───────────────────────── 스테이지 클리어 ─────────────────────────
+
+  /**
+   * 스테이지 stageLength명 돌파. 다음 세계가 있으면 규칙을 멈추고(stageClear) 연출 뒤 enterNextStage로 넘어간다.
+   * 이번 이동이 넘긴 초과 인원은 끝난 스테이지에 남는다. 클리어는 줄 도착 1번으로 친다(특전 카드 1장)
+   */
+  private checkStageClear() {
+    if (this.clearedThisStage || this.stageCount < TUNING.stageLength || this.phase === "over" || this.phase === "stageClear") return;
+    this.clearedThisStage = true;
+    this.stagesCleared++;
+    this.linesCleared++;
+    this.perkQueued = 1;
+    const from = this.stage;
+    const to = nextStage(from.id);
+    if (!to) {
+      // 마지막 세계: 배너만 띄우고 그대로 이어 간다
+      this.emit({ type: "stageClear", from, to: null, stageCount: this.stageCount });
+      return;
+    }
+    // 이번 이동이 일으킨 질주(또는 하던 질주)는 새 세계 시작에 이어 준다
+    this.carryRush = this.phase === "rush" ? { kind: this.rushKind, sec: Math.max(this.rushT, TUNING.comboRushSec) } : null;
+    this.rushT = 0;
+    this.rushPoints = 1;
+    this.pardonT = 0;
+    this.buffered = null;
+    this.moveT = 0;
+    this.gaps = [];
+    this.stageCounts.push(this.stageCount);
+    this.phase = "stageClear";
+    this.emit({ type: "stageClear", from, to, stageCount: this.stageCount });
+  }
+
+  /** 다음 세계 줄을 만들고 시작 대기(ready)로 둔다. 부르는 쪽이 카운트다운 뒤 start()한다 */
+  enterNextStage(): boolean {
+    if (this.phase !== "stageClear") return false;
+    const next = nextStage(this.stage.id);
+    if (!next) return false;
+    this.stage = next;
+    this.stageCount = 0;
+    this.clearedThisStage = false;
+    this.lineCount = 0;
+    this.lineThemes = this.stageThemes(next);
+    this.themeIndex = 0;
+    // Perfect 연속·배율은 새 세계에서 0부터
+    this.perfectStreak = 0;
+    this.mult = comboMultiplier(0);
+    this.nunchi = 0;
+    this.nunchiActive = false;
+    this.nunchiHoldT = 0;
+    this.crowd = 0;
+    this.ghostRow = 0;
+    // 폰 삼매경은 1스테이지 전용: 그 단계만큼 저승 안개로 옮긴다
+    const moved = this.perks.filter((p) => !next.perks.includes(p));
+    let movedPerks = 0;
+    if (moved.length) {
+      for (const p of moved) {
+        if (p === "phone") {
+          this.perks.push("mist");
+          movedPerks++;
+        }
+      }
+      this.perks = this.perks.filter((p) => next.perks.includes(p));
+    }
+    this.buildLine();
+    this.spawnT = 0.6;
+    this.phase = "ready";
+    this.emit({ type: "stageStart", stage: next, theme: this.theme, carryRush: this.carryRush?.kind ?? null, movedPerks });
+    return true;
   }
 
   // ───────────────────────── 줄 도착 ─────────────────────────
+
+  /** 다음 세계의 첫 줄 테마(클리어 직전에 배경을 미리 만든다). 마지막 세계면 null */
+  get nextStageTheme(): Theme | null {
+    const next = nextStage(this.stage.id);
+    return next ? this.stageThemes(next)[0] : null;
+  }
 
   /** 다음에 올 테마(배경 미리 만들기용) */
   get nextTheme(): Theme {
@@ -768,7 +1032,7 @@ export class Game {
 
   /** Perfect로 치는 시간(틈이 생긴 뒤 초). 매의 눈 특전만큼 길다 */
   get perfectWindow(): number {
-    return diff("perfectSec", this.count) + this.perkValue("eagle");
+    return diff("perfectSec", this.diffCount) + this.perkValue("eagle");
   }
 
   /** 콤보 질주에 필요한 Perfect 연속 횟수. 콤보 달인 특전만큼 적다 */
@@ -783,17 +1047,17 @@ export class Game {
 
   /** 틈이 열려 있는 시간. 느긋한 줄 특전만큼 길다(렌더러도 이 값으로 깜빡임을 맞춘다) */
   get gapLife(): number {
-    return gapLifeSec(this.count) + this.perkValue("patience");
+    return gapLifeSec(this.diffCount) + this.perkValue("patience");
   }
 
   /** 눈치 바가 가득 차는 시간. 침착함 특전 1단계마다 value만큼 느리다 */
   get nunchiFill(): number {
-    return nunchiFillSec(this.count, this.opts.nunchiSlow * (1 + this.perkValue("calm")));
+    return nunchiFillSec(this.diffCount, this.opts.nunchiSlow * (1 + this.perkValue("calm")));
   }
 
   private openPerkOffer() {
     this.perkQueued = 0;
-    const offer = rollPerkOffer(this.perkRng, this.perks);
+    const offer = rollPerkOffer(this.perkRng, this.perks, this.stage.perks, this.rules.perkLevelCap);
     if (!offer.length) return;
     this.perkOffer = offer;
     this.perkT = TUNING.perkChoiceSec;
@@ -847,7 +1111,13 @@ export class Game {
       // 들킨 상대는 일단 폰을 보게 해서 바로 다시 들키지 않게
       this.overBy.gaze = "phone";
       this.overBy.phone = true;
+      this.overBy.ghost = false;
       this.overBy.nextGaze = null;
+    }
+    // 귀신 틈은 보통 틈으로 바꾼다(판정자가 초록이 되어 양쪽 다 안전)
+    for (const g of this.gaps) {
+      const j = this.persons.get(g.slot - 1);
+      if (g.kind === "ghost" && j === this.overBy) g.kind = "normal";
     }
     this.nunchi = 0;
     this.pardonT = 0;
@@ -872,7 +1142,7 @@ export class Game {
   // ───────────────────────── 매 프레임 ─────────────────────────
 
   update(dt: number) {
-    if (this.phase === "ready" || this.phase === "over") {
+    if (this.phase === "ready" || this.phase === "over" || this.phase === "stageClear") {
       this.updatePersons(dt, true);
       return;
     }
@@ -909,7 +1179,8 @@ export class Game {
       }
       return;
     }
-    if (this.perkQueued > 0 && this.pardonT <= 0 && this.moveT <= 0) {
+    // 저승 튜토리얼 동안은 특전 카드를 미룬다(안내와 겹치지 않게)
+    if (this.perkQueued > 0 && this.pardonT <= 0 && this.moveT <= 0 && !this.inTutorial) {
       this.openPerkOffer();
       if (this.perkOffer) return;
     }
@@ -931,7 +1202,8 @@ export class Game {
       if (this.moveT <= 0 && this.buffered) {
         const b = this.buffered;
         this.buffered = null;
-        this.doMove(b);
+        if (b === "center") this.doCenter();
+        else this.doMove(b);
         if (this.phase !== "playing") return;
       }
     }
@@ -945,7 +1217,7 @@ export class Game {
 
     // 틈 생성
     this.spawnT -= dt;
-    const maxF = diff("maxGaps", this.count);
+    const maxF = diff("maxGaps", this.diffCount);
     const maxGaps = Math.floor(maxF) + (this.rng.next() < maxF - Math.floor(maxF) ? 1 : 0);
     if (this.spawnT <= 0) {
       if (this.gaps.length < Math.max(1, maxGaps)) this.trySpawnGap();
@@ -992,6 +1264,14 @@ export class Game {
           per.gaze = this.rng.chance(0.5) ? "left" : "right";
           per.changeT = this.gazeInterval();
         }
+        continue;
+      }
+      if (per.ghost) {
+        // 우는 귀신은 고개를 돌리지 않는다. 틈이 사라지면 원래 영혼으로 돌아온다
+        if (this.gapAt(per.slot + 1)) continue;
+        per.ghost = false;
+        per.gaze = this.rng.chance(0.5) ? "left" : "right";
+        per.changeT = this.gazeInterval();
         continue;
       }
       if (per.phone || idleOnly) continue;

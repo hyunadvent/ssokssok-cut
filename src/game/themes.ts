@@ -1,5 +1,5 @@
 /** 양옆 소품 장식 종류 */
-export type Decor = "awning" | "poster" | "balloon" | "sale" | "sign";
+export type Decor = "awning" | "poster" | "balloon" | "sale" | "sign" | "bridge" | "court" | "rebirth";
 
 /** 테마 줄 정의. 배경·NPC 복장 색·대사가 테마마다 바뀐다. 기본 2종 외에는 코인으로 해금하는 수집 요소. */
 export interface Theme {
@@ -98,6 +98,75 @@ export const THEMES: Theme[] = [
     protests: ["저기요, 저도 급해요!", "다들 급한 거 똑같아요!", "참는 중이거든요?", "새치기는 반칙이에요!"],
   },
 ];
+
+/**
+ * 저승(2스테이지) 줄. 상점·해금 대상이 아니라 THEMES(1스테이지 줄 목록)와 따로 둔다.
+ * topColors는 영혼 수의(壽衣)·도포 색: 흰 삼베·잿빛·옅은 옥색 위주
+ */
+export const UNDERWORLD_THEMES: Theme[] = [
+  {
+    id: "styx",
+    name: "삼도천 다리",
+    price: 0,
+    decor: "bridge",
+    arrivalTitle: "강을 건넜어요!",
+    arrivalGoods: "뱃삯 노잣돈 아낌",
+    sky: 0x1a1838,
+    ground: 0x3a3450,
+    sidewalk: 0x2a2840,
+    propColors: [0xd94a3a, 0xffb85c, 0x6b5a8a, 0x2e2a48],
+    accent: 0x8fe3c0,
+    topColors: [0xf4f1e8, 0xe8e4d8, 0xdcd8cc, 0xc9d6d2, 0xeae6f2, 0xf0ece0, 0xd6dfe6, 0xe4e0ec, 0xfaf8f0, 0xcfd8d4],
+    protests: ["산 사람 냄새… 아니, 새치기 냄새!", "삼도천은 순서대로 건너요!", "저도 백 년 기다렸어요!", "노잣돈도 안 낸 주제에!"],
+  },
+  {
+    id: "yeomra",
+    name: "염라 심판정",
+    price: 0,
+    decor: "court",
+    arrivalTitle: "심판을 받았어요!",
+    arrivalGoods: "명부에서 죄 하나 지움",
+    sky: 0x2a1020,
+    ground: 0x4a2a30,
+    sidewalk: 0x3a2028,
+    propColors: [0xc0283a, 0xe8b04a, 0x2a1a22, 0x7a2030],
+    accent: 0xffc85a,
+    topColors: [0xf4f1e8, 0xe6e0d2, 0xd8d0c4, 0xeee6dc, 0xf2ece4, 0xdcd4c8, 0xe8e2ea, 0xfaf6ee, 0xd0ccc4, 0xece4d8],
+    protests: ["염라대왕님, 저 사람 새치기해요!", "명부에 다 적힌다고요!", "죄 하나 더 늘었네요!", "심판 앞에서 새치기라니!"],
+  },
+  {
+    id: "rebirth",
+    name: "환생 접수처",
+    price: 0,
+    decor: "rebirth",
+    arrivalTitle: "환생 번호표 받았어요!",
+    arrivalGoods: "다음 생 급행 환생",
+    sky: 0x14283a,
+    ground: 0x2a4050,
+    sidewalk: 0x203646,
+    propColors: [0x5ad0c8, 0xf6d36a, 0xb48cf0, 0xff8fa8],
+    accent: 0x7af0d8,
+    topColors: [0xf4f1e8, 0xe2ecea, 0xd6e4e6, 0xeef2ec, 0xe8e6f2, 0xfaf8f0, 0xd8e2dc, 0xe4ecf0, 0xdcd8e8, 0xf0f4ee],
+    protests: ["번호표 뽑고 기다려요!", "다음 생도 줄 서야 해요!", "환생 순서는 지켜요!", "벌써 세 번째 기다리는 중이에요!"],
+  },
+];
+
+/** 모든 줄(1·2스테이지) */
+export const ALL_THEMES: Theme[] = [...THEMES, ...UNDERWORLD_THEMES];
+
+export function themeById(id: string): Theme | undefined {
+  return ALL_THEMES.find((t) => t.id === id);
+}
+
+/** 저승 줄인지(배경·인물을 저승 모양으로 그린다) */
+export function isUnderworldTheme(t: Theme): boolean {
+  return UNDERWORLD_THEMES.includes(t);
+}
+
+/** 우는 귀신에게 들켰을 때 */
+export const GHOST_LINES = ["흑… 다 봤어요", "흐윽… 거기 제 자리예요…", "울고 있다고 못 보는 줄 알았죠?"];
+/** 보통 틈에 미끄러져 들어가다 들켰을 때 */
+export const SLIDE_LINES = ["어딜 미끄러져 들어와!", "발목 잡았다!", "미끄러지면 모를 줄 알았어요?"];
 
 /** 들킨 상대 묘사(결과 화면 요약 문장용) */
 export const PERSONAS = ["아저씨", "학생", "아주머니", "직장인", "할머니", "대학생", "언니", "형"];

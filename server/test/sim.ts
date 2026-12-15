@@ -3,6 +3,7 @@
 import { Game, type Side } from "../../src/game/Game";
 import { abilityOptions } from "../../src/state/abilities";
 import { checkRun, applyOp, defaultProfile, type RunStats } from "../../src/state/model";
+import type { StageId } from "../../src/game/stages";
 
 export interface SimResult {
   stats: RunStats;
@@ -15,8 +16,8 @@ export interface SimResult {
  * 잘하는 사람처럼 친다: 틈이 열리고 react초 뒤에 판정자가 보지 않는 쪽으로 들어가고, 질주 중에는 tapsPerSec번 연타한다.
  * 스킬은 준비되면 바로 쓴다. 들켜도(애교 없음) 이어하기로 seconds초까지 계속 친다
  */
-export function simulate(character: string, seed: number, seconds = 240, react = 0.1, tapsPerSec = 20): SimResult {
-  const g = new Game({ ...abilityOptions(character), seed });
+export function simulate(character: string, seed: number, seconds = 240, react = 0.1, tapsPerSec = 20, stage: StageId = "queue", tutorial = false): SimResult {
+  const g = new Game({ ...abilityOptions(character), seed, stage, tutorialStages: tutorial ? ["underworld"] : [] });
   const rushes: Record<string, number> = {};
   let shoves = 0;
   g.on((e) => {
@@ -29,6 +30,12 @@ export function simulate(character: string, seed: number, seconds = 240, react =
   let side: Side = "left";
   while (g.playTime < seconds) {
     g.update(dt);
+    // 1000명을 넘기면 연출 없이 바로 다음 세계로(실제 게임은 3.2초 전환 뒤 카운트다운)
+    if (g.phase === "stageClear") {
+      g.enterNextStage();
+      g.start();
+      continue;
+    }
     if (g.phase === "over") {
       if (!g.revived && g.revive()) continue;
       // 한 번 이어한 뒤 또 들키면 새 판처럼 계속 돌리지 않고 여기서 끝낸다
@@ -51,6 +58,11 @@ export function simulate(character: string, seed: number, seconds = 240, react =
     if (g.opts.skill === "shove" && g.skillReady && g.tapBoth()) continue;
     const target = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
     if (!target || target.age < react) continue;
+    // 귀신 틈은 좌우로 들어가면 들킨다: 가운데로 미끄러진다
+    if (target.kind === "ghost") {
+      g.tapCenter();
+      continue;
+    }
     const judge = g.persons.get(target.slot - 1);
     const look = judge && !judge.phone ? judge.gaze : "front";
     const turning = judge && judge.nextGaze != null && judge.nextGaze !== judge.gaze;
@@ -68,6 +80,8 @@ export function simulate(character: string, seed: number, seconds = 240, react =
     rainbowRushes: g.rainbowRushes,
     perks: g.perks,
     character,
+    startStage: g.startStage,
+    stageCounts: g.allStageCounts,
   };
   return { stats, shoves, rushes, maxStreak: g.maxStreak };
 }
@@ -78,6 +92,15 @@ export function serverVerdict(stats: RunStats, owned = true): string | null {
   if (owned && stats.character && !p.unlocked.includes(stats.character)) p.unlocked.push(stats.character);
   const r = applyOp(p, { t: "run", ...stats });
   return r.ok ? null : r.reason;
+}
+
+/** 판 결과 하나를 프로필에 넣어 본다(스테이지 해금·최고 기록 확인용) */
+export function applyRun(stats: RunStats, setup: { unlockedStages?: string[]; bestCount?: number } = {}) {
+  const p = defaultProfile();
+  if (setup.unlockedStages) p.unlockedStages = setup.unlockedStages as typeof p.unlockedStages;
+  if (setup.bestCount) p.bestCount = setup.bestCount;
+  const r = applyOp(p, { t: "run", ...stats });
+  return { ok: r.ok, reason: r.ok ? null : r.reason, coins: p.coins, unlockedStages: [...p.unlockedStages], stageBest: { ...p.stageBest } };
 }
 
 /** 두목 어깨빵 한 번만 써 본다(withGap이면 앞에 틈이 열린 뒤, 아니면 틈이 하나도 없을 때) */
