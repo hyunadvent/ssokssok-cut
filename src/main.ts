@@ -708,7 +708,11 @@ async function showResult() {
 function openShare(score: number, title: string, summary: string) {
   const scene = world.snapshot(720, SHARE_SCENE_H);
   const image = drawShareCard({ theme: game.theme, count: game.count, score, title, summary, crowd: game.crowd, daily: mode === "daily", scene });
-  const text = `[쏙쏙 새치기] ${summary}. 칭호는 ‘${title}’! 나보다 많이 새치기할 수 있어?`;
+  // 미리보기 이미지는 고정이라 점수·기록은 문구에 담는다
+  const head = `[쏙쏙 새치기${mode === "daily" ? " · 오늘의 줄" : ""}] ${fmt(score)}점 · ${fmt(game.count)}명 새치기 · Perfect ${fmt(game.perfects)}회`;
+  const text = `${head}
+${summary}
+칭호는 ‘${title}’! 나보다 많이 새치기할 수 있어?`;
   track("share_open", { count: game.count });
   ui.shareSheet({
     image,

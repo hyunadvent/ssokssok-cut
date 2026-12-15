@@ -51,6 +51,9 @@ export const PROMOTIONS = {
 /** 공유 링크가 열 딥링크 */
 export const SHARE_PATH = "intoss://ssokssok-cut";
 
+/** 공유 링크 미리보기(OG) 이미지. 1200×600, GitHub Pages(public/og-image.jpg)에서 받는다. 토스앱 Android 5.240.0·iOS 5.239.0 이상에서만 붙는다 */
+export const SHARE_OG_IMAGE = "https://hyunadvent.github.io/ssokssok-cut/og-image.jpg";
+
 async function safe<T>(fn: () => Promise<T> | T, fallback: T): Promise<T> {
   try {
     return await fn();
@@ -284,12 +287,12 @@ function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
 export type ShareResult = "shared" | "copied" | "failed";
 
 /**
- * 결과 문구 + 앱 링크를 공유한다. 토스 공유 시트 → 기기 기본 공유(navigator.share) → 클립보드 복사 순으로 시도한다.
+ * 결과 문구 + 앱 링크(고정 미리보기 이미지가 붙음)를 공유한다. 점수·기록은 문구에 담는다. 토스 공유 시트 → 기기 기본 공유(navigator.share) → 클립보드 복사 순으로 시도한다.
  * 공유 링크 만들기가 늦거나 실패하면 링크 없이 문구만 보낸다.
  */
 export async function shareMessage(text: string): Promise<ShareResult> {
   const link = await within(
-    safe(() => Share.createLink({ path: SHARE_PATH }), ""),
+    safe(() => Share.createLink({ path: SHARE_PATH, ogImageUrl: SHARE_OG_IMAGE }), ""),
     2500,
     "",
   );
