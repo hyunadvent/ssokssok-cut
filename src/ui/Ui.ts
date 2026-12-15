@@ -1042,11 +1042,8 @@ export class Ui {
             profile.unlockedStages.includes("underworld")
               ? `<h3 class="rules-sub">저승에서는</h3>
           <ol class="rules-list">
-            <li><span class="rule-ico">${RULE_ICONS.look}</span><div><b>우는 귀신 뒤 틈은 가운데 버튼</b><p>울고 있어도 좌우는 다 봐요. 가운데 버튼으로 발밑을 미끄러져 지나가요.</p></div></li>
-            <li><span class="rule-ico">${RULE_ICONS.tap}</span><div><b>보통 틈은 지금처럼 좌우로</b><p>보통 틈에서 가운데를 누르면 발목을 잡혀요.</p></div></li>
             <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>호롱불을 들여다보는 영혼은 안전해요</b><p>초록으로 빛나면 좌우 어느 쪽이든 들어가요.</p></div></li>
-          </ol>
-          <label class="tut-off rules-tut"><input type="checkbox" data-to-uw ${isTutorialOff("underworld") ? "checked" : ""} /><span>저승 튜토리얼 끄기</span></label>`
+          </ol>`
               : ""
           }
           <button class="btn" data-ok></button>

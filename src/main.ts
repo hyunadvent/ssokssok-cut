@@ -8,7 +8,7 @@ import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfi
 import { act, initSync, onSynced } from "./state/sync";
 import { THEMES } from "./game/themes";
 import { nextTitle, nextUnderworldTitle, titleBonusPct, titleFor, underworldTitleFor } from "./state/titles";
-import { type StageDef } from "./game/stages";
+import { stageDef, type StageDef, type StageId } from "./game/stages";
 import { runCoins } from "./state/model";
 import { bgm, isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
 import { isTutorialOff, setTutorialOff } from "./state/tutorial";
@@ -451,7 +451,7 @@ function updateStageTransition(dt: number) {
     const to = stx.to;
     stx = null;
     // 새 세계: 튜토리얼 안내 → 짧은 카운트다운(1초) 뒤 시작
-    const tut = !isTutorialOff(to.id);
+    const tut = stageTutorial(to.id);
     world.setHints(tut);
     ui.showTutorial(tut && game.inTutorial, to.id);
     startCountdown(1);
@@ -584,6 +584,12 @@ function showTitle() {
   });
 }
 
+/** 이 세계에서 튜토리얼 안내를 할지. 저승은 따로 가르칠 규칙(tutorialCuts)이 있을 때만 */
+function stageTutorial(st: StageId): boolean {
+  if (isTutorialOff(st)) return false;
+  return st === "queue" || stageDef(st).rules.tutorialCuts > 0;
+}
+
 function startPlay() {
   bgm.stop(0.9); // 처음 화면 곡을 서서히 줄인다(게임 곡은 카운트다운이 끝나면 시작)
   ui.closeScreen();
@@ -594,9 +600,10 @@ function startPlay() {
   ui.speedLines(false);
   ui.showHud(true);
   const st = game.stage.id;
-  world.setHints(!isTutorialOff(st));
+  const tut = stageTutorial(st);
+  world.setHints(tut);
   tutCuts = 0;
-  ui.showTutorial(!isTutorialOff(st), st); // 처음 틈들을 안내하는 동안 남긴다
+  ui.showTutorial(tut, st); // 처음 틈들을 안내하는 동안 남긴다
   preloadAd(AD_IDS.rewardedContinue);
   preloadAd(AD_IDS.rewardedDouble);
   track("game_start", { character: profile.selected, mode, items: profile.phoneItems });

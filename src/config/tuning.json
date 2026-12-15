@@ -40,7 +40,7 @@
   "stageTransitionSec": 3.2,
   "stages": {
     "queue": { "diffFrom": 0, "diffStart": 0, "tutorialCuts": 0, "pickpocket": true, "ghostChance": [0, 0], "ghostFromCount": 0, "ghostKeys": [0, 300], "perkLevelCap": 2 },
-    "underworld": { "diffFrom": 7, "diffStart": 500, "tutorialCuts": 6, "pickpocket": false, "ghostChance": [0.18, 0.28], "ghostFromCount": 2, "ghostKeys": [0, 300], "perkLevelCap": 3 }
+    "underworld": { "diffFrom": 7, "diffStart": 500, "tutorialCuts": 0, "pickpocket": false, "ghostChance": [0, 0], "ghostFromCount": 2, "ghostKeys": [0, 300], "perkLevelCap": 3 }
   },
   "$ghost": "우는 귀신: ghostFromCount명 이후 새 틈의 판정자가 초록(호롱불)이 아니면 ghostChance(stageCount가 ghostKeys 사이면 보간) 확률로 우는 귀신이 된다. 귀신 틈은 가운데(슬라이딩)로만 지나갈 수 있다. 같은 귀신 틈이 ghostMaxInRow번 넘게 연달아 나오지 않는다",
   "ghostMaxInRow": 2,

@@ -44,7 +44,8 @@ export const STAGES: StageDef[] = [
     name: "저승",
     subtitle: "빠른 환생을 위한 영혼 줄",
     themes: ["styx", "yeomra", "rebirth"],
-    centerAction: "slide",
+    // 우는 귀신·가운데 슬라이딩은 일단 뺐다(규칙의 ghostChance 0, tutorialCuts 0과 함께 되살린다)
+    centerAction: "none",
     perks: [...COMMON, "spare", "mist"],
     playable: true,
     rules: stageRules("underworld"),
