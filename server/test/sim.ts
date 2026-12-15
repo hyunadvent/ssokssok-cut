@@ -117,6 +117,25 @@ export function streakAfterRush() {
   return { during, ended, streak: g.perfectStreak, mult: g.mult };
 }
 
+/** 건달 어깨빵: 틈이 막 생겼을 때 쓰면 Perfect, 늦으면 Perfect 아님. 쓰고 나면 남은 틈이 모두 사라진다 */
+export function thugShovePerfect(seed: number) {
+  const at = (age: number) => {
+    const g = new Game({ ...abilityOptions("thug"), seed });
+    g.start();
+    for (let i = 0; i < 600 && !g.gaps.length; i++) g.update(1 / 60);
+    // 뒤쪽에 틈 하나를 더 둔다(어깨빵 뒤 남은 틈이 사라지는지 보려고)
+    const first = g.gaps[0];
+    if (first) g.gaps.push({ ...first, id: 9999, slot: first.slot + 3, age: 1 });
+    const ahead = g.gaps.filter((x) => x.slot > g.playerSlot).length;
+    const near = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
+    if (near) near.age = age;
+    g.skillCharge = g.skillChargeMax;
+    const ok = g.tapBoth();
+    return { ok, ahead, perfects: g.perfects, streak: g.perfectStreak, gapsLeft: g.gaps.length };
+  };
+  return { fresh: at(0.05), late: at(5) };
+}
+
 /** 건달 어깨빵은 앞에 틈이 없으면 쓰지 못한다(두목과 비교) */
 export function thugShoveNoGap(seed: number) {
   const g = new Game({ ...abilityOptions("thug"), seed });

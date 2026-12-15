@@ -1874,3 +1874,8 @@ body {
   color: #b7791f;
   word-break: keep-all;
 }
+
+/* 결과 화면: 소매치기에게 빼앗긴 코인 */
+.stat .stat-bonus.stolen {
+  color: var(--color-danger);
+}

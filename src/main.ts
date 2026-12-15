@@ -64,9 +64,15 @@ let dailyInfo: DailyInfo | null = null;
 
 /** 이번 판을 시작한 캐릭터(판 도중 선택이 바뀌어도 결과는 이 캐릭터로 보낸다) */
 let runCharacter = profile.selected;
+/** 이번 판 소매치기에게 빼앗긴 코인(결과 화면에 빼서 보여 준다) */
+let runStolen = 0;
+/** 이번 판에 스테이지 해금 힌트를 띄웠는지 */
+let stageHintShown = false;
 
 function newGame() {
   runCharacter = profile.selected;
+  runStolen = 0;
+  stageHintShown = false;
   const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0 };
   game =
     mode === "daily" && dailyInfo
@@ -101,6 +107,11 @@ function setupGoals() {
 
 /** 목표 인원을 넘었는지 본다(새치기·질주·어깨빵 뒤) */
 function checkGoals() {
+  // 700명을 넘기면 한 번: 1000명에서 다음 세계가 열린다는 힌트(이미 1000명을 넘겨 본 사람에게는 띄우지 않는다)
+  if (!stageHintShown && game.count >= TUNING.stageHintCount && profile.bestCount < TUNING.stageUnlockCount) {
+    stageHintShown = true;
+    ui.flashBanner(`${fmt(TUNING.stageUnlockCount)}명을 넘기면 새로운 세계가 열려요`, 2600, `앞으로 ${fmt(TUNING.stageUnlockCount - game.count)}명!`);
+  }
   for (const g of goals) {
     if (g.done || game.count < g.count) continue;
     g.done = true;
@@ -175,6 +186,7 @@ function onGameEvent(e: GameEvent) {
       // 코인은 model.ts의 pickpocket 작업이 지금 가진 코인으로 다시 계산한다(서버도 같은 규칙으로 확정)
       const r = act({ t: "pickpocket" });
       const stolen = r.ok ? -r.coins : 0;
+      runStolen += stolen;
       haptic("error");
       sfx.ignored();
       const at = world.restScreen(1.75);
@@ -258,12 +270,12 @@ function onGameEvent(e: GameEvent) {
       haptic("confetti");
       sfx.rushStart();
       // 문구는 띄우지 않는다: 앞에 줄 선 사람들 얼굴을 가린다. 돌진 연출·소리·진동으로만 알린다
-      if (e.boss) {
-        // 두목 어깨빵은 Perfect 새치기로 친다: 착지한 머리 위에 Perfect만 짧게
+      if (e.perfect) {
+        // 두목 어깨빵(늘)과 틈이 생긴 직후의 건달 어깨빵은 Perfect 새치기로 친다: 착지한 머리 위에 Perfect만 짧게
         const land = world.restScreen(1.75);
         sfx.perfect(game.perfectStreak);
         if (TUNING.comboSteps.some((c) => c.streak === game.perfectStreak)) sfx.combo();
-        ui.floatText("Perfect!", land.x, land.y, "perfect");
+        ui.floatText(game.perfectStreak >= 2 ? `Perfect! ${game.perfectStreak}` : "Perfect!", land.x, land.y, "perfect");
         hitstopT = Math.max(hitstopT, TUNING.hitstopSec);
         lastMult = e.mult ?? lastMult;
       }
@@ -658,6 +670,7 @@ async function showResult() {
     best,
     prevBest,
     coins,
+    stolen: runStolen,
     titleBonus,
     canDouble: coins > 0 && isAdReady(AD_IDS.rewardedDouble),
     onDouble: async () => {

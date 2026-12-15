@@ -93,7 +93,7 @@ export type GameEvent =
   | { type: "skillReady"; skill: SkillKind }
   | { type: "skillCancel"; skill: SkillKind }
   /** 건달 '어깨빵': 다음 틈까지 앞사람들을 날리고 들어간다 */
-  /** 어깨빵. boss면 건달두목: 틈과 상관없이 앞사람 bossShoveCount명을 날리고 Perfect로 친다 */
+  /** 어깨빵. 건달은 틈이 생긴 직후에 쓰면 Perfect. boss면 건달두목: 틈과 상관없이 앞사람 bossShoveCount명을 날리고 늘 Perfect로 친다 */
   | { type: "skillShove"; passed: Person[]; fromSlot: number; toSlot: number; gained: number; boss?: boolean; perfect?: boolean; mult?: number }
   /** 마법사 '파랑새 마법': 이동한 쪽으로 새가 날아가고, 앞사람들이 그쪽으로 고개를 돌린다 */
   | { type: "skillBird"; side: Side; turned: Person[] }
@@ -377,9 +377,9 @@ export class Game {
       candidates.push(s);
     }
     if (!candidates.length) return;
-    // 앞에 틈이 없으면 가장 가까운 자리, 뒤에 덧붙일 때는 가까운 쪽 가중
+    // 앞에 틈이 없으면 gapSlotRange 안에서 고르게 무작위(늘 바로 앞에만 생기지 않게), 뒤에 덧붙일 때는 가까운 쪽 가중
     candidates.sort((a, b) => a - b);
-    const s = slots.length ? candidates[Math.min(candidates.length - 1, Math.floor(this.rng.next() ** 1.6 * candidates.length))] : candidates[0];
+    const s = slots.length ? candidates[Math.min(candidates.length - 1, Math.floor(this.rng.next() ** 1.6 * candidates.length))] : candidates[Math.floor(this.rng.next() * candidates.length)];
 
     // 줄이 앞으로 당겨지면서 틈이 생긴다: s 이상을 한 칸 앞으로
     this.shiftRange(s, Number.POSITIVE_INFINITY, 1);
@@ -445,7 +445,8 @@ export class Game {
     const p = this.playerSlot;
     const target = this.gaps.filter((g) => g.slot > p).sort((a, b) => a.slot - b.slot)[0];
     if (!target) return false;
-    // 판정 없이 틈까지 앞사람들을 밀쳐 날리고 들어간다
+    // 판정 없이 틈까지 앞사람들을 밀쳐 날리고 들어간다. 틈이 생긴 직후(perfectWindow 안)에 쓰면 Perfect로 친다
+    const perfect = target.age <= this.perfectWindow;
     const passed: Person[] = [];
     for (let s = p + 1; s < target.slot; s++) {
       const per = this.persons.get(s);
@@ -454,8 +455,15 @@ export class Game {
         this.persons.delete(s);
       }
     }
-    this.gaps = this.gaps.filter((g) => g !== target && g.slot > target.slot);
+    // 들어간 틈 말고 남은 틈은 모두 없앤다: 새로 생기는 틈으로 Perfect를 바로 이어 갈 수 있게
+    this.gaps = [];
     const n = Math.max(1, passed.length);
+    if (perfect) {
+      this.perfectStreak++;
+      this.perfects++;
+      this.maxStreak = Math.max(this.maxStreak, this.perfectStreak);
+      this.mult = comboMultiplier(this.perfectStreak);
+    }
     const gained = n * this.mult;
     this.score += gained;
     this.count += n;
@@ -468,9 +476,10 @@ export class Game {
     this.nunchiActive = true;
     this.moveT = TUNING.moveSec;
     this.fillAhead();
-    this.emit({ type: "skillShove", passed, fromSlot: p, toSlot: target.slot, gained });
+    this.emit({ type: "skillShove", passed, fromSlot: p, toSlot: target.slot, gained, perfect, mult: this.mult });
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
     if (target.golden) this.startRush();
+    else if (perfect) this.perfectRushCheck();
     return true;
   }
 

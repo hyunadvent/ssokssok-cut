@@ -735,6 +735,8 @@ export class Ui {
     /** 이번 판 전까지의 최고 점수 */
     prevBest: number;
     coins: number;
+    /** 이번 판 소매치기에게 빼앗긴 코인(0이면 표시하지 않음) */
+    stolen: number;
     /** 리워드 광고로 이번 판 코인을 한 번 더 받을 수 있는지 */
     canDouble: boolean;
     /** 광고를 끝까지 보고 지급되면 true */
@@ -767,7 +769,7 @@ export class Ui {
           <div class="stats three">
             <div class="stat"><b data-count></b><span>새치기</span></div>
             <div class="stat"><b data-perf></b><span>Perfect</span></div>
-            <div class="stat"><b data-coins></b><span>받은 코인</span>${opts.titleBonus && opts.titleBonus.coins > 0 ? `<em class="stat-bonus">칭호 보너스 +${fmt(opts.titleBonus.coins)}</em>` : ""}</div>
+            <div class="stat"><b data-coins></b><span>받은 코인</span>${opts.titleBonus && opts.titleBonus.coins > 0 ? `<em class="stat-bonus">칭호 보너스 +${fmt(opts.titleBonus.coins)}</em>` : ""}${opts.stolen > 0 ? `<em class="stat-bonus stolen">소매치기 -${fmt(opts.stolen)}</em>` : ""}</div>
           </div>
           ${opts.titleBonus ? '<div class="title-bonus" data-tb></div>' : ""}
           <div class="summary" data-sum></div>
