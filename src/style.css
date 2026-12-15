@@ -766,6 +766,13 @@ body {
   transform-origin: left center;
 }
 
+/* 소매치기에게 코인을 빼앗김: 빨간 글자 */
+.float.stolen {
+  color: #ff5a6a;
+  -webkit-text-stroke: 5px #3a0a10;
+  word-break: keep-all;
+  white-space: nowrap;
+}
 .float.broken {
   color: #ffd0d4;
   font-size: var(--font-size-subtitle);
@@ -1771,6 +1778,11 @@ body {
   line-height: 1;
   animation: perkChipIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
+.perk-chip.spent {
+  filter: grayscale(1);
+  opacity: 0.55;
+  animation: none;
+}
 .perk-chip small {
   position: absolute;
   right: -5px;
@@ -1861,4 +1873,9 @@ body {
   font-weight: 700;
   color: #b7791f;
   word-break: keep-all;
+}
+
+/* 결과 화면: 소매치기에게 빼앗긴 코인 */
+.stat .stat-bonus.stolen {
+  color: var(--color-danger);
 }

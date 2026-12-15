@@ -62,8 +62,18 @@ const COUNT_SEC = 3;
 let mode: "normal" | "daily" = "normal";
 let dailyInfo: DailyInfo | null = null;
 
+/** 이번 판을 시작한 캐릭터(판 도중 선택이 바뀌어도 결과는 이 캐릭터로 보낸다) */
+let runCharacter = profile.selected;
+/** 이번 판 소매치기에게 빼앗긴 코인(결과 화면에 빼서 보여 준다) */
+let runStolen = 0;
+/** 이번 판에 스테이지 해금 힌트를 띄웠는지 */
+let stageHintShown = false;
+
 function newGame() {
-  const base = { ...abilityOptions(profile.selected), phonePardon: profile.phoneItems > 0 };
+  runCharacter = profile.selected;
+  runStolen = 0;
+  stageHintShown = false;
+  const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0 };
   game =
     mode === "daily" && dailyInfo
       ? new Game({ ...base, seed: dailyInfo.seed, themeOrder: dailyInfo.themeOrder })
@@ -97,6 +107,11 @@ function setupGoals() {
 
 /** 목표 인원을 넘었는지 본다(새치기·질주·어깨빵 뒤) */
 function checkGoals() {
+  // 700명을 넘기면 한 번: 1000명에서 다음 세계가 열린다는 힌트(이미 1000명을 넘겨 본 사람에게는 띄우지 않는다)
+  if (!stageHintShown && game.count >= TUNING.stageHintCount && profile.bestCount < TUNING.stageUnlockCount) {
+    stageHintShown = true;
+    ui.flashBanner(`${fmt(TUNING.stageUnlockCount)}명을 넘기면 새로운 세계가 열려요`, 2600, `앞으로 ${fmt(TUNING.stageUnlockCount - game.count)}명!`);
+  }
   for (const g of goals) {
     if (g.done || game.count < g.count) continue;
     g.done = true;
@@ -157,6 +172,7 @@ function onGameEvent(e: GameEvent) {
       sfx.rushStart();
       bgm.setRush(true);
       if (e.kind === "combo") ui.showBanner(`Perfect ${game.comboRushStreak}연속! 황금 질주`, `${e.duration}초 동안 좌우를 마구 연타하세요!`, true, true);
+      else if (e.kind === "perfect") ui.showBanner(`퍼펙트맨! Perfect ${game.perfectManStreak}연속`, `${e.duration}초 황금 질주, 좌우를 마구 연타하세요!`, true, true);
       else if (e.kind === "rainbow") ui.showBanner("무지개 질주! 점수 2배", "좌우를 마구 연타하세요!", true, true, false, true);
       else ui.showBanner("황금 티켓! 질주 모드", "좌우를 마구 연타하세요!", true, true);
       ui.speedLines(true, e.kind === "rainbow");
@@ -166,6 +182,18 @@ function onGameEvent(e: GameEvent) {
       sfx.blast(game.rushCount);
       checkGoals();
       break;
+    case "pickpocket": {
+      // 코인은 model.ts의 pickpocket 작업이 지금 가진 코인으로 다시 계산한다(서버도 같은 규칙으로 확정)
+      const r = act({ t: "pickpocket" });
+      const stolen = r.ok ? -r.coins : 0;
+      runStolen += stolen;
+      haptic("error");
+      sfx.ignored();
+      const at = world.restScreen(1.75);
+      ui.floatText(stolen > 0 ? `소매치기! -${fmt(stolen)}코인` : "소매치기! 지갑이 비어 있었어요", at.x, Math.max(0.12, at.y - 0.12), "stolen");
+      track("pickpocket", { stolen, count: game.count });
+      break;
+    }
     case "rainbowTicket":
       // 문구 없이 소리·진동과 HUD 티켓 칸으로 알린다(앞사람을 가리지 않게)
       haptic("success");
@@ -221,6 +249,7 @@ function onGameEvent(e: GameEvent) {
         ui.floatText("🐼 판다 애교!", ps.x, ps.y - 0.12, "perfect");
       } else if (e.kind === "perk") {
         ui.floatText("💕 비상 애교!", ps.x, ps.y - 0.12, "perfect");
+        ui.updatePerks(game.perks, game.spentPerks); // 다 쓴 비상 애교는 흐리게 남긴다
       } else {
         act({ t: "itemUse" });
         ui.floatText("💕 애교부리기!", ps.x, ps.y - 0.12, "perfect");
@@ -241,7 +270,16 @@ function onGameEvent(e: GameEvent) {
       haptic("confetti");
       sfx.rushStart();
       // 문구는 띄우지 않는다: 앞에 줄 선 사람들 얼굴을 가린다. 돌진 연출·소리·진동으로만 알린다
-      track("skill", { kind: "shove", passed: e.passed.length });
+      if (e.perfect) {
+        // 두목 어깨빵(늘)과 틈이 생긴 직후의 건달 어깨빵은 Perfect 새치기로 친다: 착지한 머리 위에 Perfect만 짧게
+        const land = world.restScreen(1.75);
+        sfx.perfect(game.perfectStreak);
+        if (TUNING.comboSteps.some((c) => c.streak === game.perfectStreak)) sfx.combo();
+        ui.floatText(game.perfectStreak >= 2 ? `Perfect! ${game.perfectStreak}` : "Perfect!", land.x, land.y, "perfect");
+        hitstopT = Math.max(hitstopT, TUNING.hitstopSec);
+        lastMult = e.mult ?? lastMult;
+      }
+      track("skill", { kind: e.boss ? "bossShove" : "shove", passed: e.passed.length });
       checkGoals();
       break;
     }
@@ -258,7 +296,7 @@ function onGameEvent(e: GameEvent) {
       break;
     case "perkPick":
       ui.perkPick(e.side);
-      ui.updatePerks(game.perks);
+      ui.updatePerks(game.perks, game.spentPerks);
       if (e.perk) {
         haptic("confetti");
         sfx.milestone();
@@ -366,7 +404,7 @@ function showTitle() {
   screen = "title";
   titleShown.selected = profile.selected;
   titleShown.theme = profile.selectedTheme;
-  bgm.stop(0.3);
+  bgm.playTitle();
   mode = "normal";
   newGame();
   world.showcase("title");
@@ -460,6 +498,7 @@ async function startDaily() {
 }
 
 function startPlay() {
+  bgm.stop(0.9); // 처음 화면 곡을 서서히 줄인다(게임 곡은 카운트다운이 끝나면 시작)
   ui.closeScreen();
   newGame();
   world.showcase(null);
@@ -596,6 +635,7 @@ async function showResult() {
     perfects: game.perfects,
     rainbowRushes: game.rainbowRushes,
     perks: game.perks,
+    character: runCharacter,
   });
   const coins = run.ok ? run.coins : 0;
   const titleBonus = run.ok && bonusPct > 0 ? { name: prevTitle, pct: bonusPct, coins: coins - runCoins({ count: game.count }) } : null;
@@ -630,6 +670,7 @@ async function showResult() {
     best,
     prevBest,
     coins,
+    stolen: runStolen,
     titleBonus,
     canDouble: coins > 0 && isAdReady(AD_IDS.rewardedDouble),
     onDouble: async () => {
@@ -667,7 +708,11 @@ async function showResult() {
 function openShare(score: number, title: string, summary: string) {
   const scene = world.snapshot(720, SHARE_SCENE_H);
   const image = drawShareCard({ theme: game.theme, count: game.count, score, title, summary, crowd: game.crowd, daily: mode === "daily", scene });
-  const text = `[쏙쏙 새치기] ${summary}. 칭호는 ‘${title}’! 나보다 많이 새치기할 수 있어?`;
+  // 미리보기 이미지는 고정이라 점수·기록은 문구에 담는다
+  const head = `[쏙쏙 새치기${mode === "daily" ? " · 오늘의 줄" : ""}] ${fmt(score)}점 · ${fmt(game.count)}명 새치기 · Perfect ${fmt(game.perfects)}회`;
+  const text = `${head}
+${summary}
+칭호는 ‘${title}’! 나보다 많이 새치기할 수 있어?`;
   track("share_open", { count: game.count });
   ui.shareSheet({
     image,

@@ -1,0 +1,181 @@
+// 서버 테스트용 자동 플레이: 실제 게임 규칙(src/game/Game.ts)으로 캐릭터 능력을 써 가며 한 판을 돌리고,
+// 그 결과가 서버 검증(src/state/model.ts의 checkRun·applyOp)을 통과하는지 본다. esbuild로 묶어 run.mjs에서 부른다.
+import { Game, type Side } from "../../src/game/Game";
+import { abilityOptions } from "../../src/state/abilities";
+import { checkRun, applyOp, defaultProfile, type RunStats } from "../../src/state/model";
+
+export interface SimResult {
+  stats: RunStats;
+  shoves: number;
+  rushes: Record<string, number>;
+  maxStreak: number;
+}
+
+/**
+ * 잘하는 사람처럼 친다: 틈이 열리고 react초 뒤에 판정자가 보지 않는 쪽으로 들어가고, 질주 중에는 tapsPerSec번 연타한다.
+ * 스킬은 준비되면 바로 쓴다. 들켜도(애교 없음) 이어하기로 seconds초까지 계속 친다
+ */
+export function simulate(character: string, seed: number, seconds = 240, react = 0.1, tapsPerSec = 20): SimResult {
+  const g = new Game({ ...abilityOptions(character), seed });
+  const rushes: Record<string, number> = {};
+  let shoves = 0;
+  g.on((e) => {
+    if (e.type === "rushStart") rushes[e.kind] = (rushes[e.kind] ?? 0) + 1;
+    if (e.type === "skillShove") shoves++;
+  });
+  g.start();
+  const dt = 1 / 60;
+  let tapT = 0;
+  let side: Side = "left";
+  while (g.playTime < seconds) {
+    g.update(dt);
+    if (g.phase === "over") {
+      if (!g.revived && g.revive()) continue;
+      // 한 번 이어한 뒤 또 들키면 새 판처럼 계속 돌리지 않고 여기서 끝낸다
+      break;
+    }
+    if (g.phase === "rush") {
+      tapT += dt;
+      if (tapT >= 1 / tapsPerSec) {
+        tapT = 0;
+        side = side === "left" ? "right" : "left";
+        g.tap(side);
+      }
+      continue;
+    }
+    if (g.phase !== "playing") continue;
+    if (g.perkOffer) {
+      g.tap("left");
+      continue;
+    }
+    if (g.opts.skill === "shove" && g.skillReady && g.tapBoth()) continue;
+    const target = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
+    if (!target || target.age < react) continue;
+    const judge = g.persons.get(target.slot - 1);
+    const look = judge && !judge.phone ? judge.gaze : "front";
+    const turning = judge && judge.nextGaze != null && judge.nextGaze !== judge.gaze;
+    if (turning) continue; // 돌리는 중이면 다음 프레임에 본다
+    g.tap(look === "left" ? "right" : "left");
+  }
+  const stats: RunStats = {
+    mode: "normal",
+    score: Math.floor(g.score),
+    count: g.count,
+    rushCount: g.rushCount,
+    playTime: g.playTime,
+    linesCleared: g.linesCleared,
+    perfects: g.perfects,
+    rainbowRushes: g.rainbowRushes,
+    perks: g.perks,
+    character,
+  };
+  return { stats, shoves, rushes, maxStreak: g.maxStreak };
+}
+
+/** 서버가 그 판을 받아 주는지: 캐릭터를 가진 프로필로 applyOp까지 돌린다 */
+export function serverVerdict(stats: RunStats, owned = true): string | null {
+  const p = defaultProfile();
+  if (owned && stats.character && !p.unlocked.includes(stats.character)) p.unlocked.push(stats.character);
+  const r = applyOp(p, { t: "run", ...stats });
+  return r.ok ? null : r.reason;
+}
+
+/** 두목 어깨빵 한 번만 써 본다(withGap이면 앞에 틈이 열린 뒤, 아니면 틈이 하나도 없을 때) */
+export function bossShoveOnce(seed: number, withGap: boolean) {
+  const g = new Game({ ...abilityOptions("boss"), seed });
+  g.start();
+  for (let i = 0; i < 600 && (withGap ? !g.gaps.length : false); i++) g.update(1 / 60);
+  if (!withGap) g.gaps = [];
+  g.skillCharge = g.skillChargeMax;
+  const from = g.playerSlot;
+  const ok = g.tapBoth();
+  return { ok, count: g.count, perfects: g.perfects, streak: g.perfectStreak, moved: g.playerSlot - from, gaps: g.gaps.length };
+}
+
+/** 충전 횟수: 캐릭터별 skillChargeMax와, 그보다 한 번 적게 채웠을 때·다 채웠을 때 준비됐는지 */
+export function chargeInfo(character: string) {
+  const g = new Game({ ...abilityOptions(character), seed: 1 });
+  const max = g.skillChargeMax;
+  g.skillCharge = max - 1;
+  const readyBefore = g.skillReady;
+  g.skillCharge = max;
+  return { max, readyBefore, readyAt: g.skillReady };
+}
+
+/** 질주가 끝나면 Perfect 연속이 0으로 돌아가는지: 퍼펙트맨 4연속 질주를 끝까지 돌린 뒤의 연속 수와 배율 */
+export function streakAfterRush() {
+  const g = new Game({ ...abilityOptions("perfect"), seed: 2 });
+  g.start();
+  g.perfectStreak = 4;
+  (g as unknown as { perfectRushCheck(): void }).perfectRushCheck();
+  const during = { phase: g.phase, streak: g.perfectStreak };
+  let ended = false;
+  g.on((e) => {
+    if (e.type === "rushEnd") ended = true;
+  });
+  for (let i = 0; i < 600 && !ended; i++) g.update(1 / 60);
+  return { during, ended, streak: g.perfectStreak, mult: g.mult };
+}
+
+/** 건달 어깨빵: 틈이 막 생겼을 때 쓰면 Perfect, 늦으면 Perfect 아님. 쓰고 나면 남은 틈이 모두 사라진다 */
+export function thugShovePerfect(seed: number) {
+  const at = (age: number) => {
+    const g = new Game({ ...abilityOptions("thug"), seed });
+    g.start();
+    for (let i = 0; i < 600 && !g.gaps.length; i++) g.update(1 / 60);
+    // 뒤쪽에 틈 하나를 더 둔다(어깨빵 뒤 남은 틈이 사라지는지 보려고)
+    const first = g.gaps[0];
+    if (first) g.gaps.push({ ...first, id: 9999, slot: first.slot + 3, age: 1 });
+    const ahead = g.gaps.filter((x) => x.slot > g.playerSlot).length;
+    const near = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
+    if (near) near.age = age;
+    g.skillCharge = g.skillChargeMax;
+    const ok = g.tapBoth();
+    return { ok, ahead, perfects: g.perfects, streak: g.perfectStreak, gapsLeft: g.gaps.length };
+  };
+  return { fresh: at(0.05), late: at(5) };
+}
+
+/** 건달 어깨빵은 앞에 틈이 없으면 쓰지 못한다(두목과 비교) */
+export function thugShoveNoGap(seed: number) {
+  const g = new Game({ ...abilityOptions("thug"), seed });
+  g.start();
+  g.gaps = [];
+  g.skillCharge = g.skillChargeMax;
+  return g.tapBoth();
+}
+
+/** 퍼펙트맨 질주와 콤보 질주가 겹칠 때: streak번째 Perfect에서 시작한 질주(종류·길이·횟수) */
+export function perfectOverlap() {
+  const at = (streak: number) => {
+    const g = new Game({ ...abilityOptions("perfect"), seed: 3 });
+    g.start();
+    const starts: { kind: string; duration: number }[] = [];
+    g.on((e) => {
+      if (e.type === "rushStart") starts.push({ kind: e.kind, duration: e.duration });
+    });
+    g.perfectStreak = streak;
+    (g as unknown as { perfectRushCheck(): void }).perfectRushCheck();
+    return { count: starts.length, kind: starts[0]?.kind, duration: starts[0]?.duration };
+  };
+  return { at4: at(4), at5: at(5), at20: at(20) };
+}
+
+/** 콤보 달인 특전을 받은 퍼펙트맨: 퍼펙트맨 질주 기준이 3으로 줄어드는지와, 3·4연속에서 시작한 질주 종류 */
+export function perfectManWithComboPerk() {
+  const at = (streak: number) => {
+    const g = new Game({ ...abilityOptions("perfect"), seed: 4 });
+    g.start();
+    g.perks = ["combo"];
+    const starts: string[] = [];
+    g.on((e) => {
+      if (e.type === "rushStart") starts.push(e.kind);
+    });
+    g.perfectStreak = streak;
+    (g as unknown as { perfectRushCheck(): void }).perfectRushCheck();
+    return { need: g.perfectManStreak, kind: starts[0] ?? null };
+  };
+  return { at3: at(3), at4: at(4) };
+}
+
+export { checkRun };

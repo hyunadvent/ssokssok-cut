@@ -2,7 +2,7 @@ import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
 import helpIcon from "../assets/icons/help.svg?raw";
 import shoveIcon from "../assets/icons/skill-shove.svg?raw";
-import { SKILL_NAMES, type SkillKind, type Game, type Side } from "../game/Game";
+import { type SkillKind, type Game, type Side } from "../game/Game";
 
 /** 버튼으로 쓰는 스킬의 아이콘. 새 스킬 캐릭터는 여기에 아이콘을 넣으면 같은 버튼을 쓴다 */
 const SKILL_ICONS: Partial<Record<SkillKind, string>> = { shove: shoveIcon };
@@ -171,7 +171,8 @@ export class Ui {
   private updateSkill(g: Game) {
     const skill = g.opts.skill;
     const ready = g.skillReady && (g.phase === "playing" || g.phase === "rush");
-    const hasGap = g.gaps.some((x) => x.slot > g.playerSlot);
+    // 앞에 틈이 있는지(두목 어깨빵은 틈이 없어도 쓸 수 있어 늘 있는 것으로 본다)
+    const hasGap = g.opts.bossShove || g.gaps.some((x) => x.slot > g.playerSlot);
     const picking = !!g.perkOffer;
     const key = skill ? `${skill}:${g.skillCharge}:${ready}:${g.phase}:${hasGap}:${picking}` : "";
     if (key === this.skillKey) return;
@@ -182,7 +183,7 @@ export class Ui {
       return;
     }
     const max = g.skillChargeMax;
-    this.skillName.textContent = SKILL_NAMES[skill];
+    this.skillName.textContent = g.skillName;
     this.skillPips.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < Math.min(max, g.skillCharge) ? "on" : ""}"></i>`).join("");
     this.skillEl.classList.toggle("ready", ready);
     // 특전을 고르는 동안은 카드와 겹치지 않게 스킬 버튼·안내를 숨긴다
@@ -198,7 +199,7 @@ export class Ui {
     if (btn && this.skillBtn.dataset.kind !== skill) {
       this.skillBtn.dataset.kind = skill;
       this.skillBtn.innerHTML = icon!;
-      this.skillBtn.setAttribute("aria-label", `${SKILL_NAMES[skill]} 쓰기`);
+      this.skillBtn.setAttribute("aria-label", `${g.skillName} 쓰기`);
     }
     // 앞에 틈이 없으면 눌러도 쓸 수 없어 흐리게 보인다
     this.skillBtn.classList.toggle("wait", btn && !hasGap);
@@ -345,6 +346,8 @@ export class Ui {
    *  카드는 터치를 받지 않는다(pointer-events: none) → 화면 왼쪽·오른쪽 절반 터치가 그대로 고르기가 된다 */
   perkOffer(offer: PerkId[], owned: readonly PerkId[], duration: number) {
     this.perkEl?.remove();
+    // 앞서 고른 카드가 사라지는 연출(0.45초) 중이면 바로 치운다: 두 장짜리 화면이 겹쳐 두 번 뜬 것처럼 보이지 않게
+    for (const old of this.root.querySelectorAll(".perk-pick")) old.remove();
     const card = (id: PerkId, cls: string, key: string) => {
       const d = perkDef(id);
       const lv = perkLevel(owned, id);
@@ -381,14 +384,16 @@ export class Ui {
     setTimeout(() => el.remove(), 450);
   }
 
-  /** HUD의 특전 칸: 고른 특전 아이콘과 단계 */
-  updatePerks(perks: readonly PerkId[]) {
+  /** HUD의 특전 칸: 고른 특전 아이콘과 단계. 다 쓴 특전(비상 애교)은 흐리게 남긴다 */
+  updatePerks(perks: readonly PerkId[], spent: readonly PerkId[] = []) {
     const ids = [...new Set(perks)];
     this.perkChips.hidden = !ids.length;
     this.perkChips.innerHTML = ids
       .map((id) => {
         const lv = perkLevel(perks, id);
-        return `<span class="perk-chip" style="--tint:${perkDef(id).tint}" title="${perkDef(id).name}"><span class="tf">${perkDef(id).icon}</span>${lv > 1 ? `<small>${lv}</small>` : ""}</span>`;
+        const used = spent.includes(id);
+        const name = used ? `${perkDef(id).name}(다 씀)` : perkDef(id).name;
+        return `<span class="perk-chip${used ? " spent" : ""}" style="--tint:${perkDef(id).tint}" title="${name}" aria-label="${name}"><span class="tf">${perkDef(id).icon}</span>${lv > 1 ? `<small>${lv}</small>` : ""}</span>`;
       })
       .join("");
   }
@@ -730,6 +735,8 @@ export class Ui {
     /** 이번 판 전까지의 최고 점수 */
     prevBest: number;
     coins: number;
+    /** 이번 판 소매치기에게 빼앗긴 코인(0이면 표시하지 않음) */
+    stolen: number;
     /** 리워드 광고로 이번 판 코인을 한 번 더 받을 수 있는지 */
     canDouble: boolean;
     /** 광고를 끝까지 보고 지급되면 true */
@@ -762,7 +769,7 @@ export class Ui {
           <div class="stats three">
             <div class="stat"><b data-count></b><span>새치기</span></div>
             <div class="stat"><b data-perf></b><span>Perfect</span></div>
-            <div class="stat"><b data-coins></b><span>받은 코인</span>${opts.titleBonus && opts.titleBonus.coins > 0 ? `<em class="stat-bonus">칭호 보너스 +${fmt(opts.titleBonus.coins)}</em>` : ""}</div>
+            <div class="stat"><b data-coins></b><span>받은 코인</span>${opts.titleBonus && opts.titleBonus.coins > 0 ? `<em class="stat-bonus">칭호 보너스 +${fmt(opts.titleBonus.coins)}</em>` : ""}${opts.stolen > 0 ? `<em class="stat-bonus stolen">소매치기 -${fmt(opts.stolen)}</em>` : ""}</div>
           </div>
           ${opts.titleBonus ? '<div class="title-bonus" data-tb></div>' : ""}
           <div class="summary" data-sum></div>

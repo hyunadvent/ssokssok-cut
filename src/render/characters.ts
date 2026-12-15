@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Look } from "../game/Game";
 
 /**
@@ -101,6 +101,8 @@ const PHONE_GLOW = (() => {
 const HEAD_R = 0.34;
 /** 줄 선 사람(NPC) 가로 배율 */
 const NPC_WIDTH = 1.12;
+/** 바짓가랑이가 보이도록 윗몸(몸통·팔·머리)을 올리는 높이 */
+const LIFT = 0.07;
 /** 눈 좌우 위치(얼굴 파츠와 같은 값. 머리 파츠에서도 쓴다) */
 const EYE_YAW_H = 0.35;
 const lathe = (pts: number[][], seg = 20) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
@@ -108,6 +110,8 @@ const lathe = (pts: number[][], seg = 20) => new THREE.LatheGeometry(pts.map(([r
 const G = {
   head: new THREE.SphereGeometry(HEAD_R, 24, 16),
   ball: new THREE.SphereGeometry(1, 12, 8),
+  /** 판다 배처럼 크게 보이는 둥근 면(각이 보이지 않게 조금 더 촘촘히) */
+  smoothBall: new THREE.SphereGeometry(1, 22, 14),
   smallBall: new THREE.SphereGeometry(1, 8, 6),
   /** 윤기 조각용 아주 낮은 폴리곤 타원 */
   shineBall: new THREE.SphereGeometry(1, 6, 4),
@@ -124,21 +128,17 @@ const G = {
     [0.12, 0.425],
     [0, 0.44],
   ]),
+  /** 바지 엉덩이: 허리에서 몸통 굵기로 내려와 가랑이 쪽으로 둥글게 모인다(아래로 넓어지면 치마처럼 보인다). 바짓가랑이는 다리 색으로 이어진다 */
   pants: lathe([
-    [0, 0],
-    [0.17, 0],
-    [0.236, 0.022],
-    [0.24, 0.13],
-    [0.2, 0.15],
-    [0, 0.15],
-  ]),
-  shorts: lathe([
-    [0, 0.02],
-    [0.2, 0.02],
-    [0.24, 0.04],
-    [0.24, 0.13],
-    [0.2, 0.15],
-    [0, 0.15],
+    [0, 0.055],
+    [0.08, 0.058],
+    [0.15, 0.075],
+    [0.2, 0.105],
+    [0.226, 0.145],
+    [0.234, 0.19],
+    [0.234, 0.215],
+    [0.2, 0.23],
+    [0, 0.23],
   ]),
   skirt: lathe([
     [0, 0],
@@ -147,18 +147,62 @@ const G = {
     [0.235, 0.17],
     [0, 0.17],
   ]),
+  /** 재킷·코트 자락: 곧게 내려오고 끝만 살짝 둥글다(아래로 퍼지면 치마처럼 보인다) */
   coatHem: lathe([
-    [0, -0.02],
-    [0.27, -0.02],
-    [0.275, 0],
-    [0.235, 0.16],
+    [0, 0.02],
+    [0.18, 0.02],
+    [0.215, 0.032],
+    [0.231, 0.065],
+    [0.236, 0.16],
     [0, 0.16],
+  ]),
+  /** 마법사 로브: 몸통을 대신하는 한 벌 옷. 어깨에서 발목까지 이음선 없이 내려온다(신발 앞코만 보인다) */
+  robe: lathe([
+    [0, 0.02],
+    [0.2, 0.02],
+    [0.238, 0.035],
+    [0.25, 0.07],
+    [0.243, 0.15],
+    [0.233, 0.24],
+    [0.23, 0.355],
+    [0.218, 0.455],
+    [0.185, 0.53],
+    [0.12, 0.58],
+    [0, 0.595],
+  ]),
+  /** 정장 재킷(건달 두목): 몸통을 대신해 어깨에서 엉덩이 아래까지 곧게 내려온다. 바짓가랑이는 그 아래로 나온다 */
+  jacket: lathe([
+    [0, 0.105],
+    [0.19, 0.105],
+    [0.222, 0.118],
+    [0.234, 0.148],
+    [0.236, 0.24],
+    [0.23, 0.355],
+    [0.218, 0.455],
+    [0.185, 0.53],
+    [0.12, 0.58],
+    [0, 0.595],
+  ]),
+  /** 한 벌 몸(판다·고양이): 어깨에서 엉덩이까지 이음선 없이 이어지고 가랑이 쪽으로 둥글게 모인다 */
+  onesie: lathe([
+    [0, 0.11],
+    [0.08, 0.113],
+    [0.15, 0.13],
+    [0.198, 0.16],
+    [0.222, 0.2],
+    [0.229, 0.245],
+    [0.23, 0.355],
+    [0.218, 0.455],
+    [0.185, 0.53],
+    [0.12, 0.58],
+    [0, 0.595],
   ]),
   hood: new THREE.TorusGeometry(0.15, 0.065, 8, 18),
   band: new THREE.TorusGeometry(0.229, 0.028, 6, 24),
   zip: new THREE.BoxGeometry(0.03, 0.3, 0.02),
   arm: new THREE.CapsuleGeometry(0.058, 0.1, 4, 10).translate(0, -0.1, 0),
-  leg: new THREE.CapsuleGeometry(0.064, 0.06, 4, 10).translate(0, -0.09, 0),
+  /** 바짓가랑이(엉덩이 관절에서 발목까지) */
+  leg: new THREE.CapsuleGeometry(0.07, 0.1, 4, 12).translate(0, -0.12, 0),
   hairTop: new THREE.SphereGeometry(0.36, 22, 6, 0, Math.PI * 2, 0, Math.PI * 0.34),
   capDome: new THREE.SphereGeometry(0.373, 26, 10, 0, Math.PI * 2, 0, Math.PI * 0.46),
   capBrim: new THREE.CylinderGeometry(0.22, 0.22, 0.026, 20, 1, false, 0, Math.PI),
@@ -186,6 +230,24 @@ const G = {
   hatBand: new THREE.TorusGeometry(0.3, 0.035, 6, 24),
   /** 마법사 지팡이(손잡이 기준 아래로 길게) */
   staff: new THREE.CylinderGeometry(0.026, 0.032, 0.95, 8).translate(0, 0.12, 0),
+  /** 건달두목 중절모(모자 원점 = 챙 높이): 정수리가 움푹 들어간 몸통 + 가장자리가 살짝 들린 챙 + 띠. 셋 다 같은 원점이라 한꺼번에 기울일 수 있다 */
+  fedoraCrown: lathe([[0.287, 0], [0.274, 0.1], [0.252, 0.215], [0.215, 0.262], [0.17, 0.256], [0.1, 0.212], [0, 0.218]], 28),
+  fedoraBrim: lathe([[0.2, 0.012], [0.3, 0.004], [0.42, 0.016], [0.475, 0.045], [0.49, 0.06], [0.48, 0.062], [0.43, 0.036], [0.3, 0.026], [0.2, 0.03]], 30),
+  fedoraBand: new THREE.CylinderGeometry(0.279, 0.288, 0.065, 26, 1, true).translate(0, 0.058, 0),
+  /** 건달두목 넥타이 날(원점 = 매듭 바로 아래): 위가 좁고 아래로 넓어지다 끝이 뾰족하다 */
+  necktie: (() => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-0.016, 0);
+    sh.lineTo(0.016, 0);
+    sh.lineTo(0.042, -0.175);
+    sh.lineTo(0, -0.215);
+    sh.lineTo(-0.042, -0.175);
+    sh.closePath();
+    // 다른 부품과 합칠 수 있게 인덱스 지오메트리로 바꾼다
+    return mergeVertices(new THREE.ExtrudeGeometry(sh, { depth: 0.016, bevelEnabled: false }).translate(0, 0, -0.008));
+  })(),
+  /** 퍼펙트맨 헬멧 고글(얼굴 앞쪽 눈높이를 감싸는 띠) */
+  visor: new THREE.SphereGeometry(0.372, 28, 6, Math.PI * 1.5 - 0.95, 1.9, Math.PI / 2 - 0.19, 0.33),
   /** 건달 선글라스 알 */
   lens: new THREE.BoxGeometry(0.15, 0.085, 0.03),
   /** 고양이 후드 뒤 줄무늬(머리 뒤를 감싸는 짧은 호) */
@@ -298,7 +360,7 @@ export interface PlayerSkin {
   bottom: number;
   hair: number;
   shoe: number;
-  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard";
+  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss" | "perfect";
 }
 
 /** 팔 기본 자세(살짝 벌림) */
@@ -559,7 +621,7 @@ function shineArc(r: number, y: number): THREE.BufferGeometry {
 function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
   return cached(`head:${style}`, (p) => {
     p.add("skin", G.head, [0, 0, 0], [0, 0, 0], 1, 1.085);
-    if (style !== "cap" && style !== "cat" && style !== "panda" && style !== "wizard") shine(p, 0.362, 0.23);
+    if (style !== "cap" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect") shine(p, 0.362, 0.23);
     // 볼터치
     for (const s of [-1, 1]) {
       const b = onHead(s * 0.68, -0.1, HEAD_R + 0.002);
@@ -657,6 +719,33 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
         for (const sd of [-1, 1]) p.add("dark", G.zip, [sd * 0.3, 0.0, -0.14], [0, sd * 0.9, Math.PI / 2], [0.9, 0.55, 1]);
         break;
       }
+      case "boss": {
+        // 건달두목: 한쪽으로 비스듬히 눌러쓴 흰 중절모(검은 띠) + 짙고 굵은 눈썹. 모자 밑 옆·뒷머리만 보인다
+        p.add("hair", hairBack(Math.PI * 0.6));
+        p.add("hair", G.hairTop, [0, -0.01, 0], [0, 0, 0], 1.01);
+        const hatPos: V3 = [0.035, 0.235, 0.0];
+        const hatRot: V3 = [0.06, 0.12, -0.24];
+        p.add("top", G.fedoraBrim, hatPos, hatRot, 1, 1.08);
+        p.add("top", G.fedoraCrown, hatPos, hatRot, 1, 1.06);
+        p.add("dark", G.fedoraBand, hatPos, hatRot, [1.04, 1, 1.04]);
+        for (const sd of [-1, 1]) {
+          const b = onHead(sd * 0.3, 0.075, HEAD_R + 0.008);
+          p.add("dark", G.brow, b.pos, [0, b.rotY, Math.PI / 2 - sd * 0.28], [1.6, 1.25, 1.2]);
+        }
+        break;
+      }
+      case "perfect": {
+        // 퍼펙트맨: 전대물 히어로 헬멧(빨간 헬멧 + 검은 고글 + 금색 볏 + 이마 별 + 귀 장식)
+        p.add("top", G.smoothBall, [0, 0.012, 0], [0, 0, 0], [0.366, 0.362, 0.366], 1.035);
+        p.add("dark", G.visor, [0, 0, 0], [0, 0, 0], 1, 1.03);
+        const hl = onHead(-0.32, 0.035, 0.378);
+        p.add("white", G.ball, hl.pos, [0, hl.rotY, 0.15], [0.07, 0.011, 0.006]);
+        p.add("acc", G.zip, [0, 0.372, 0.01], [Math.PI / 2, 0, 0], [1.3, 0.85, 2.4], 1.15);
+        const st = onHead(0, 0.15, 0.37);
+        p.add("acc", G.ball, st.pos, [0, st.rotY, 0], [0.055, 0.055, 0.02], 1.15);
+        for (const sd of [-1, 1]) p.add("acc2", G.ball, [sd * 0.365, 0.0, 0.02], [0, 0, 0], [0.03, 0.085, 0.085], 1.1);
+        break;
+      }
       case "wizard": {
         // 앞머리 + 넓은 챙 모자 + 금색 띠 + 별. 모자 밑으로 정수리 머리를 깔아 앞머리와 챙 사이가 비지 않게 한다
         p.add("hair", G.hairTop);
@@ -687,12 +776,15 @@ function headParts(style: string): Map<Slot, THREE.BufferGeometry> {
 function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.BufferGeometry> {
   return cached(`body:${top}:${bottom}:${extra}`, (p) => {
     const muscle = extra === "muscle";
-    const tw = muscle ? 1.28 : 1;
-    p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
-    if (top === 3) p.add("top", G.skirt, [0, 0.12, 0], [0, 0, 0], [1.05, 1, 1.05], 1.05);
+    const tw = muscle ? 1.28 : extra === "panda" ? 1.08 : 1;
+    const onesie = extra === "panda" || extra === "cat";
+    if (extra !== "wizard" && extra !== "boss" && !onesie) p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
+    if (onesie) p.add("top", G.onesie, [0, -0.005, 0], [0, 0, 0], [tw, 1, 1], 1.075);
+    else if (extra === "wizard" || extra === "boss") {
+      // 로브·재킷이 몸통과 엉덩이를 한 덩어리로 덮는다
+    } else if (top === 3) p.add("top", G.skirt, [0, 0.12, 0], [0, 0, 0], [1.05, 1, 1.05], 1.05);
     else if (bottom === 1) p.add("bottom", G.skirt, [0, 0.13, 0], [0, 0, 0], 1, 1.05);
-    else if (bottom === 2) p.add("bottom", G.shorts, [0, 0.13, 0], [0, 0, 0], [tw, 1, 1], 1.06);
-    else p.add("bottom", G.pants, [0, 0.13, 0], [0, 0, 0], [tw * (bottom === 3 ? 1.06 : 1), 1, bottom === 3 ? 1.06 : 1], 1.06);
+    else p.add("bottom", G.pants, [0, 0.05, 0], [0, 0, 0], [tw * (bottom === 3 ? 1.06 : 1), 1, bottom === 3 ? 1.06 : 1], 1.06);
     switch (top) {
       case 1: // 후드티: 등 뒤 후드 + 끈
         p.add("top", G.hood, [0, 0.54, 0.12], [1.15, 0, 0], [1, 1, 1.1], 1.08);
@@ -724,15 +816,33 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       p.add("acc", G.band, [0, 0.47, -0.02], [Math.PI / 2 + 0.42, 0, 0], [0.94, 0.94, 1.3]);
       p.add("acc", G.ball, [0, 0.36, -0.235], [0, 0, 0], [0.05, 0.06, 0.03], 1.15);
     }
+    if (extra === "boss") {
+      // 흰 정장: 엉덩이까지 내려오는 재킷 자락 + 흰 셔츠 깃 + 검은 넥타이(매듭 + 아래로 넓어지는 끝이 뾰족한 날) + 빨간 행커치프 + 검은 단추
+      p.add("top", G.jacket, [0, -0.005, 0], [0, 0, 0], 1, 1.075);
+      p.add("white", G.ball, [0, 0.47, -0.17], [0.35, 0, 0], [0.1, 0.09, 0.055]);
+      for (const sd of [-1, 1]) p.add("white", G.ball, [sd * 0.055, 0.525, -0.145], [0, 0, sd * 0.75], [0.07, 0.032, 0.05], 1.12);
+      p.add("dark", G.ball, [0, 0.488, -0.2], [0, 0, 0], [0.034, 0.03, 0.028], 1.12);
+      p.add("dark", G.necktie, [0, 0.475, -0.224], [0.14, 0, 0], 1, 1.12);
+      p.add("acc2", G.ball, [-0.12, 0.415, -0.2], [0, 0.3, 0.4], [0.035, 0.022, 0.016], 1.1);
+      p.add("dark", G.ball, [0, 0.2, -0.232], [0, 0, 0], 0.019);
+    }
+    if (extra === "perfect") {
+      // 전대물 슈트: 가슴의 흰 V 무늬 + 금색 엠블럼 + 흰 벨트(금 버클) + 등의 흰 줄
+      for (const sd of [-1, 1]) p.add("acc2", G.zip, [sd * 0.06, 0.445, -0.222], [0.1, 0, -sd * 0.6], [1.5, 0.72, 1], 1.1);
+      p.add("acc", G.ball, [0, 0.335, -0.226], [0, 0, 0], [0.048, 0.048, 0.022], 1.15);
+      p.add("acc2", G.band, [0, 0.275, 0], [Math.PI / 2, 0, 0], [1.04, 1.04, 0.85]);
+      p.add("acc", G.ball, [0, 0.275, -0.25], [0, 0, 0], [0.045, 0.034, 0.02], 1.12);
+      p.add("acc2", G.zip, [0, 0.38, 0.226], [-0.08, 0, 0], [1.3, 0.8, 1]);
+    }
     if (extra === "wizard") {
       // 길게 내려오는 망토 자락 + 금단추 + 등 뒤 별
-      p.add("top", G.coatHem, [0, 0.04, 0], [0, 0, 0], [1.05, 1.2, 1.05], 1.05);
+      p.add("top", G.robe, [0, -0.005, 0], [0, 0, 0], 1, 1.075);
       for (const y of [0.44, 0.33, 0.22]) p.add("acc", G.ball, [0, y, -0.229], [0, 0, 0], 0.025);
       p.add("acc", G.ball, [0, 0.33, 0.235], [0, 0, 0], [0.06, 0.06, 0.02]);
     }
-    if (extra === "cat" || extra === "panda") {
-      // 배 무늬
-      p.add("white", G.ball, [0, 0.32, -0.205], [0, 0, 0], [0.15, 0.16, 0.06]);
+    if (extra === "cat") {
+      // 배 무늬(윗몸에만: 엉덩이 선 위)
+      p.add("white", G.ball, [0, 0.39, -0.2], [0, 0, 0], [0.13, 0.1, 0.05]);
     }
     if (extra === "cat") {
       p.add("top", G.tail, [0, 0.2, 0.18], [0, 0, 0], 1, 0);
@@ -742,9 +852,14 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       for (const y of [0.42, 0.3]) p.add("acc", G.band, [0, y, 0.012], [Math.PI / 2, 0, 0], [y > 0.4 ? 0.88 : 1.0, 0.75, 0.9]);
     }
     if (extra === "panda") {
-      // 판다 어깨띠(등까지 이어지는 검은 무늬) + 동그란 꼬리
-      p.add("acc", G.band, [0, 0.47, 0], [Math.PI / 2 + 0.08, 0, 0], [0.92, 0.92, 2.2]);
-      p.add("white", G.ball, [0, 0.2, 0.235], [0, 0, 0], 0.065, 1.15);
+      // 흰 몸에 동그랗게 나온 배(몸통과 같은 흰색으로 부풀리고, 가운데만 살짝 크림색)
+      // 배는 윗몸에만(엉덩이 선 위). 옆으로 튀어나오지 않게 몸통 폭 안에서 앞으로만 살짝 부푼다
+      p.add("top", G.smoothBall, [0, 0.39, -0.07], [0, 0, 0], [0.19, 0.12, 0.16]);
+      p.add("white", G.smoothBall, [0, 0.39, -0.155], [0, 0, 0], [0.13, 0.095, 0.07]);
+      // 팔과 이어지는 검은 어깨(진짜 판다처럼 어깨만 검다) + 동그란 흰 꼬리
+      for (const sd of [-1, 1]) p.add("acc", G.ball, [sd * 0.17, 0.5, 0], [0, 0, sd * 0.5], [0.1, 0.085, 0.13], 1.08);
+      p.add("acc", G.band, [0, 0.5, 0.01], [Math.PI / 2 + 0.12, 0, 0], [0.74, 0.8, 1.6]);
+      p.add("top", G.ball, [0, 0.19, 0.235], [0, 0, 0], 0.07, 1.15);
     }
     if (muscle) {
       // 등 가운데 골(넓은 등판이 읽히게)
@@ -766,7 +881,8 @@ function legParts(): Map<Slot, THREE.BufferGeometry> {
   return cached("leg", (p) => {
     p.add("leg", G.leg);
     p.add("line", G.leg, [0, 0.004, 0], [0, 0, 0], [1.2, 1.06, 1.2]);
-    p.add("shoe", G.ball, [0, -0.15, -0.03], [0, 0, 0], [0.082, 0.058, 0.108], 1.12);
+    // 신발: 바짓단 아래로 앞코가 나온 둥근 운동화
+    p.add("shoe", G.ball, [0, -0.215, -0.035], [0, 0, 0], [0.088, 0.058, 0.118], 1.12);
   });
 }
 
@@ -860,7 +976,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
           ? 0xd9741c
         : muscle
           ? 0xff5a5a
-        : extra === "thug" || extra === "wizard"
+        : extra === "thug" || extra === "wizard" || extra === "boss"
           ? 0xffc93c
           : style === "cap"
             ? CAPS[(seed >> 1) % CAPS.length]
@@ -877,7 +993,19 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   if (muscle) colors.acc2 = 0x7a40c0;
   if (extra === "wizard") colors.acc2 = 0x4b33b8;
   if (extra === "thug") colors.dark = 0x15151c;
-  if (extra === "panda") colors.leg = 0x2b2b35;
+  if (extra === "perfect") {
+    colors.acc = 0xffc531;
+    colors.acc2 = 0xeef1f6;
+    colors.dark = 0x151826;
+  }
+  if (extra === "boss") {
+    colors.dark = 0x17171d;
+    colors.acc2 = 0xd8343a;
+  }
+  if (extra === "panda") {
+    colors.leg = 0x2b2b35;
+    colors.white = 0xfff7ef;
+  }
   if (extra === "cat") colors.leg = topC;
 
   const shadow = new THREE.Mesh(G.shadow, SHADOW_MAT);
@@ -892,8 +1020,9 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   const legR = new THREE.Mesh();
   // 줄 선 사람은 몸통만 옆으로 조금 통통하게(머리는 동그랗게 둔다)
   const wide = player ? 1 : NPC_WIDTH;
-  legL.position.set(-0.09 * wide, 0.2, 0);
-  legR.position.set(0.09 * wide, 0.2, 0);
+  const legX = 0.09 * wide * (muscle ? 1.2 : 1);
+  legL.position.set(-legX, 0.2 + LIFT, 0);
+  legR.position.set(legX, 0.2 + LIFT, 0);
   const lp = legParts();
   for (const l of [legL, legR]) attach(body, lp, colors, outline, l);
   body.add(legL, legR);
@@ -901,6 +1030,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   // 몸통
   const topMesh = attach(body, bodyParts(topIdx, botIdx, extra ?? ""), colors, outline);
   topMesh.scale.x = wide;
+  topMesh.position.y = LIFT;
 
   // 팔(어깨 기준 회전)
   const armColors = { ...colors, top: muscle ? skinC : extra === "panda" ? 0x2b2b35 : topC, skin: extra === "panda" ? 0x2b2b35 : skinC };
@@ -908,8 +1038,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   const armL = new THREE.Mesh();
   const armR = new THREE.Mesh();
   const ax = (muscle ? 0.29 : 0.205) * wide;
-  armL.position.set(-ax, 0.5, 0);
-  armR.position.set(ax, 0.5, 0);
+  armL.position.set(-ax, 0.5 + LIFT, 0);
+  armR.position.set(ax, 0.5 + LIFT, 0);
   armL.rotation.z = -ARM_REST;
   armR.rotation.z = ARM_REST;
   for (const a of [armL, armR]) attach(body, ap, armColors, outline, a);
@@ -954,7 +1084,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
 
   // 머리
   const headPivot = new THREE.Group();
-  headPivot.position.y = 0.88;
+  headPivot.position.y = 0.88 + LIFT;
   headPivot.rotation.order = "YXZ"; // 고개를 돌린 뒤 그 방향 기준으로 끄덕인다(옆을 보며 턱을 들 수 있게)
   body.add(headPivot);
   const head = attach(headPivot, headParts(style), colors, outline);
@@ -980,7 +1110,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   // 얼굴은 묶어 두고, 먼 사람은 통째로 끈다(작아서 안 보이는데 드로우콜만 든다)
   const faceGroup = new THREE.Group();
   faceGroup.add(eyes, happy, brows, mouth, mouthO);
-  headPivot.add(faceGroup);
+  // 퍼펙트맨은 헬멧이 얼굴을 덮으므로 눈·입을 그리지 않는다(표정 전환은 그대로 돌지만 장면에 붙지 않는다)
+  if (extra !== "perfect") headPivot.add(faceGroup);
 
   const arrow = new THREE.Object3D();
   arrow.visible = false;
@@ -1070,8 +1201,11 @@ export function tickRig(rig: CharacterRig, dt: number) {
 export const PLAYER_SKINS: Record<string, PlayerSkin> = {
   basic: { id: "basic", skin: 0xffe4d2, top: 0x3fb8f0, bottom: 0x2b3352, hair: 0x4a3022, shoe: 0xff5a5f },
   cat: { id: "cat", skin: 0xffe4d2, top: 0xf8a145, bottom: 0xf8a145, hair: 0xf8a145, shoe: 0xfff3e0, extra: "cat" },
-  panda: { id: "panda", skin: 0xffe9dc, top: 0xffffff, bottom: 0x2b2b35, hair: 0xffffff, shoe: 0x2b2b35, extra: "panda" },
+  panda: { id: "panda", skin: 0xffe9dc, top: 0xffffff, bottom: 0xffffff, hair: 0xffffff, shoe: 0x2b2b35, extra: "panda" },
   muscle: { id: "muscle", skin: 0x7ccf5a, top: 0x8a4fd0, bottom: 0x3b3170, hair: 0x2e5a26, shoe: 0xffffff, extra: "muscle" },
   thug: { id: "thug", skin: 0xf6cfae, top: 0x2b2b35, bottom: 0x2b2b35, hair: 0x1c1618, shoe: 0xffffff, extra: "thug" },
+  boss: { id: "boss", skin: 0xf2c4a0, top: 0xf6f2e8, bottom: 0xf6f2e8, hair: 0x1c1618, shoe: 0x1f1f26, extra: "boss" },
+  // 퍼펙트맨은 헬멧이 얼굴을 덮어 피부가 손에만 보인다: 흰 장갑이 되게 피부색을 흰색으로
+  perfect: { id: "perfect", skin: 0xf4f6fa, top: 0xe8323e, bottom: 0xe8323e, hair: 0x151826, shoe: 0xf4f6fa, extra: "perfect" },
   wizard: { id: "wizard", skin: 0xffe4d2, top: 0x6a4be0, bottom: 0x4b33b8, hair: 0x8a5a3c, shoe: 0x3b2a6e, extra: "wizard" },
 };

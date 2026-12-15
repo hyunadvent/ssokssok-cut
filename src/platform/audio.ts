@@ -27,6 +27,7 @@ export function unlockAudio() {
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    if (wantTitle) bgm.playTitle(); // 처음 화면에서 첫 터치로 오디오가 열렸다
   }
   if (ctx.state === "suspended" && !document.hidden) void ctx.resume();
 }
@@ -310,14 +311,155 @@ function scheduleStep(s: Song, t: number, i: number) {
   }
 }
 
+// ───────────────────────── 처음 화면 음악 ─────────────────────────
+// 게임 중 곡보다 차분한 스윙 행진. 8마디를 자연스럽게 반복한다
+
+interface TitleTrack {
+  name: string;
+  bpm: number;
+  bars: number;
+  vol: number; // 곡의 체감 크기를 맞추는 배율
+  play(dest: AudioNode, t: number, bar: number, st: number, sp: number): void;
+}
+
+/** 마디별 코드: [근음, ...화음]. 한 마디에 두 개면 8스텝에서 바뀐다 */
+type Ch = number[];
+const chordAt = (chords: Ch[][], bar: number, st: number) => {
+  const c = chords[bar % chords.length];
+  return c[st < 8 || c.length === 1 ? 0 : 1];
+};
+const melAt = (mel: Note[][], bar: number, st: number) => mel[bar % mel.length].filter(([s]) => s === st);
+
+interface NoteOpt {
+  a?: number; // 어택(초)
+  sus?: boolean; // 길게 유지했다가 끝에서 줄인다
+  lp?: [from: number, to: number]; // 로패스 컷오프(시작 → 끝)
+  lpT?: number; // 컷오프가 닫히는 시간
+  vib?: number; // 비브라토 깊이(주파수 비율)
+  detune?: number;
+}
+
+/** 범용 음 하나: 파형(또는 펄스파) → (로패스) → 엔벌로프 */
+function nt(dest: AudioNode, wave: OscillatorType | PeriodicWave, freq: number, t: number, dur: number, vol: number, opt: NoteOpt = {}) {
+  const c = ctx!;
+  const o = c.createOscillator();
+  if (wave instanceof PeriodicWave) o.setPeriodicWave(wave);
+  else o.type = wave;
+  o.frequency.setValueAtTime(freq, t);
+  if (opt.detune) o.detune.value = opt.detune;
+  const g = c.createGain();
+  const a = opt.a ?? 0.006;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + a);
+  if (opt.sus && dur * 0.7 > a) {
+    g.gain.setValueAtTime(vol, t + dur * 0.7);
+  }
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  let head: AudioNode = o;
+  if (opt.lp) {
+    const f = c.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.setValueAtTime(opt.lp[0], t);
+    if (opt.lp[1] !== opt.lp[0]) f.frequency.exponentialRampToValueAtTime(opt.lp[1], t + Math.min(dur, opt.lpT ?? dur));
+    o.connect(f);
+    head = f;
+  }
+  head.connect(g).connect(dest);
+  if (opt.vib) {
+    const lfo = c.createOscillator();
+    const lg = c.createGain();
+    lfo.frequency.value = 5.2;
+    lg.gain.setValueAtTime(0, t);
+    lg.gain.linearRampToValueAtTime(freq * opt.vib, t + Math.min(0.35, dur));
+    lfo.connect(lg).connect(o.frequency);
+    lfo.start(t);
+    lfo.stop(t + dur + 0.02);
+  }
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}
+
+/** 노이즈 스네어·브러시 */
+function snr(dest: AudioNode, t: number, vol: number, dur = 0.12, freq = 1800) {
+  const s = ctx!.createBufferSource();
+  s.buffer = noiseBuf;
+  const f = ctx!.createBiquadFilter();
+  f.type = "bandpass";
+  f.frequency.value = freq;
+  f.Q.value = 0.8;
+  const g = ctx!.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(dest);
+  s.start(t, Math.random() * 0.3);
+  s.stop(t + dur + 0.01);
+}
+
+// 경쾌한 스윙 행진: 쿵-짝 튜바, 클라리넷 멜로디, 글로켄 겹치기, 브러시 스네어
+const MARCH: TitleTrack = (() => {
+  const ch: Ch[][] = [
+    [[41, 53, 57, 60]], [[38, 54, 57, 60]], [[43, 55, 58, 62]], [[36, 52, 55, 58]],
+    [[41, 53, 57, 60]], [[46, 53, 58, 62]], [[41, 53, 57, 60], [36, 52, 55, 58]], [[41, 53, 57, 60]],
+  ];
+  const mel: Note[][] = [
+    [[0, 72], [2, 69], [4, 72], [6, 74], [8, 72, 4], [12, 69, 4]],
+    [[0, 74], [2, 78], [4, 81, 4], [8, 78], [10, 74], [12, 72, 4]],
+    [[0, 70], [2, 74], [4, 79, 4], [8, 77], [10, 74], [12, 70, 4]],
+    [[0, 72, 4], [4, 76], [6, 79], [8, 82, 4], [12, 79, 4]],
+    [[0, 77], [2, 76], [4, 77], [6, 81], [8, 79, 4], [12, 77, 4]],
+    [[0, 74], [2, 77], [4, 82, 4], [8, 81], [10, 79], [12, 77, 4]],
+    [[0, 76], [2, 77], [4, 81, 4], [8, 79], [10, 76], [12, 72, 4]],
+    [[0, 77, 6], [8, 72], [10, 77]],
+  ];
+  return {
+    name: "march",
+    vol: 1.1,
+    bpm: 108,
+    bars: 8,
+    play(d, t, bar, st, sp) {
+      const off = st % 4 === 2 ? 0.5 * sp : 0; // 스윙
+      const c = chordAt(ch, bar, st);
+      if (st === 0 || st === 8) {
+        const iv = st === 8 && ch[bar % 8].length === 1 ? 7 : 0;
+        nt(d, "sawtooth", hz(c[0] + iv), t, sp * 2.6, 0.13, { a: 0.015, lp: [650, 350] });
+        kick(d, t, 0.18);
+      }
+      if (st === 4 || st === 12) {
+        c.slice(1).forEach((n) => nt(d, "square", hz(n), t, sp * 1.4, 0.022, { lp: [1800, 900] }));
+        snr(d, t, 0.045, 0.08, 2600);
+      }
+      if (st % 4 === 0 || st % 4 === 2) hat(d, t + off, st % 4 === 2 ? 0.02 : 0.028, 0.04);
+      if (bar % 4 === 3 && (st === 14 || st === 15)) snr(d, t, 0.03, 0.05, 2600);
+      for (const [, m, len = 2] of melAt(mel, bar, st)) {
+        const dur = Math.min(len * sp * 0.85, 0.7);
+        nt(d, "square", hz(m), t + off, dur, 0.05, { a: 0.02, sus: true, lp: [2200, 1400], vib: 0.004 });
+        nt(d, "sine", hz(m + 12), t + off, 0.3, 0.03, { a: 0.003 }); // 글로켄
+      }
+    },
+  };
+})();
+
+let titleSong: TitleTrack | null = null; // 처음 화면 곡이 재생 중이면 그 곡
+let wantTitle = false; // 오디오가 열리기 전에 처음 화면에 들어왔으면 열리자마자 튼다
+const TITLE_VOL = 0.42;
+
+function curStepSec() {
+  return titleSong ? 60 / titleSong.bpm / 4 : stepSec();
+}
+
+function scheduleAny(t: number, i: number) {
+  if (titleSong) titleSong.play(bgmGain!, t, Math.floor(i / 16) % titleSong.bars, i % 16, curStepSec());
+  else scheduleStep(song, t, i);
+}
+
 function bgmTick() {
   if (!ctx || !bgmGain) return;
   const now = ctx.currentTime;
   if (bgmNext < now - 0.2) bgmNext = now + 0.05; // 멈췄다 돌아오면 밀린 음을 한꺼번에 내지 않는다
   while (bgmNext < now + 0.12) {
-    if (!muted) scheduleStep(song, bgmNext, bgmStep);
+    if (!muted) scheduleAny(bgmNext, bgmStep);
     bgmStep++;
-    bgmNext += stepSec();
+    bgmNext += curStepSec();
   }
 }
 
@@ -340,9 +482,17 @@ export const bgm = {
     if (!ctx || !ensureBgmGain()) return;
     const g = bgmGain!;
     const t = ctx.currentTime;
+    wantTitle = false;
     if (fromStart) {
       bgmDuck = 1;
       song = MAIN;
+    }
+    if (titleSong) {
+      // 처음 화면 곡이 아직 돌고 있으면(페이드아웃 중 포함) 끊고 게임 곡을 처음부터
+      titleSong = null;
+      if (bgmTimer !== null) window.clearInterval(bgmTimer);
+      bgmTimer = null;
+      bgmStep = 0;
     }
     g.gain.cancelScheduledValues(t);
     g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), t);
@@ -360,6 +510,7 @@ export const bgm = {
   },
   /** 서서히 줄이고 멈춘다 */
   stop(fade = 0.6) {
+    wantTitle = false;
     if (!ctx || !bgmGain || bgmTimer === null) return;
     const t = ctx.currentTime;
     bgmGain.gain.cancelScheduledValues(t);
@@ -372,6 +523,24 @@ export const bgm = {
       window.clearInterval(timer);
       if (bgmFading === timer) bgmFading = null;
     }, fade * 1000);
+  },
+  /** 처음 화면 곡. 이미 돌고 있으면 그대로 둔다. 오디오가 아직 안 열렸으면 첫 터치 때 시작한다 */
+  playTitle() {
+    wantTitle = true;
+    if (!ctx || !ensureBgmGain()) return;
+    if (titleSong && bgmTimer !== null) return;
+    const g = bgmGain!;
+    const t = ctx.currentTime;
+    for (const id of [bgmTimer, bgmFading]) if (id !== null) window.clearInterval(id);
+    bgmTimer = bgmFading = null;
+    titleSong = MARCH;
+    bgmStep = 0;
+    g.gain.cancelScheduledValues(t);
+    g.gain.setValueAtTime(Math.min(g.gain.value, 0.0001), t);
+    g.gain.linearRampToValueAtTime(TITLE_VOL * titleSong.vol, t + 1.5);
+    bgmNext = t + 0.05;
+    bgmTimer = window.setInterval(bgmTick, 25);
+    bgmTick();
   },
   /** 황금 티켓 질주: 전용 곡으로 바로 바꾸고, 끝나면 원래 곡의 마디 처음으로 돌아간다 */
   setRush(on: boolean) {
@@ -470,5 +639,30 @@ export async function renderBgm(bars = 16, rushBars = 8, rate = 32000): Promise<
   gameOverJingle(master, t + 0.2);
   const buf = await off.startRendering();
   ({ ctx, master, noiseBuf, bgmGain, song, bgmTempo } = saved);
+  return buf;
+}
+
+/** 개발용: 처음 화면 곡을 seconds초 렌더링한다(들어 보기·파일 저장용). 끝 2초는 페이드아웃 */
+export async function renderTitleBgm(seconds = 30, rate = 44100): Promise<AudioBuffer> {
+  const tr = MARCH;
+  const saved = { ctx, master, noiseBuf, bgmGain, titleSong };
+  const off = new OfflineAudioContext(1, Math.ceil(seconds * rate), rate);
+  ctx = off as unknown as AudioContext;
+  master = off.createGain();
+  master.gain.value = 0.5;
+  master.connect(off.destination);
+  noiseBuf = off.createBuffer(1, rate * 0.5, rate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  bgmGain = off.createGain();
+  bgmGain.gain.setValueAtTime(TITLE_VOL * tr.vol, 0);
+  bgmGain.gain.setValueAtTime(TITLE_VOL * tr.vol, seconds - 2.2);
+  bgmGain.gain.linearRampToValueAtTime(0, seconds - 0.2);
+  bgmGain.connect(master);
+  titleSong = tr;
+  const sp = curStepSec();
+  for (let i = 0, t = 0.02; t < seconds - 0.3; i++, t += sp) scheduleAny(t, i);
+  const buf = await off.startRendering();
+  ({ ctx, master, noiseBuf, bgmGain, titleSong } = saved);
   return buf;
 }

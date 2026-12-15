@@ -8,9 +8,10 @@ import { pathToFileURL } from "node:url";
 import { getPlatformProxy } from "wrangler";
 
 const out = ".test-build";
-await build({ entryPoints: { worker: "src/index.ts", fake: "dev/fake-toss.ts" }, bundle: true, format: "esm", platform: "neutral", target: "es2022", outdir: out, outExtension: { ".js": ".mjs" }, logLevel: "warning" });
+await build({ entryPoints: { worker: "src/index.ts", fake: "dev/fake-toss.ts", sim: "test/sim.ts" }, bundle: true, format: "esm", platform: "neutral", target: "es2022", outdir: out, outExtension: { ".js": ".mjs" }, logLevel: "warning" });
 const worker = (await import(pathToFileURL(join(out, "worker.mjs")).href)).default;
 const fake = (await import(pathToFileURL(join(out, "fake.mjs")).href)).default;
+const sim = await import(pathToFileURL(join(out, "sim.mjs")).href);
 
 const persist = mkdtempSync(join(tmpdir(), "ssokssok-test-"));
 const proxy = await getPlatformProxy({ configPath: "wrangler.jsonc", environment: "dev", persist: { path: persist } });
@@ -217,6 +218,16 @@ check("2배: 같은 요청 안의 판도 지급", r.json.results[1].ok === true 
 r = await call("POST", "/v1/sync", { token: alice, body: { ops: [op({ t: "runDouble", runOp: bobRun2.id, coins: 1 })] } });
 check("2배: 남의 판 거부", r.json.results[0].reason === "unknown_run", r.json.results[0]);
 
+// ── 소매치기: 기기가 보낸 금액은 무시하고 서버 프로필 코인의 5%(버림, 최소 1)를 뺀다 ──
+const steal = (c) => (c <= 0 ? 0 : Math.min(c, Math.max(1, Math.floor((c * 5) / 100))));
+const bobBefore = bobBase + runGot * 3;
+r = await call("POST", "/v1/sync", { token: bob, body: { ops: [op({ t: "pickpocket", coins: 1 }), op({ t: "pickpocket", amount: 99999 })] } });
+const afterOne = bobBefore - steal(bobBefore);
+const afterTwo = afterOne - steal(afterOne);
+check("소매치기: 서버 코인 기준 5%씩 두 번", r.json.results.every((x) => x.ok === true) && r.json.profile.coins === afterTwo, [bobBefore, r.json.profile.coins, afterTwo]);
+const ppLedger = await DB.prepare("SELECT delta, balance_after FROM coin_ledger WHERE user_id = ? AND reason = 'pickpocket' ORDER BY id").bind(bobId).all();
+check("소매치기: 장부에 음수로 기록", ppLedger.results.length === 2 && ppLedger.results[0].delta === -steal(bobBefore) && ppLedger.results[1].balance_after === afterTwo, ppLedger.results);
+
 // ── 다시 로그인하면 같은 사용자 ──
 r = await call("POST", "/v1/auth", { body: { code: "test:alice:2" } });
 check("재로그인 같은 사용자·이전 완료", r.json.userId === aliceId && r.json.needsMigration === false && r.json.profile.coins === 21590, r.json.profile?.coins);
@@ -292,6 +303,12 @@ const today = r.json.days.at(-1);
 check("통계", r.status === 200 && r.json.days.length === 7 && today.dau === 2 && today.newUsers === 2 && today.plays > 30 && today.orders >= 2, today);
 check("캐릭터 판매 순위", r.json.characterRanking[0].total >= 1 && r.json.characterRanking.some((c) => c.id === "panda" && c.coin === 1) && r.json.characterRanking.some((c) => c.id === "wizard" && c.iap === 1), r.json.characterRanking);
 
+// 소매치기: 코인이 없는 새 사용자(관리자 통계 검사 뒤에 만든다)
+r = await call("POST", "/v1/auth", { body: { code: "test:carol:1" } });
+const carol = r.json.token;
+r = await call("POST", "/v1/sync", { token: carol, body: { ops: [op({ t: "pickpocket" })] } });
+check("소매치기: 코인 0이면 그대로 0", r.json.results[0].ok === true && r.json.profile.coins === 0, [r.json.results[0], r.json.profile.coins]);
+
 // ── 동시 저장 충돌 ──
 const u = await DB.prepare("SELECT rev FROM users WHERE id = ?").bind(aliceId).first();
 await DB.prepare("UPDATE users SET rev = rev + 1 WHERE id = ?").bind(aliceId).run();
@@ -303,6 +320,70 @@ try {
   conflict = /NOT NULL constraint failed: users\.rev/i.test(String(e));
 }
 check("낡은 rev 저장은 충돌로 되돌림", conflict);
+
+// ── 캐릭터 능력 판 검증: 실제 게임 규칙으로 자동 플레이한 판을 서버가 정상 판으로 받는지 ──
+{
+  // 건달두목: 두목 어깨빵(앞사람 5명, Perfect)으로 늘어난 인원·점수·Perfect가 정상 판으로 인정된다
+  let shoves = 0;
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const b = sim.simulate("boss", seed);
+    shoves += b.shoves;
+    check(`건달두목 자동 플레이 판 인정(seed ${seed})`, sim.serverVerdict(b.stats) === null, { reason: sim.serverVerdict(b.stats), ...b.stats, shoves: b.shoves });
+    check(`건달두목 Perfect ≤ 보통 새치기(seed ${seed})`, b.stats.perfects <= b.stats.count - b.stats.rushCount);
+  }
+  check("건달두목 어깨빵이 실제로 쓰였다", shoves > 10, shoves);
+  // 두목 어깨빵 한 번: 틈이 없어도 쓸 수 있고, 앞사람 bossShoveCount(5)명 + Perfect 1회
+  const one = sim.bossShoveOnce(7, false);
+  check("두목 어깨빵: 틈이 없어도 앞사람 5명", one.ok && one.count === 5 && one.perfects === 1 && one.streak === 1, one);
+  const one2 = sim.bossShoveOnce(7, true);
+  check("두목 어깨빵: 틈이 있어도 앞사람 5명", one2.ok && one2.count === 5 && one2.perfects === 1, one2);
+  const bossCharge = sim.chargeInfo("boss");
+  check("두목 어깨빵은 7번 이동해야 준비된다", bossCharge.max === 7 && !bossCharge.readyBefore && bossCharge.readyAt, bossCharge);
+  const thugCharge = sim.chargeInfo("thug");
+  check("건달 어깨빵은 그대로 5번", thugCharge.max === 5 && !thugCharge.readyBefore && thugCharge.readyAt, thugCharge);
+  const thugNoGap = sim.thugShoveNoGap(7);
+  check("건달 어깨빵은 틈이 없으면 못 쓴다", thugNoGap === false);
+  // 퍼펙트맨: Perfect 4연속마다 2초 질주로 늘어난 질주 인원을 정상 판으로 인정한다
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const pm = sim.simulate("perfect", seed);
+    check(`퍼펙트맨 자동 플레이 판 인정(seed ${seed})`, sim.serverVerdict(pm.stats) === null, { reason: sim.serverVerdict(pm.stats), ...pm.stats, rushes: pm.rushes });
+    check(`퍼펙트맨 질주가 실제로 났다(seed ${seed})`, (pm.rushes.perfect ?? 0) > 0, pm.rushes);
+    // 콤보 질주와 겹치는 Perfect(20연속 등)에서는 한 번만: 퍼펙트맨 질주 + 콤보 질주 ≤ 4연속 횟수 + 5연속 횟수 - 20연속 횟수
+    const pmN = pm.rushes.perfect ?? 0;
+    // 콤보 달인 특전을 받은 판은 퍼펙트맨 기준이 3연속으로 줄어든다
+    const pmNeed = (pm.stats.perks ?? []).includes("combo") ? 3 : 4;
+    check(`퍼펙트맨 질주 횟수 ≤ Perfect/기준(seed ${seed})`, pmN <= Math.floor(pm.stats.perfects / pmNeed), { pmN, perfects: pm.stats.perfects, pmNeed });
+  }
+  // 질주 상한(rushAllowance)에 퍼펙트맨 질주 몫이 들어간다: 줄 도착 없이 Perfect 40번(퍼펙트맨 질주 10번)인 판.
+  // 정직한 판은 질주 인원도 줄 도착에 세어 줄마다 200명씩 상한이 늘어 잘 걸리지 않지만, 상한 자체는 능력만큼 늘어야 한다
+  const synth = { mode: "normal", score: 1000, count: 990, rushCount: 900, playTime: 60, linesCleared: 0, perfects: 40, rainbowRushes: 0, perks: [] };
+  check("퍼펙트맨 질주 몫만큼 상한이 늘어난다", sim.checkRun({ ...synth, character: "perfect" }) === null && sim.checkRun({ ...synth, character: "basic" }) === "rush_too_long", {
+    pm: sim.checkRun({ ...synth, character: "perfect" }),
+    basic: sim.checkRun({ ...synth, character: "basic" }),
+  });
+  check("안 가진 퍼펙트맨으로 적어 보낸 판은 상한을 늘리지 않는다", sim.serverVerdict({ ...synth, character: "perfect" }, false) === "rush_too_long");
+  // 안 가진 캐릭터를 적어 보내면 그 능력은 인정하지 않는다
+  const pm1 = sim.simulate("perfect", 1);
+  check("안 가진 퍼펙트맨 판은 능력 없이 본다", sim.serverVerdict(pm1.stats, false) === sim.checkRun({ ...pm1.stats, character: undefined }), {
+    owned: sim.serverVerdict(pm1.stats, false),
+  });
+  // 서툰 퍼펙트맨(Perfect 드묾)도 정상 판
+  const slow = sim.simulate("perfect", 9, 240, 0.8);
+  check("서툰 퍼펙트맨 판 인정", sim.serverVerdict(slow.stats) === null, { reason: sim.serverVerdict(slow.stats), ...slow.stats });
+  // 콤보 질주와 겹치면 한 번만, 2초
+  const after = sim.streakAfterRush();
+  check("질주가 끝나면 Perfect 연속이 0으로", after.during.phase === "rush" && after.during.streak === 4 && after.ended && after.streak === 0 && after.mult === 1, after);
+  const ov = sim.perfectOverlap();
+  check("20연속에서 질주는 한 번, 퍼펙트맨 2초", ov.at20.count === 1 && ov.at20.kind === "perfect" && ov.at20.duration === 2, ov);
+  check("5연속은 콤보 질주 1.5초, 4연속은 퍼펙트맨 2초", ov.at5.kind === "combo" && ov.at5.duration === 1.5 && ov.at4.kind === "perfect" && ov.at4.duration === 2, ov);
+  const tp = sim.thugShovePerfect(3);
+  check("건달 어깨빵: 막 생긴 틈이면 Perfect, 남은 틈은 모두 사라짐", tp.fresh.ok && tp.fresh.ahead >= 2 && tp.fresh.perfects === 1 && tp.fresh.streak === 1 && tp.fresh.gapsLeft === 0, tp.fresh);
+  check("건달 어깨빵: 늦게 쓰면 Perfect 아님", tp.late.ok && tp.late.perfects === 0, tp.late);
+  const pc = sim.perfectManWithComboPerk();
+  check("콤보 달인 특전이면 퍼펙트맨 질주는 3연속", pc.at3.need === 3 && pc.at3.kind === "perfect" && pc.at4.kind === "combo", pc);
+  const t = sim.simulate("thug", 1);
+  check("건달 자동 플레이 판 인정", sim.serverVerdict(t.stats) === null, { reason: sim.serverVerdict(t.stats), ...t.stats });
+}
 
 await proxy.dispose();
 rmSync(persist, { recursive: true, force: true });
