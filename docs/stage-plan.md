@@ -1,6 +1,6 @@
 # 스테이지(세계) 구현 계획
 
-2026-12-14 · 2판(사용자 답 14개 반영) · 상태: 계획(코드 변경 없음)
+2026-12-15 · 3판(새 밸런스 표 기준 난이도) · 상태: 구현 중
 
 - 기준 코드: `main` 1a670f0 + 아직 병합 안 된 두 브랜치(`claude/rules-balance-23725f`: 틈 순서·눈치 하한 1.5초·질주 직후 유예·소매치기 `pickpocket` op·비상 애교 표시, `claude/characters-5db187`: 건달두목·퍼펙트맨·`RunStats.character`·`server/test/sim.ts`). **이 계획은 두 브랜치가 `main`에 병합된 상태를 전제로 한다.** 병합 전에는 어느 하위 세션도 시작하지 않는다.
 - 확정 규칙의 출처: 상위 세션 노트 `stage-plan.md`의 '사용자 결정(2026-12-14)'과 1판 §8-2 질문 14개에 대한 사용자 답(2026-12-14). 사용자 답을 계획으로 옮기며 정한 것은 **(해석)** 으로 표시했다.
@@ -20,7 +20,7 @@
 확정 규칙(사용자 결정 + 답) 요약:
 
 1. **길이**: 스테이지마다 1000명. 1스테이지 1000명까지 걸리는 시간은 지금 그대로 두고, 1000명을 넘기면 같은 판에서 2스테이지로 이어 간다. `count`는 이어진다(1001명…).
-2. **2스테이지 난이도**: 눈치 바는 **2.0초**에서 시작해 1스테이지와 같은 계단(20명마다 0.1초)으로 줄어 **1.5초**(100명)에 닿고, 그 뒤로는 1.5초 그대로.
+2. **2스테이지 난이도**(사용자 결정 2026-12-15): 저승 0~6명은 튜토리얼 6회 구간으로 1스테이지 0명 값, 7명부터는 1스테이지 500명 값에서 이어 간다(§1-3).
 3. **가운데 입력**: 2스테이지에서 보통 틈에 가운데를 누르면 **들킴(게임 오버)**. 들키는 모습은 스테이지마다 다르게 그린다(§3-3).
 4. **튜토리얼**: 2스테이지를 시작할 때 1스테이지처럼 튜토리얼을 띄운다. 튜토리얼 켜고 끄기는 스테이지마다 따로다(1스테이지를 꺼도 2스테이지는 나온다).
 5. **Perfect 연속·배율**: 스테이지를 넘어가면 **초기화**.
@@ -80,13 +80,13 @@ export function nextStage(id: StageId): StageDef | null; // playable인 다음 �
 `TUNING` 전체를 덮어쓰는 방식은 `Game.ts`의 `TUNING.x` 참조 수십 곳을 바꿔야 해서 쓰지 않는다. **스테이지가 바꾸는 값만** `StageRules`로 명시하고, `Game`은 그 값만 `this.rules.x`로 읽는다. 나머지는 지금처럼 `TUNING`.
 
 ```jsonc
-"$stages": "스테이지별 규칙. stageLength명을 넘기면 클리어. diffBase는 난이도 곡선(시선 주기·동시 틈 수·틈 수명)에 더하는 인원: 난이도 기준 인원 = diffBase + stageCount. 눈치 바는 nunchiStartSec에서 시작해 공통 계단(nunchiStepCount·nunchiStepSec)으로 nunchiFillFloorSec까지",
+"$stages": "스테이지별 규칙. stageLength명을 넘기면 클리어. 난이도 기준 인원 diffCount = stageCount < diffFrom ? 0 : diffStart + (stageCount - diffFrom). 눈치 바·틈 수명·시선·동시 틈·초록 틈 비율이 모두 이 값으로 1스테이지 표를 읽는다. tutorialCuts는 튜토리얼(귀신 틈 안내) 횟수",
 "stageLength": 1000,
 "stageTransitionSec": 3.2,
 "stages": {
-  "queue":      { "nunchiStartSec": 4.0, "diffBase": 0,   "greenGaps": true,  "pickpocket": true,  "ghostChance": 0, "perkLevelCap": 2 },
-  "underworld": { "nunchiStartSec": 2.0, "diffBase": 100, "greenGaps": true,  "pickpocket": false, "ghostChance": [0.18, 0.28], "ghostFromCount": 5, "ghostKeys": [0, 300], "perkLevelCap": 3 },
-  "guild":      { "nunchiStartSec": 2.0, "diffBase": 100, "greenGaps": true,  "pickpocket": false, "ghostChance": 0, "perkLevelCap": 3 }
+  "queue":      { "diffFrom": 0, "diffStart": 0,   "greenGaps": true,  "pickpocket": true,  "ghostChance": 0, "perkLevelCap": 2 },
+  "underworld": { "diffFrom": 7, "diffStart": 500, "tutorialCuts": 6, "greenGaps": true,  "pickpocket": false, "ghostChance": [0.18, 0.28], "ghostFromCount": 2, "ghostKeys": [0, 300], "perkLevelCap": 3 },
+  "guild":      { "diffFrom": 7, "diffStart": 500, "greenGaps": true,  "pickpocket": false, "ghostChance": 0, "perkLevelCap": 3 }
 },
 "$ghost": "우는 귀신: ghostFromCount명 이후 새 틈이 생길 때 ghostChance(stageCount 구간 ghostKeys 사이 보간) 확률로 판정자가 우는 귀신이 된다. 같은 귀신 틈이 ghostMaxInRow번 넘게 연달아 나오지 않는다",
 "ghostMaxInRow": 2,
@@ -95,34 +95,30 @@ export function nextStage(id: StageId): StageDef | null; // playable인 다음 �
 
 - `ghostChance`는 숫자 하나 또는 `[시작, 끝]`(`ghostKeys` 인원 사이 선형 보간). 정확한 값은 S2에서 시뮬레이션으로 맞춘다(초기값 근거: 틈 4~5개 중 1개꼴).
 - **초록 틈(사용자 결정, 2026-12-15)**: 저승의 초록 틈은 **호롱불을 들여다보는 영혼**이다(1스테이지의 폰 보는 사람 자리). 로직은 지금 초록 틈(`phone` 판정자) 그대로이고 렌더러만 소품을 바꾼다(§6-2). `greenGaps`는 세 스테이지 모두 `true`라 1스테이지와 같은 코드 경로·같은 `rng` 호출 순서를 쓴다.
-- **저승 초록 틈 비율**: `diff("phoneRatio", diffCount)` 그대로(안 A `diffBase 100`이면 저승 0명 20% → 50명 이후 10%). 폰 삼매경(초록 틈 +8%p/단계)은 1스테이지 전용이라 저승에서는 더하지 않고, 그 단계는 저승 안개로 옮겨진다(§7). 저승에서 초록 틈 비율을 올리는 특전은 없다.
+- **저승 초록 틈 비율**: `diff("phoneRatio", diffCount)` 그대로(저승 0~6명 30%, 7명 20%(1스테이지 500명) → 257명 이후 15%). 폰 삼매경(초록 틈 +8%p/단계)은 1스테이지 전용이라 저승에서는 더하지 않고, 그 단계는 저승 안개로 옮겨진다(§7). 저승에서 초록 틈 비율을 올리는 특전은 없다.
 - **소매치기**: 저승 초록 틈에는 나오지 않는다(`pickpocket: false`, 1스테이지 800명 이후 전용 그대로).
 - `perkLevelCap`: 그 스테이지에서 특전이 오를 수 있는 최고 단계(§7).
 - `guild` 값은 자리만 잡아 둔 것이다(3스테이지 설계 때 다시 정한다).
 - `tuning.ts`에 `stageRules(id): StageRules`를 두고, 배열/숫자 정규화·기본값(없는 키는 `queue` 값)을 한곳에서 한다.
 
-### 1-3. 2스테이지 난이도 곡선 **(해석 + 안)**
+### 1-3. 2스테이지 난이도 곡선(확정, 사용자 결정 2026-12-15)
 
-눈치 바(확정): `nunchiFillSec(stageCount, slow, rules.nunchiStartSec)` = `max(1.5, 2.0 − floor(stageCount / 20) × 0.1)` → 0명 2.0초, 20명 1.9초 … **100명에서 1.5초**, 그 뒤 그대로. 1스테이지(4.0초 시작, 500명에서 1.5초)는 바뀌지 않는다.
+1스테이지 밸런스 표(`main` 06f2892: 50명 단위, 눈치 바 700명 1.4초 하한, 틈 3.4→2.0초)를 그대로 쓰고, **저승 인원을 1스테이지 인원으로 바꿔 읽는다.**
 
-나머지 곡선(시선 바뀌는 주기·동시 틈 수·틈 수명 `gapLifeSec`)은 `diffBase + stageCount`로 읽는다. 지금 틈 수명은 `gapLifeKeys [0,20,50,100,150,200]` → `[3.3, 2.8, 2.3, 2.0, 1.8, 1.3]`초다.
-
-| 안 | `diffBase` | 2스테이지 0명 때 | 하한(1.3초)에 닿는 때 | 성격 |
-| --- | --- | --- | --- | --- |
-| **A(추천)** | 100 | 틈 2.0초, 1스테이지 100명 지점의 시선·틈 수 | 100명 | 눈치 바(100명에 하한)와 다른 곡선이 같은 100명 구간에서 같이 조여진다. 저승은 귀신 틈이 더해지고 초록 틈을 늘리는 특전이 없어 이미 어려우니, 나머지는 1스테이지 중반 정도에서 시작 |
-| B | 400 | 틈 1.3초(하한), 1스테이지 400명 지점 | 처음부터 | '눈치 바 2.0초 = 1스테이지 400명 지점'에 다른 곡선도 맞춘다. 가장 일관되지만 처음부터 가장 빡빡하다 |
-| C | 0 | 틈 3.3초, 1스테이지 시작과 같음 | 200명 | 가장 쉽다. 1000명을 넘긴 사람에게는 처음 200명이 느슨하다 |
-
-- 값은 `tuning.json` 한 칸이라 S2가 시뮬레이션(봇 생존율)으로 A를 기준으로 맞추고, 결과를 사용자에게 보고한다.
-- 1스테이지는 `diffBase 0`이라 지금과 같다.
+- 저승 0~6명: **튜토리얼 6회 구간**이다. 모든 곡선을 1스테이지 0명 값으로 읽는다(눈치 바 4.0초, 틈 3.4초, 동시 틈 1개, 시선 4.0~6.0초, 초록 틈 30%).
+- 저승 7명부터: 1스테이지 **500명** 값에서 시작해 1명당 1명씩 오른다.
+- 식: `diffCount = stageCount < 7 ? 0 : 500 + (stageCount − 7)`. 눈치 바(`nunchiFillSec`), 틈 수명(`gapLifeSec`), 시선 주기·동시 틈 수·초록 틈 비율(`diff()`)이 모두 이 값을 쓴다.
+- 예: 저승 7명 = 1스테이지 500명(눈치 2.1초, 틈 2.4초, 동시 틈 2개), 저승 57명 = 550명(동시 틈 3개), 저승 207명 = 700명(눈치 1.4초·틈 2.0초 하한).
+- 1스테이지는 `diffCount = stageCount`라 지금과 같다.
+- `tuning.json` `stages.underworld`의 `diffFrom 7`·`diffStart 500`으로 둔다.
 
 ### 1-4. `stageCount`와 `count`를 어디에 쓰는가
 
 | 쓰는 곳 | 기준 | 지금 | 바뀐 뒤 |
 | --- | --- | --- | --- |
-| 눈치 바 차는 시간 `nunchiFill` | `stageCount` | `nunchiFillSec(count)` 시작 4.0 | §1-3. 1스테이지 그대로, 저승 2.0초 → 100명에서 1.5초 |
-| 시선 주기·동시 틈 수·초록 틈 비율 `diff()` | `diffBase + stageCount` | `diff(key, count)` | `diff(key, this.diffCount)`. 1스테이지는 `diffBase 0`이라 지금과 같다. 저승 초록 틈(호롱불)도 같은 비율 곡선 |
-| 틈 수명 `gapLifeSec` | `diffBase + stageCount` | `gapLifeSec(count)` | §1-3 |
+| 눈치 바 차는 시간 `nunchiFill` | `stageCount` | `nunchiFillSec(count)` 시작 4.0 | `diffCount`(§1-3). 1스테이지 그대로, 저승 0~6명 4.0초, 7명 2.1초 → 207명 1.4초 |
+| 시선 주기·동시 틈 수·초록 틈 비율 `diff()` | `diffCount` | `diff(key, count)` | `diff(key, this.diffCount)`. 1스테이지는 `diffCount = stageCount`라 지금과 같다. 저승 초록 틈(호롱불)도 같은 비율 곡선 |
+| 틈 수명 `gapLifeSec` | `diffCount` | `gapLifeSec(count)` | §1-3 |
 | Perfect 시간 | — | 0.6초 고정 | 그대로 |
 | Perfect 연속·배율 | 스테이지 안 | 판 안 | **스테이지를 넘어가면 0부터**(답 5) |
 | 황금 티켓 | 판 누적(`sinceTicket`) | 보통 새치기 인원 | 그대로(스테이지를 넘어도 이어서 센다) |
@@ -146,7 +142,7 @@ startStage: StageId;     // 이 판을 시작한 스테이지
 stageCount = 0;          // 지금 스테이지 안 인원
 stageCounts: number[] = [];  // 지나온 스테이지의 최종 stageCount(넘어간 것만). 결과 보낼 때 [...stageCounts, stageCount]
 stagesCleared = 0;       // 클리어(1000명)한 횟수. 마지막 스테이지 클리어도 센다
-get diffCount() { return this.rules.diffBase + this.stageCount; }
+get diffCount() { const r = this.rules; return this.stageCount < r.diffFrom ? 0 : r.diffStart + this.stageCount - r.diffFrom; }
 get rules(): StageRules;
 ```
 
@@ -322,7 +318,8 @@ export interface Gap {
 `trySpawnGap`에서 판정자를 정한 직후:
 
 - 조건: `rules.ghostChance > 0`, `stageCount >= ghostFromCount(5)`, 황금 틈 아님, 판정자가 초록(호롱불) 아님, 판정자에게 파랑새가 붙지 않음, 최근 연속 귀신 틈 수 < `ghostMaxInRow(2)`.
-- 확률: `ghostChance` 보간(0명 18% → 300명 28%). 시작 5명까지는 귀신이 없어 기본 조작을 먼저 하게 한다. 튜토리얼이 켜져 있으면 5명 직후 첫 귀신 틈을 반드시 하나 만든다(§5-3).
+- 확률: `ghostChance` 보간(0명 18% → 300명 28%). `ghostFromCount 2`명부터 나온다.
+- **튜토리얼 6회(저승 0~6명, 사용자 결정 2026-12-15)**: 튜토리얼이 켜져 있으면 처음 6번의 틈은 정해진 순서로 나온다: 보통 → 귀신 → 보통 → 귀신 → 보통 → 귀신(초록 틈·확률 없이). 틈을 놓쳐 닫히면 같은 차례가 다시 나온다. 이 구간은 난이도도 1스테이지 0명 값이다(§1-3).
 - 귀신이 된 판정자: `ghost = true`, `lockT = ghostLockSec`(고개 고정), 틈이 메워지거나 쓰이면 원래 영혼으로 돌아간다(다음에 다시 판정자가 돼도 확률로 다시 정한다).
 - **RNG 주의**: 1스테이지에서는 `ghostChance`가 0이므로 `rng.chance`를 아예 부르지 않는다(`if (rules.ghostChance > 0 && …)` 안에서만 뽑는다). 초록 틈은 모든 스테이지가 지금 경로 그대로라 `rng` 호출 순서가 같고, 귀신 확률은 초록 판정 다음에만 뽑는다. 1스테이지 난수 순서가 바뀌면 같은 시드의 판이 모두 달라지고 회귀 기준(§9-3)이 깨진다.
 
@@ -353,7 +350,7 @@ export interface Gap {
 
 **이어지는 것(1→2)**: `count`·점수·황금 티켓 카운터(`sinceTicket`·대기 중인 황금 티켓)·무지개 티켓 장수·스킬 게이지·면죄부·고른 특전(폰 삼매경 제외: §7)·이어하기 사용 여부(한 판 1회).
 
-**새로 시작하는 것(1→2)**: `stageCount`·`lineCount`·눈치 바(0, 2.0초 곡선)·**Perfect 연속·배율(답 5)**·줄(새 스테이지 인물로 다시 만든다)·추격 군중(0)·테마 순서. 폰 삼매경 단계는 없어진다(§7).
+**새로 시작하는 것(1→2)**: `stageCount`·`lineCount`·눈치 바(0, §1-3 곡선)·**Perfect 연속·배율(답 5)**·줄(새 스테이지 인물로 다시 만든다)·추격 군중(0)·테마 순서. 폰 삼매경 단계는 없어진다(§7).
 
 ### 4-3. 연출 순서: 유모차(`stageTransitionSec` 3.2초, 답 11)
 
@@ -407,8 +404,8 @@ export interface Gap {
 - 1스테이지 튜토리얼을 꺼도 저승 튜토리얼은 처음에 켜져 있다. 각 튜토리얼 패널의 '튜토리얼 끄기'는 그 스테이지 것만 끈다. 게임 방법 화면(`rules` 모달)의 '튜토리얼 끄기' 체크는 해금된 스테이지마다 한 줄씩(저승 해금 전에는 지금처럼 한 줄).
 - 저승 튜토리얼 패널(지금 `.tutorial`과 같은 모양·자리):
   - 문구(15px 이상, `keep-all`): "우는 귀신 뒤 틈은 **가운데 버튼**으로 미끄러져 들어가요" / 보조 줄: "보통 틈은 지금처럼 보는 쪽 반대편으로. 보통 틈에서 가운데를 누르면 들켜요"
-  - 진행: '처음 3번 안내 · 1/3'. 귀신 틈 3번을 지날 때까지(보통 틈은 세지 않는다). 귀신 틈이 오면 가운데 버튼이 밝아지고 버튼 위에 손가락 SVG + "가운데!"(15px). 보통 틈에는 지금 1스테이지 튜토리얼의 눈 아이콘·누를 쪽 안내를 그대로 쓴다.
-  - 튜토리얼이 켜져 있으면 저승 5명 직후 첫 귀신 틈을 반드시 만든다(§3-4).
+  - 진행: '처음 6번 안내 · 1/6'. 저승 6명을 지날 때까지(보통 3번·귀신 3번). 귀신 틈이 오면 가운데 버튼이 밝아지고 버튼 위에 손가락 SVG + "가운데!"(15px). 보통 틈에는 지금 1스테이지 튜토리얼의 눈 아이콘·누를 쪽 안내를 그대로 쓴다.
+  - 튜토리얼이 켜져 있으면 처음 6번의 틈이 보통·귀신을 번갈아 나온다(§3-4). 진행 표시는 '1/6'~'6/6'.
 - 이어 온 판(1→2)이든 저승부터 시작한 판이든 같은 규칙이다.
 - 튜토리얼은 막다른 화면이 아니다: 패널이 떠 있어도 게임은 돌아가고, 끄기 체크로 바로 닫힌다.
 
@@ -477,17 +474,17 @@ export interface BuildOpts {
 
 수치 안(시선 바뀌는 간격 `gazeInterval`에 곱한다):
 
-| 단계 | 간격 배율 | 고개 돌리는 빈도 | 저승 0명(안 A: 2.0~3.0초) | 저승 50명 이후(1.0~2.0초) |
+| 단계 | 간격 배율 | 고개 돌리는 빈도 | 저승 7명(3.0~5.0초) | 저승 257명 이후(2.5~4.5초) |
 | --- | --- | --- | --- | --- |
-| 0 | ×1.00 | 그대로 | 2.0~3.0초 | 1.0~2.0초 |
-| 1 | ×1.15 | 약 13% 줄어듦 | 2.3~3.45초 | 1.15~2.3초 |
-| 2 | ×1.30 | 약 23% 줄어듦 | 2.6~3.9초 | 1.3~2.6초 |
-| 3(최대) | ×1.45 | 약 31% 줄어듦 | 2.9~4.35초 | 1.45~2.9초 |
+| 0 | ×1.00 | 그대로 | 3.0~5.0초 | 2.5~4.5초 |
+| 1 | ×1.15 | 약 13% 줄어듦 | 3.45~5.75초 | 2.9~5.2초 |
+| 2 | ×1.30 | 약 23% 줄어듦 | 3.9~6.5초 | 3.25~5.85초 |
+| 3(최대) | ×1.45 | 약 31% 줄어듦 | 4.35~7.25초 | 3.6~6.5초 |
 
 - 단계당 값 `0.15`, 최대 **3단계**(다른 특전과 같은 모양).
 - 구현: `gazeInterval()`이 뽑은 값에 `1 + perkValue("mist")`를 곱한다. **난수를 더 뽑지 않으므로** 1스테이지(`mist` 0)의 난수 순서가 그대로다.
 - 우는 귀신은 원래 고개를 돌리지 않아 영향이 없다. 고개를 돌리는 예고 동작(0.5초)의 길이는 바꾸지 않는다(빈도만 줄인다). 마법사 파랑새로 고개를 돌린 판정자에게는 적용하지 않는다(새가 정한 시간 그대로).
-- 저승 50명 이후 구간(1.0~2.0초)이 가장 빡빡하므로 체감이 크다. 값은 S2 시뮬레이션으로 생존율을 보고 `tuning.json`만 고쳐 조정한다(예: 0.1~0.2).
+- 저승 257명 이후 구간(2.5~4.5초)이 가장 빡빡하므로 체감이 크다. 값은 S2 시뮬레이션으로 생존율을 보고 `tuning.json`만 고쳐 조정한다(예: 0.1~0.2).
 
 ### 7-3. 제안 표
 
@@ -570,8 +567,8 @@ export interface BuildOpts {
 
 | 세션 | 목표 | 고칠 파일(이 세션만 고친다) | 선행 | 병렬 |
 | --- | --- | --- | --- | --- |
-| **S1 기반** | 스테이지 정의·`stageCount`·클리어/진입 로직(연출 없이)·저승 눈치 곡선·`diffBase`·Perfect 연속 초기화·Profile·RunStats·checkRun·서버·특전 재설계(스테이지별 목록·`mist`·폰 옮기기)·회귀 기준 | 새 `src/game/stages.ts`, `src/config/tuning.json`(stages·perks), `src/config/tuning.ts`, `src/game/Game.ts`(스테이지 필드, `checkStageClear`, `enterNextStage`, `stageClear` phase, `diffCount`, 특전), `src/game/perks.ts`, `src/game/themes.ts`(`stage` 필드, 저승 테마 3종 데이터만: 기존 `decor` 재사용), `src/state/model.ts`, `server/src/game.ts`(sanitize·runs 칸은 선택), `server/test/run.mjs`, `server/test/sim.ts`, 새 `server/test/golden.mjs`(+fixture), `src/main.ts`의 `newGame`·`showResult` RunStats 부분과 `stageClear` 이벤트 임시 처리(토스트 + 1초 뒤 `enterNextStage`) | 9-0 | 단독(먼저) |
-| **S2 저승 규칙** | 가운데 행동(`tapCenter`)·`GapKind ghost`·보통 틈 가운데 들킴·판정표·면죄부 확대·파랑새 제외·출현 확률·튜닝 키·시뮬 조정(`diffBase` 안 A 기준 생존율)·사유별 결과 문구·`caught.how` | `src/game/Game.ts`(틈·입력 부분), `src/config/tuning.json`(ghost 키·`diffBase`), `server/test/sim.ts`(가운데 입력 봇), `src/main.ts`의 `useSkill`→`center()`·키보드·`onGameEvent` 새 case, `src/game/themes.ts`의 저승 `protests`(대사만), `src/render/World.ts`는 **임시 표시만**(귀신 = 판정자 머리 위 💧 스프라이트) | S1 | S3·S5와 병렬 |
+| **S1 기반** | 스테이지 정의·`stageCount`·클리어/진입 로직(연출 없이)·저승 난이도 `diffCount`·Perfect 연속 초기화·Profile·RunStats·checkRun·서버·특전 재설계(스테이지별 목록·`mist`·폰 옮기기)·회귀 기준 | 새 `src/game/stages.ts`, `src/config/tuning.json`(stages·perks), `src/config/tuning.ts`, `src/game/Game.ts`(스테이지 필드, `checkStageClear`, `enterNextStage`, `stageClear` phase, `diffCount`, 특전), `src/game/perks.ts`, `src/game/themes.ts`(`stage` 필드, 저승 테마 3종 데이터만: 기존 `decor` 재사용), `src/state/model.ts`, `server/src/game.ts`(sanitize·runs 칸은 선택), `server/test/run.mjs`, `server/test/sim.ts`, 새 `server/test/golden.mjs`(+fixture), `src/main.ts`의 `newGame`·`showResult` RunStats 부분과 `stageClear` 이벤트 임시 처리(토스트 + 1초 뒤 `enterNextStage`) | 9-0 | 단독(먼저) |
+| **S2 저승 규칙** | 가운데 행동(`tapCenter`)·`GapKind ghost`·보통 틈 가운데 들킴·판정표·면죄부 확대·파랑새 제외·출현 확률·튜닝 키·시뮬 조정(`diffCount` 기준 생존율)·사유별 결과 문구·`caught.how` | `src/game/Game.ts`(틈·입력 부분), `src/config/tuning.json`(ghost 키), `server/test/sim.ts`(가운데 입력 봇), `src/main.ts`의 `useSkill`→`center()`·키보드·`onGameEvent` 새 case, `src/game/themes.ts`의 저승 `protests`(대사만), `src/render/World.ts`는 **임시 표시만**(귀신 = 판정자 머리 위 💧 스프라이트) | S1 | S3·S5와 병렬 |
 | **S3 화면** | 숨김 스테이지 선택(해금 뒤 등장·첫 안내)·가운데 버튼(늘 보임·88px·튜토리얼 밝기)·스테이지별 튜토리얼(설정 분리·저승 패널)·저승 칭호(데이터+표시)·HUD 배지·결과 스테이지별 인원·특전 칩 폰→저승 안개 토스트 | `src/ui/Ui.ts`, `src/style.css`, `src/state/tutorial.ts`, `src/state/titles.ts`, 새 `src/assets/icons/center-slide.svg`, `src/main.ts`의 `showTitle`·화면 흐름·튜토리얼 호출 | S1(데이터), S2와 `main.ts` 다른 부분 | S2·S5와 병렬 |
 | **S4 저승 아트** | 저승 배경 3종·영혼(흐린 다리·호롱불)·우는 귀신 풀·플레이어 영혼 덧옷·슬라이딩·스테이지별 들킴 연출(§3-3)·호롱불 InstancedMesh | `src/render/scenery.ts`, `src/render/characters.ts`, `src/render/World.ts`(인물 생성·판정자 교체·슬라이딩·들킴 연출. S2 임시 표시를 걷어 낸다), `src/game/themes.ts`(저승 테마 색만) | S1, S2 | S5와 `World.ts` 겹침 주의(아래) |
 | **S5 전환 연출** | 유모차·날아감·검은 화면·영혼 착지·스테이지 이름 카드·건너뛰기(해금자만)·효과음·저승 배경 미리 만들기·저승 클리어 배너 | 새 `src/render/transition.ts`(유모차·카메라 연출을 모두 여기), `src/render/World.ts`에는 `playStageTransition(kind, onMid, onEnd)`·`preloadStage(stage)` 두 메서드와 import만, `src/platform/audio.ts`의 `sfx`(바퀴·뿅 두 개), `src/main.ts`의 `stageClear` 처리(S1 임시 처리 교체) | S1 | S2·S3와 병렬. S4와 동시에 하면 `World.ts` 병합 충돌 가능: S5는 새 메서드 두 개만 더하고 기존 함수는 고치지 않는다 |
@@ -585,7 +582,7 @@ export interface BuildOpts {
 
 - **S1**
   - `new Game()`(옵션 없음)의 동작이 지금과 같다: 골든 로그(§9-3) 일치.
-  - `stage: "underworld"`로 만든 판은 눈치 바 2.0초에서 시작해 100명에서 1.5초, 그 뒤 1.5초. 틈 수명은 `diffBase` 값대로(안 A: 2.0초 시작).
+  - `stage: "underworld"`로 만든 판은 0~6명 동안 1스테이지 0명 값(눈치 4.0초·틈 3.4초), 7명에 1스테이지 500명 값(눈치 2.1초·틈 2.4초), 207명에 하한(1.4초·2.0초).
   - 시뮬(`server/test/sim.ts`)로 1스테이지 1000명 도달 시간을 재서 보고(봇 반응 0.35·0.5초, 각 50판 중앙값). '지금 유지'의 기준값으로 GDD에 적는다.
   - 시뮬로 `stageCount` 1000을 넘기면 `stageClear` → `enterNextStage` → 새 스테이지 `stageCount 0`, `count` 이어짐, Perfect 연속 0, `linesCleared +1`, 특전 13번째 카드. 저승에서 1000을 넘기면 넘어가지 않고 26번째 카드.
   - 서버 테스트 §1-6의 ①~⑩ 추가·통과. 시뮬 판 결과가 `checkRun`을 통과(1스테이지만, 1→2 이어 감, 저승 클리어 뒤 계속).
@@ -645,7 +642,7 @@ export interface BuildOpts {
 | --- | --- | --- |
 | 죽음 소재 연출 | 유모차는 트럭보다 훨씬 가볍지만 '치여서 저승'은 남는다. 유모차에 아기가 보이면 오히려 불편할 수 있다 | 만화풍, 아기 없음(장난감·짐), 피·쓰러짐 없음, 유모차는 멀쩡히 지나감. 출시 전 `/ait:launch` 점검 |
 | 1000명은 길다 | 1스테이지 1000명까지 몇 분인지 아직 안 쟀다. 대부분은 저승을 못 보고, 숨김 원칙 때문에 존재도 모른다 | S1이 측정해 보고. 길이는 유지(답 1). 숨김이 해금률을 낮추는지 출시 뒤 지표(1000명 도달률)로 본다 |
-| 저승이 너무 어려움 | 눈치 바 2.0초 시작 + 초록 틈을 늘리는 특전 없음 + 귀신 틈 + 보통 틈 가운데 게임 오버가 겹친다 | `diffBase` 안 A, 귀신 확률, `mist`(저승 안개)로 조정. S2 시뮬 보고 |
+| 저승이 너무 어려움 | 7명부터 1스테이지 500명 난이도 + 초록 틈을 늘리는 특전 없음 + 귀신 틈 + 보통 틈 가운데 게임 오버가 겹친다 | `diffFrom`·`diffStart`, 귀신 확률, `mist`(저승 안개)로 조정. S2 시뮬 보고 |
 | 난수 순서 | 새 규칙이 1스테이지에서 `rng`를 한 번이라도 더 부르면 같은 시드 판이 모두 달라진다 | 스테이지 규칙 값이 0/기본이면 지금 경로 그대로, 골든 로그 |
 | 서버 배포 순서 | 새 필드를 모르는 서버가 2스테이지 판을 거절 | 서버 먼저 배포. 서버 테스트 ① |
 | 특전 3단계 밸런스 | 매의 눈·느긋한 줄·침착함 3단계가 겹치면 저승 후반이 쉬워질 수 있다 | S1·S2 시뮬로 생존율 확인, 값은 tuning만 고치면 됨 |
@@ -663,10 +660,10 @@ export interface BuildOpts {
 
 | 파일 | 함수·위치 | 바꿀 것 | 세션 |
 | --- | --- | --- | --- |
-| `src/config/tuning.ts` | `nunchiFillSec(count, slow)` | 세 번째 인자 `startSec = TUNING.nunchiStartSec` | S1 |
+| `src/config/tuning.ts` | `nunchiFillSec(count, slow)` | 그대로(`diffCount`를 넘긴다) | S1 |
 | `src/config/tuning.ts` | 새 `stageRules(id)` | stages 블록 정규화 | S1 |
 | `src/game/Game.ts` | `makePerson`·`gazeInterval`·`update`(maxGaps)·`gapLife` | `this.count` → `this.diffCount` | S1 |
-| `src/game/Game.ts` | `nunchiFill` | `stageCount`, `rules.nunchiStartSec` | S1 |
+| `src/game/Game.ts` | `nunchiFill` | `diffCount` | S1 |
 | `src/game/Game.ts` | `trySpawnGap` 소매치기 조건 | `rules.pickpocket && stageCount >= …` | S1 |
 | `src/game/Game.ts` | `doMove`·`rushTap`·`tapBoth`·`bossShove` | `stageCount += n`, 끝에 `checkStageClear()` | S1 |
 | `src/game/Game.ts` | `changeTheme`·`themeAt` | 스테이지 테마 순서 | S1 |
