@@ -1,7 +1,7 @@
 // 서버 통합 테스트: 워커의 fetch를 직접 부르고, 파트너 API(TOSS_MTLS)와 Access 공개키는 가짜 워커로 바꾼다.
 // D1은 wrangler getPlatformProxy의 로컬 D1(임시 폴더)을 쓴다. 실행: npm test
 import { build } from "esbuild";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,8 +16,10 @@ const sim = await import(pathToFileURL(join(out, "sim.mjs")).href);
 const persist = mkdtempSync(join(tmpdir(), "ssokssok-test-"));
 const proxy = await getPlatformProxy({ configPath: "wrangler.jsonc", environment: "dev", persist: { path: persist } });
 const DB = proxy.env.DB;
-for (const stmt of readFileSync("migrations/0001_init.sql", "utf8").replace(/--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean)) {
-  await DB.prepare(stmt).run();
+for (const f of readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort()) {
+  for (const stmt of readFileSync(join("migrations", f), "utf8").replace(/--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean)) {
+    await DB.prepare(stmt).run();
+  }
 }
 
 const fakeEnv = { ACCESS_TEAM_DOMAIN: "https://ssokssok-dev.cloudflareaccess.com", ACCESS_AUD: "dev-aud" };
@@ -422,6 +424,50 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
     const v = sim.serverVerdict(run.stats);
     check(`자동 플레이 1스테이지→저승 판 인정(seed ${seed})`, v === null && run.stats.stageCounts.length === 2 && run.stats.stageCounts[1] > 0, { v, ...run.stats });
   }
+}
+
+// ── 원격 설정(난이도) ──
+{
+  let q = await call("GET", "/v1/tuning");
+  check("원격 설정: 처음엔 버전 0, 덮어쓰기 없음(로그인 없이)", q.status === 200 && q.json.v === 0 && JSON.stringify(q.json.o) === "{}", q.json);
+  q = await A("POST", "/tuning", { overrides: { nope: 1 } });
+  check("원격 설정: 없는 항목 거절", q.status === 400 && q.json.errors.length > 0, q.json);
+  q = await A("POST", "/tuning", { overrides: { coinPerCut: "x" } });
+  check("원격 설정: 종류가 다른 값 거절", q.status === 400, q.json);
+  q = await A("POST", "/tuning", { overrides: { nunchiSec: [1, 2] } });
+  check("원격 설정: 표 길이가 안 맞으면 거절", q.status === 400 && q.json.errors.some((e) => e.includes("nunchiSec")), q.json);
+  q = await A("POST", "/tuning", { overrides: { $comment: "x" } });
+  check("원격 설정: 설명 항목 거절", q.status === 400, q.json);
+  q = await A("POST", "/tuning", { overrides: { coinPerCut: 3, stages: { queue: { pickpocket: false } } }, note: "시험" });
+  check("원격 설정: 저장하면 버전 1", q.status === 200 && q.json.version === 1, q.json);
+  q = await call("GET", "/v1/tuning");
+  check("원격 설정: 바로 새 버전을 내려준다", q.json.v === 1 && q.json.o.coinPerCut === 3, q.json);
+  q = await A("GET", "/tuning");
+  check("원격 설정: 백오피스 상태(기본값·현재·이력)", q.status === 200 && q.json.base.coinPerCut === 1 && q.json.current.version === 1 && q.json.history.length === 1, q.json.current);
+
+  // 판 검증·코인은 그 판의 버전(tv) 값으로
+  let a = await call("POST", "/v1/auth", { body: { code: "test:tuner:1" } });
+  const tuner = a.json.token;
+  const runOp = (tv) => op({ t: "run", mode: "normal", score: 20, count: 10, rushCount: 0, playTime: 20, linesCleared: 0, perfects: 0, ...(tv === undefined ? {} : { tv }) });
+  a = await call("POST", "/v1/sync", { token: tuner, body: { ops: [runOp(undefined)] } });
+  const c0 = a.json.profile.coins;
+  a = await call("POST", "/v1/sync", { token: tuner, body: { ops: [runOp(1)] } });
+  const c1 = a.json.profile.coins;
+  a = await call("POST", "/v1/sync", { token: tuner, body: { ops: [runOp(999)] } });
+  const c2 = a.json.profile.coins;
+  check("원격 설정: 버전 없는 판(예전 클라이언트)은 기본값, 버전 1 판은 1명당 3코인, 모르는 버전은 기본값", c1 - c0 === 30 && c2 - c1 === 10, { c0, c1, c2 });
+
+  q = await A("POST", "/tuning/revert", { version: 0 });
+  check("원격 설정: 기본값으로 되돌리면 새 버전 2", q.status === 200 && q.json.version === 2, q.json);
+  q = await call("GET", "/v1/tuning");
+  check("원격 설정: 되돌린 뒤 덮어쓰기 없음", q.json.v === 2 && JSON.stringify(q.json.o) === "{}", q.json);
+  q = await A("POST", "/tuning/revert", { version: 1 });
+  check("원격 설정: 예전 버전으로 되돌리기", q.status === 200 && q.json.version === 3, q.json);
+  q = await call("GET", "/v1/tuning");
+  check("원격 설정: 되돌린 값", q.json.v === 3 && q.json.o.coinPerCut === 3, q.json);
+  q = await A("POST", "/tuning/revert", { version: 0 });
+  q = await A("POST", "/tuning", { overrides: {} }, null);
+  check("원격 설정: Access 없으면 저장 못 함", q.status === 401);
 }
 
 await proxy.dispose();

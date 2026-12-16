@@ -1,6 +1,7 @@
 import { createAuthCode, loadJSON, saveJSON } from "../platform/sdk";
 import { applyOp, defaultProfile, type ApplyResult, type Op, type Profile, type QueuedOp } from "./model";
 import { profile, replaceProfile, saveProfile } from "./profile";
+import { tuningVersion } from "../config/tuning";
 
 /**
  * 서버 동기화.
@@ -54,7 +55,7 @@ export function act(op: Op): ApplyResult & { saved: Promise<void>; id: string } 
   const r = applyOp(profile, op);
   const id = uid();
   if (r.ok || op.t === "run") {
-    if (API_BASE) state.queue.push({ ...op, id, at: Date.now() } as QueuedOp);
+    if (API_BASE) state.queue.push({ ...op, id, at: Date.now(), tv: tuningVersion() } as QueuedOp);
     const saved = Promise.all([saveProfile(), API_BASE ? persist() : undefined]).then(() => undefined);
     schedule(1500);
     return { ...r, saved, id };

@@ -1,10 +1,20 @@
 import "./style.css";
 import { CHARACTERS } from "../../src/state/model";
 import { THEMES } from "../../src/game/themes";
+import { mergeTuning } from "../../src/config/tuning";
 
 // ───────── 공통 ─────────
 
 type Json = Record<string, any>;
+
+class ApiError extends Error {
+  constructor(
+    msg: string,
+    readonly data: Json,
+  ) {
+    super(msg);
+  }
+}
 
 async function api(path: string, body?: unknown): Promise<Json> {
   const res = await fetch(`/api${path}`, {
@@ -14,7 +24,7 @@ async function api(path: string, body?: unknown): Promise<Json> {
     credentials: "same-origin",
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(errorText(res.status, data.error));
+  if (!res.ok) throw new ApiError(errorText(res.status, data.error), data);
   return data;
 }
 
@@ -27,6 +37,7 @@ function errorText(status: number, code?: string) {
     bad_items: "아이템 수는 0~3이에요.",
     conflict: "그사이 사용자 데이터가 바뀌었어요. 다시 시도해 주세요.",
     not_found: "찾을 수 없어요.",
+    bad_overrides: "설정 값에 문제가 있어요.",
   };
   return map[code ?? ""] ?? `요청이 실패했어요(${status}${code ? `, ${code}` : ""})`;
 }
@@ -70,6 +81,7 @@ async function render() {
     if (tab === "users") await renderUsers();
     if (tab === "payments") await renderPayments();
     if (tab === "stats") await renderStats();
+    if (tab === "tuning") await renderTuning();
   } catch (e) {
     app.innerHTML = `<p class="error">${esc((e as Error).message)}</p>`;
   }
@@ -505,3 +517,106 @@ api("/me")
   .then((m) => (document.getElementById("me")!.textContent = m.email))
   .catch(() => {});
 void render();
+
+// ───────── 난이도(원격 설정) ─────────
+
+/** 기본값과 다른 값만(경로: 기본값 → 새 값) */
+function tuningDiff(base: unknown, next: unknown, path = ""): [string, string, string][] {
+  if (base && next && typeof base === "object" && typeof next === "object" && !Array.isArray(base) && !Array.isArray(next)) {
+    return Object.keys(next as Json).flatMap((k) => tuningDiff((base as Json)[k], (next as Json)[k], path ? `${path}.${k}` : k));
+  }
+  const a = JSON.stringify(base);
+  const b = JSON.stringify(next);
+  return a === b ? [] : [[path, a, b]];
+}
+
+async function renderTuning() {
+  const data = await api("/tuning");
+  const cur = data.current as Json;
+  const base = data.base as Json;
+  app.innerHTML = `
+    <section class="card">
+      <h2>난이도·튜닝 값 (원격 설정)</h2>
+      <p class="hint">여기서 저장한 값은 번들 검토 없이 적용돼요. 게임은 앱을 켤 때 새 값을 받아 두고 <b>다음 판부터</b> 써요(이미 하고 있는 판은 그대로).
+      tuning.json과 같은 모양으로, 바꿀 항목만 적어요. 표(…Keys와 값 목록)는 길이를 맞춰야 해요. 예: <code>{"nunchiSec": [3.5, 3.3, …], "stages": {"queue": {"pickpocket": false}}}</code></p>
+      <p>지금 버전: <b>${cur.version}</b> ${cur.version ? `· ${esc(cur.note ?? "")} · ${esc(cur.adminEmail)} · ${time(cur.createdAt)}` : "(번들 기본값)"}</p>
+      <form id="tuning-form" class="tuning">
+        <textarea name="overrides" spellcheck="false" rows="18">${esc(JSON.stringify(cur.overrides, null, 2))}</textarea>
+        <div class="row"><input name="note" placeholder="무엇을 왜 바꾸는지(이력에 남아요)" maxlength="200" /><button>저장하고 내려보내기</button></div>
+      </form>
+      <div id="tuning-check"></div>
+    </section>
+    <section class="card">
+      <h3>이력</h3>
+      ${table(
+        [
+          ["버전", (r) => String(r.version)],
+          ["시각", (r) => time(r.createdAt)],
+          ["관리자", (r) => esc(r.adminEmail)],
+          ["메모", (r) => esc(r.note ?? "")],
+          ["바꾼 값", (r) => tuningDiff(base, r.overrides).map(([k, , b]) => `<code>${esc(k)}=${esc(b)}</code>`).join(" ") || "기본값"],
+          ["", (r) => (r.version === cur.version ? `<span class="tag">지금</span>` : `<button class="small" data-revert="${r.version}">이 버전으로</button>`)],
+        ],
+        data.history,
+        "아직 저장한 적이 없어요(번들 기본값을 쓰는 중)",
+      )}
+      ${cur.version ? `<p><button class="small danger" data-revert="0">번들 기본값으로 되돌리기</button></p>` : ""}
+    </section>
+    <section class="card">
+      <details><summary>번들 기본값 전체(tuning.json, 읽기 전용)</summary><pre class="json">${esc(JSON.stringify(base, null, 2))}</pre></details>
+    </section>`;
+
+  const form = document.getElementById("tuning-form") as HTMLFormElement;
+  const area = form.elements.namedItem("overrides") as HTMLTextAreaElement;
+  const out = document.getElementById("tuning-check")!;
+  const check = (): Json | null => {
+    let o: unknown;
+    try {
+      o = JSON.parse(area.value || "{}");
+    } catch (e) {
+      out.innerHTML = `<p class="error">JSON 형식이 아니에요: ${esc((e as Error).message)}</p>`;
+      return null;
+    }
+    const { errors } = mergeTuning(o as Json);
+    if (errors.length) {
+      out.innerHTML = `<p class="error">${errors.map(esc).join("<br>")}</p>`;
+      return null;
+    }
+    const d = tuningDiff(base, o);
+    out.innerHTML = d.length
+      ? `<h4>기본값에서 바뀌는 값 ${d.length}개</h4>${table([["항목", (r) => `<code>${esc(r[0])}</code>`], ["기본값", (r) => `<code>${esc(r[1])}</code>`], ["새 값", (r) => `<code>${esc(r[2])}</code>`]], d as unknown as Json[])}`
+      : `<p class="empty">기본값과 같아요</p>`;
+    return o as Json;
+  };
+  area.addEventListener("input", () => void check());
+  check();
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const o = check();
+    if (!o) return;
+    const note = (form.elements.namedItem("note") as HTMLInputElement).value.trim();
+    if (!note) return toast("무엇을 바꾸는지 메모를 적어 주세요", true);
+    if (!confirm("저장하면 다음 판부터 모든 사용자에게 적용돼요. 저장할까요?")) return;
+    try {
+      const r = await api("/tuning", { overrides: o, note });
+      toast(`버전 ${r.version}으로 저장했어요`);
+      void render();
+    } catch (e) {
+      const errs = e instanceof ApiError && Array.isArray(e.data.errors) ? `: ${e.data.errors.join(", ")}` : "";
+      toast(`${(e as Error).message}${errs}`, true);
+    }
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-revert]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const v = Number(b.dataset.revert);
+      if (!confirm(v ? `버전 ${v}의 값으로 되돌릴까요?` : "번들 기본값으로 되돌릴까요?")) return;
+      try {
+        const r = await api("/tuning/revert", { version: v });
+        toast(`버전 ${r.version}으로 되돌렸어요`);
+        void render();
+      } catch (e) {
+        toast((e as Error).message, true);
+      }
+    }),
+  );
+}

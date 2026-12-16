@@ -3,6 +3,7 @@ import { THEMES } from "../../src/game/themes";
 import { getUser, isConflict, kstDayStart, ledgerStmt, parseProfile, saveProfileStmt, type UserRow } from "./db";
 import { kstDate, now, type Env } from "./env";
 import { json } from "./http";
+import { loadTuningVersions, useTuning } from "./tuning";
 import { exchangeAnonCode, getIapOrderStatus } from "./toss";
 
 /** 서버 정책 값 */
@@ -193,6 +194,14 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
   /** 이번 요청에서 이미 2배를 준 판 작업 */
   const batchDoubled = new Set<string>();
   const orderSeen = new Map<string, string>();
+  // 원격 설정: 작업마다 그 작업을 만들 때 쓴 설정 버전(tv)으로 검증한다. 버전 값은 미리 읽어 두고,
+  // 검증 직전에 적용한다(await 사이 다른 요청이 바꿀 수 있어 매번)
+  await loadTuningVersions(env, ops.map((o) => (o as { tv?: unknown })?.tv).filter((v): v is number => typeof v === "number"));
+  let opTv: unknown = 0;
+  const applyAt = (o: Op) => {
+    useTuning(opTv);
+    return applyOp(p, o);
+  };
 
   for (const raw of ops) {
     if (!validOp(raw)) {
@@ -206,6 +215,7 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
     }
     done.set(raw.id, { ok: 0, reason: "dup_in_batch" });
     const op = raw as Op & { id: string };
+    opTv = (raw as { tv?: unknown }).tv;
     let ok = false;
     let reason: string | undefined;
     let coins = 0;
@@ -225,7 +235,7 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
           p.runs += 1;
           break;
         }
-        const r = applyOp(p, op);
+        const r = applyAt(op);
         if (r.ok) {
           ok = true;
           coins = r.coins;
@@ -254,7 +264,7 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
           reason = "daily_cap";
           break;
         }
-        const r = applyOp(p, op);
+        const r = applyAt(op);
         if (r.ok) {
           ok = true;
           coins = r.coins;
@@ -267,7 +277,7 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
           reason = "daily_cap";
           break;
         }
-        const r = applyOp(p, op);
+        const r = applyAt(op);
         if (r.ok) {
           ok = true;
           itemAds++;
@@ -285,7 +295,7 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
           break;
         }
         // 기기가 보낸 코인은 믿지 않고 서버가 기록한 그 판 코인만큼 준다
-        const r = applyOp(p, { t: "runDouble", runOp: op.runOp, coins: v.coins });
+        const r = applyAt({ t: "runDouble", runOp: op.runOp, coins: v.coins });
         if (r.ok) {
           ok = true;
           coins = r.coins;
@@ -304,7 +314,7 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
         }
         if (v.flag) flags++;
         if (v.sku) {
-          const r = applyOp(p, { t: "iap", orderId: op.orderId, sku: v.sku });
+          const r = applyAt({ t: "iap", orderId: op.orderId, sku: v.sku });
           ok = r.ok;
           if (!r.ok) reason = r.reason;
         } else reason = v.reason;
@@ -326,7 +336,7 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
             t,
           ),
         );
-        applyOp(p, op);
+        applyAt(op);
         ok = true;
         break;
       }
@@ -336,7 +346,7 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
       case "itemUse":
       case "pickpocket": {
         // 소매치기: 기기가 보낸 값은 쓰지 않고 서버 프로필 코인 기준으로 applyOp가 다시 계산한다
-        const r = applyOp(p, op);
+        const r = applyAt(op);
         ok = r.ok;
         if (r.ok) coins = r.coins;
         else reason = r.reason;

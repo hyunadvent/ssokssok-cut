@@ -5,6 +5,8 @@ import { getUser, isConflict, kstDayStart, ledgerStmt, parseProfile, saveProfile
 import { kstDate, now, type Env } from "./env";
 import { adminJson } from "./http";
 import { IAP_PRICE_KRW } from "./prices";
+import { baseTuning, mergeTuning } from "../../src/config/tuning";
+import { forgetLatest, type TuningRow } from "./tuning";
 
 /** 백오피스 API. index.ts에서 Access 검증을 통과한 요청만 들어온다 */
 export async function handleAdmin(req: Request, env: Env, admin: AdminIdentity, path: string, url: URL): Promise<Response> {
@@ -25,6 +27,11 @@ export async function handleAdmin(req: Request, env: Env, admin: AdminIdentity, 
   if (path === "/payments" && req.method === "GET") return payments(env, url);
   if ((m = /^\/iap\/([^/]+)\/revoke$/.exec(path)) && req.method === "POST") return revokeOrder(env, admin, decodeURIComponent(m[1]));
   if (path === "/stats" && req.method === "GET") return stats(env, url);
+  if (path === "/tuning" && req.method === "GET") return tuningState(env);
+  if ((path === "/tuning" || path === "/tuning/revert") && req.method === "POST") {
+    const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    return path === "/tuning" ? saveTuning(env, admin, body.overrides, body.note) : revertTuning(env, admin, body.version);
+  }
   return adminJson({ error: "not_found" }, 404);
 }
 
@@ -292,4 +299,48 @@ async function stats(env: Env, url: URL) {
     themeRanking: rank(themeSales, (id) => THEMES.find((x) => x.id === id)?.name ?? id),
     skuSales: [...skuSales.entries()].map(([sku, n]) => ({ sku, n, priceKrw: IAP_PRICE_KRW[sku] ?? null })),
   });
+}
+
+// ── 원격 설정(난이도) ──
+
+/** GET /admin/tuning: 번들 기본값, 지금 값, 이력(최근 30개) */
+async function tuningState(env: Env) {
+  const rows = await env.DB.prepare("SELECT version, overrides, note, admin_email, created_at FROM tuning_versions ORDER BY version DESC LIMIT 30").all<TuningRow>();
+  const history = rows.results.map((r) => ({ version: r.version, overrides: JSON.parse(r.overrides), note: r.note, adminEmail: r.admin_email, createdAt: r.created_at }));
+  return adminJson({ base: baseTuning(), current: history[0] ?? { version: 0, overrides: {}, note: "번들 기본값", adminEmail: "", createdAt: 0 }, history });
+}
+
+async function insertTuning(env: Env, admin: AdminIdentity, overrides: unknown, note: unknown, action: string) {
+  const o = overrides && typeof overrides === "object" && !Array.isArray(overrides) ? (overrides as Record<string, unknown>) : null;
+  if (!o) return adminJson({ error: "bad_overrides", errors: ["덮어쓰기는 JSON 객체여야 해요"] }, 400);
+  const { errors } = mergeTuning(o);
+  if (errors.length) return adminJson({ error: "bad_overrides", errors }, 400);
+  const raw = JSON.stringify(o);
+  if (raw.length > 20000) return adminJson({ error: "bad_overrides", errors: ["너무 커요"] }, 400);
+  const memo = typeof note === "string" ? note.slice(0, 200) : null;
+  const t = now();
+  const res = await env.DB.batch([
+    env.DB.prepare("INSERT INTO tuning_versions (overrides, note, admin_email, created_at) VALUES (?, ?, ?, ?) RETURNING version").bind(raw, memo, admin.email, t),
+    audit(env, admin, action, null, { overrides: o, note: memo }, t),
+  ]);
+  forgetLatest();
+  const version = (res[0].results[0] as { version: number } | undefined)?.version ?? 0;
+  return adminJson({ ok: true, version });
+}
+
+/** POST /admin/tuning {overrides, note}: 새 버전으로 저장(다음 판부터 적용) */
+function saveTuning(env: Env, admin: AdminIdentity, overrides: unknown, note: unknown) {
+  return insertTuning(env, admin, overrides, note, "tuning_save");
+}
+
+/** POST /admin/tuning/revert {version}: 예전 버전 값을 새 버전으로 다시 쓴다(0이면 번들 기본값) */
+async function revertTuning(env: Env, admin: AdminIdentity, version: unknown) {
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 0) return adminJson({ error: "bad_request" }, 400);
+  let o: unknown = {};
+  if (version > 0) {
+    const row = await env.DB.prepare("SELECT overrides FROM tuning_versions WHERE version = ?").bind(version).first<{ overrides: string }>();
+    if (!row) return adminJson({ error: "not_found" }, 404);
+    o = JSON.parse(row.overrides);
+  }
+  return insertTuning(env, admin, o, `${version}번으로 되돌림`, "tuning_revert");
 }

@@ -6,6 +6,7 @@ import { World } from "./render/World";
 import { Ui } from "./ui/Ui";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfile, profile, themeOrder } from "./state/profile";
 import { act, initSync, onSynced } from "./state/sync";
+import { applyPendingTuning, fetchRemoteTuning, loadCachedTuning } from "./state/remoteTuning";
 import { THEMES } from "./game/themes";
 import { nextTitle, nextUnderworldTitle, titleBonusPct, titleFor, underworldTitleFor } from "./state/titles";
 import { stageDef, type StageDef, type StageId } from "./game/stages";
@@ -69,6 +70,8 @@ let runStolen = 0;
 let stageHintShown = false;
 
 function newGame() {
+  // 원격 설정: 서버에서 받아 둔 새 난이도 값은 판과 판 사이에만 바꾼다
+  applyPendingTuning();
   runCharacter = profile.selected;
   runStolen = 0;
   stageHintShown = false;
@@ -1095,8 +1098,10 @@ onSynced(() => {
 
 async function boot() {
   resize();
-  await Promise.all([initPlatform(), loadProfile()]);
+  await Promise.all([initPlatform(), loadProfile(), loadCachedTuning()]);
   showTitle();
+  // 원격 설정(난이도): 받아 두면 다음 판부터 적용
+  void fetchRemoteTuning();
   // 서버 저장: 연결되면 서버 프로필을 불러오고, 첫 접속이면 기기 데이터를 옮긴다(오프라인이면 기기 저장소로 계속)
   void initSync();
   requestAnimationFrame(frame);

@@ -374,3 +374,30 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+/* 난이도(원격 설정) */
+.hint {
+  color: #555;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.tuning textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: 13px/1.5 ui-monospace, Consolas, monospace;
+  padding: 10px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+.tuning .row input {
+  flex: 1;
+}
+pre.json {
+  max-height: 480px;
+  overflow: auto;
+  font-size: 12px;
+  background: #f6f6f6;
+  padding: 10px;
+  border-radius: 8px;
+}

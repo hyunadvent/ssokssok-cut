@@ -174,7 +174,8 @@ export type Op =
   | { t: "promo"; code: string; amount: number; result: "granted" | "already"; key?: string };
 
 /** 서버로 보내는 작업. id로 중복 반영을 막는다 */
-export type QueuedOp = Op & { id: string; at: number };
+/** tv: 그 작업을 만들 때 적용 중이던 원격 설정 버전(없으면 0 = 번들 기본값, 예전 클라이언트). 서버는 같은 값으로 검증한다 */
+export type QueuedOp = Op & { id: string; at: number; tv?: number };
 
 export type ApplyResult = { ok: true; coins: number } | { ok: false; reason: string };
 
@@ -182,7 +183,7 @@ const isInt = (v: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): v is number 
   typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
 
 /** 콤보 최대 배율 */
-const MAX_MULT = Math.max(1, ...TUNING.comboSteps.map((s) => s.mult));
+const maxMult = () => Math.max(1, ...TUNING.comboSteps.map((s) => s.mult));
 
 /**
  * 판 결과 타당성. 문제가 없으면 null, 있으면 사유.
@@ -223,7 +224,7 @@ export function checkRun(r: RunStats): string | null {
   if (r.linesCleared > lines + 1) return "lines_over_count";
   // 보통 새치기 1번당 최대: 인원×최대 배율 + 간발 보너스. 질주는 1명당 1점, 무지개 질주로 제친 인원은 rainbowRushPointMult점
   const rainbowMax = Math.min(r.rushCount, rainbow * TUNING.rainbowRushMaxBlast);
-  const maxScore = normal * (MAX_MULT + TUNING.nearMissBonus) + r.rushCount + rainbowMax * (TUNING.rainbowRushPointMult - 1);
+  const maxScore = normal * (maxMult() + TUNING.nearMissBonus) + r.rushCount + rainbowMax * (TUNING.rainbowRushPointMult - 1);
   if (r.score > maxScore + 1) return "score_over_limit";
   if (r.mode === "daily" && !/^\d{4}-\d{2}-\d{2}$/.test(r.date ?? "")) return "bad_date";
   return null;

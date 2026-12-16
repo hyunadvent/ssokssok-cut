@@ -11,8 +11,8 @@ export interface PerkDef {
   id: PerkId;
   icon: string;
   name: string;
-  /** 1단계 효과를 짧게(카드 한 줄) */
-  desc: string;
+  /** 1단계 효과를 짧게(카드 한 줄). 원격 설정으로 값이 바뀔 수 있어 읽을 때마다 만든다 */
+  readonly desc: string;
   /** 카드·HUD 칩 바탕색(파스텔) */
   tint: string;
 }
@@ -20,16 +20,16 @@ export interface PerkDef {
 const v = (id: PerkId) => TUNING.perks[id].value;
 
 export const PERKS: PerkDef[] = [
-  { id: "calm", icon: "🍵", name: "침착함", desc: `눈치 바가 ${Math.round(v("calm") * 100)}% 느리게 차요`, tint: "#d8f5c8" },
-  { id: "eagle", icon: "🦅", name: "매의 눈", desc: `Perfect 시간 +${v("eagle")}초`, tint: "#ffe2b8" },
-  { id: "stamina", icon: "🦵", name: "튼튼한 다리", desc: `모든 질주 +${v("stamina")}초`, tint: "#ffd6d6" },
-  { id: "lucky", icon: "🌈", name: "무지개 행운", desc: `무지개 티켓이 ${Math.round(v("lucky") * 100)}%p 더 자주`, tint: "#e6dcff" },
-  { id: "golden", icon: "🎫", name: "황금 냄새", desc: `황금 티켓이 ${v("golden")}명 빨리 와요`, tint: "#fff0a8" },
-  { id: "combo", icon: "⚡", name: "콤보 달인", desc: `Perfect ${TUNING.comboRushStreak - v("combo")}연속이면 질주`, tint: "#fff3c4" },
-  { id: "patience", icon: "⏳", name: "느긋한 줄", desc: `틈이 ${v("patience")}초 늦게 닫혀요`, tint: "#d4ecff" },
-  { id: "phone", icon: "📱", name: "폰 삼매경", desc: `폰 보는 사람이 ${Math.round(v("phone") * 100)}%p 늘어요`, tint: "#d9f3f0" },
-  { id: "spare", icon: "💕", name: "비상 애교", desc: "한 번 들켜도 봐줘요", tint: "#ffdcec" },
-  { id: "mist", icon: "🌫️", name: "저승 안개", desc: "안개가 짙어 영혼들이 고개를 덜 돌려요", tint: "#e3e0f5" },
+  { id: "calm", icon: "🍵", name: "침착함", get desc() { return `눈치 바가 ${Math.round(v("calm") * 100)}% 느리게 차요`; }, tint: "#d8f5c8" },
+  { id: "eagle", icon: "🦅", name: "매의 눈", get desc() { return `Perfect 시간 +${v("eagle")}초`; }, tint: "#ffe2b8" },
+  { id: "stamina", icon: "🦵", name: "튼튼한 다리", get desc() { return `모든 질주 +${v("stamina")}초`; }, tint: "#ffd6d6" },
+  { id: "lucky", icon: "🌈", name: "무지개 행운", get desc() { return `무지개 티켓이 ${Math.round(v("lucky") * 100)}%p 더 자주`; }, tint: "#e6dcff" },
+  { id: "golden", icon: "🎫", name: "황금 냄새", get desc() { return `황금 티켓이 ${v("golden")}명 빨리 와요`; }, tint: "#fff0a8" },
+  { id: "combo", icon: "⚡", name: "콤보 달인", get desc() { return `Perfect ${TUNING.comboRushStreak - v("combo")}연속이면 질주`; }, tint: "#fff3c4" },
+  { id: "patience", icon: "⏳", name: "느긋한 줄", get desc() { return `틈이 ${v("patience")}초 늦게 닫혀요`; }, tint: "#d4ecff" },
+  { id: "phone", icon: "📱", name: "폰 삼매경", get desc() { return `폰 보는 사람이 ${Math.round(v("phone") * 100)}%p 늘어요`; }, tint: "#d9f3f0" },
+  { id: "spare", icon: "💕", name: "비상 애교", get desc() { return "한 번 들켜도 봐줘요"; }, tint: "#ffdcec" },
+  { id: "mist", icon: "🌫️", name: "저승 안개", get desc() { return "안개가 짙어 영혼들이 고개를 덜 돌려요"; }, tint: "#e3e0f5" },
 ];
 
 export const PERK_IDS = PERKS.map((p) => p.id);
