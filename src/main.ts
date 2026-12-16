@@ -640,13 +640,20 @@ function startPlay() {
   bgm.stop(0.9); // 처음 화면 곡을 서서히 줄인다(게임 곡은 카운트다운이 끝나면 시작)
   ui.closeScreen();
   newGame();
+  const jump = import.meta.env.DEV && devJump;
+  if (jump) {
+    // 개발 모드 시험: 1스테이지 999명을 새치기한 상태로 시작한다. 틈 하나만 지나면 유모차 전환 → 저승
+    devJump = false;
+    game.count = game.stageCount = TUNING.stageLength - 1;
+    for (const g of goals) g.done = g.count <= game.count;
+  }
   world.showcase(null);
   screen = "play";
   lastMult = 1;
   ui.speedLines(false);
   ui.showHud(true);
   const st = game.stage.id;
-  const tut = stageTutorial(st);
+  const tut = !jump && stageTutorial(st);
   world.setHints(tut);
   tutCuts = 0;
   ui.showTutorial(tut, st); // 처음 틈들을 안내하는 동안 남긴다
@@ -1020,7 +1027,58 @@ if (import.meta.env.DEV) {
   });
 }
 
-if (import.meta.env.DEV) Object.assign(window, { __dbg: { world, get game() { return game; }, get profile() { return profile; } } });
+/** 개발 모드 전용: 다음 판을 1스테이지 999명에서 시작한다(출시 빌드에서는 이 코드가 빠진다) */
+let devJump = false;
+if (import.meta.env.DEV) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "테스트: 999명에서 시작";
+  btn.style.cssText =
+    "position:fixed;z-index:9999;left:12px;top:calc(env(safe-area-inset-top) + 124px);min-height:44px;padding:0 14px;border:2px dashed #ff5a4a;border-radius:12px;background:rgba(30,20,40,0.88);color:#fff;font-size:15px;font-weight:700;word-break:keep-all;";
+  btn.addEventListener("click", () => {
+    if (screen !== "title") return;
+    if (profile.selectedStage !== "queue") act({ t: "select", stage: "queue" });
+    devJump = true;
+    startPlay();
+  });
+  document.body.append(btn);
+  // 개발 모드 시험: 저승을 해금해 처음 화면의 스테이지 선택을 바로 본다(999명 건너뛰기 판은 기록 검증에서 거절돼 해금되지 않는다)
+  const unlockBtn = document.createElement("button");
+  unlockBtn.type = "button";
+  unlockBtn.textContent = "테스트: 저승 해금";
+  unlockBtn.style.cssText = btn.style.cssText.replace("124px", "176px");
+  unlockBtn.addEventListener("click", async () => {
+    if (screen !== "title") return;
+    if (!profile.unlockedStages.includes("underworld")) profile.unlockedStages.push("underworld");
+    await (await import("./state/profile")).saveProfile();
+    location.reload();
+  });
+  document.body.append(unlockBtn);
+  const sync = () => {
+    btn.hidden = unlockBtn.hidden = screen !== "title" || !!document.querySelector(".sheet-wrap");
+    requestAnimationFrame(sync);
+  };
+  sync();
+}
+
+if (import.meta.env.DEV)
+  Object.assign(window, {
+    __dbg: {
+      world,
+      get game() {
+        return game;
+      },
+      get profile() {
+        return profile;
+      },
+      /** 개발 모드 시험: 코인을 n으로 맞추고 저장한 뒤 새로 고친다. 콘솔에서 __dbg.setCoins(10000) */
+      async setCoins(n: number) {
+        profile.coins = Math.max(0, Math.floor(n));
+        await (await import("./state/profile")).saveProfile();
+        location.reload();
+      },
+    },
+  });
 
 onAdReady((id) => {
   if (id === AD_IDS.rewardedItem && screen === "title") ui.refreshTitle();
