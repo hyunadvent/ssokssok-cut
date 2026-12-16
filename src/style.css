@@ -167,6 +167,67 @@ body {
   border-radius: 5px;
 }
 
+.nunchi-wrap {
+  position: relative;
+  flex: 1;
+}
+
+/* 저승 튜토리얼 도깨비 멈춤: 절반 찬 눈치 바 강조(빛나는 테두리 + 절반 지점을 가리키는 말표) */
+.nunchi-half {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: #ff6a3d;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  animation: nunchiHalfBob 0.7s ease-in-out infinite alternate;
+}
+.nunchi-half::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-bottom-color: #ff6a3d;
+  border-top: 0;
+}
+.nunchi.half .nunchi-half {
+  display: block;
+}
+.nunchi.half .nunchi-track {
+  position: relative;
+  border-color: #ff6a3d;
+  animation: nunchiHalfGlow 0.7s ease-in-out infinite alternate;
+}
+.nunchi.half .nunchi-track::after {
+  /* 절반 지점 눈금 */
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: #fff;
+}
+@keyframes nunchiHalfGlow {
+  from { box-shadow: 0 0 0 0 rgba(255, 106, 61, 0.9); }
+  to { box-shadow: 0 0 0 5px rgba(255, 106, 61, 0.35), 0 0 14px 4px rgba(255, 160, 80, 0.8); }
+}
+@keyframes nunchiHalfBob {
+  from { transform: translate(-50%, 0); }
+  to { transform: translate(-50%, 3px); }
+}
+
 .nunchi.idle .nunchi-track {
   opacity: 0.6;
 }
@@ -257,6 +318,15 @@ body {
   font-size: var(--font-size-title);
   font-weight: 700;
   white-space: nowrap;
+}
+
+/* 시작 대기 중 위로 올라간 저승 안내 카드 밑(세계 이름 카드와 같은 자리). 좁은 화면에서는 줄을 접는다 */
+.banner.under-tut {
+  top: calc(var(--sa-top) + 252px);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  white-space: normal;
+  word-break: keep-all;
 }
 
 .banner.top {
@@ -413,6 +483,11 @@ body {
 .tutorial.uw.lifted {
   top: calc(var(--sa-top) + 104px);
   bottom: auto;
+}
+/* 도깨비 안내 멈춤: 줄이 멈춘 동안 카드를 눈에 띄게 */
+.tutorial.uw.hold {
+  background: #fff4e8;
+  box-shadow: 0 0 0 3px #ff6a3d;
 }
 .rules-sub {
   margin: var(--space-4) 0 var(--space-2);
@@ -2025,51 +2100,88 @@ body {
 }
 
 /* ───────── 스테이지 선택(해금한 사람에게만) ───────── */
-.stage-pick[hidden] {
+/* 처음 화면: 시작하기 위 '스테이지 선택' 버튼(지금 고른 스테이지를 작게 보여 준다) */
+.stage-open[hidden] {
   display: none;
 }
-.stage-pick {
-  margin: var(--space-2) 0;
+.stage-open {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  margin-bottom: var(--space-2);
+  line-height: 1.25;
+}
+.stage-open small {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-subtle);
 }
 .stage-new {
-  margin: 0 0 var(--space-2);
-  text-align: center;
-  color: #6b4bd8;
-  font-size: 15px;
+  position: absolute;
+  top: -8px;
+  right: 10px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #6b4bd8;
+  color: #fff;
+  font-size: 12px;
+  font-style: normal;
   font-weight: 700;
-  word-break: keep-all;
   animation: stageNew 1.2s ease-in-out 3;
 }
 @keyframes stageNew {
   50% {
-    transform: scale(1.06);
+    transform: scale(1.1);
   }
 }
-.stage-cards {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
+/* 스테이지 선택 화면 */
+.stage-sheet .rules-title {
+  text-align: center;
 }
-.stage-card {
-  min-height: 72px;
-  padding: var(--space-2) var(--space-3);
-  border: 2px solid rgba(0, 0, 0, 0.08);
-  border-radius: 14px;
-  background: #fff7ec;
-  color: var(--color-text-strong);
+.stage-list {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  gap: var(--space-3);
+  margin: var(--space-3) 0 var(--space-4);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.stage-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 3px solid transparent;
+  border-radius: 16px;
+  background: #fff7ec;
+  color: var(--color-text-strong);
   text-align: left;
   word-break: keep-all;
   cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.stage-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 7;
+  object-fit: cover;
+}
+.stage-card-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3) var(--space-3);
 }
 .stage-card b {
   font-size: 17px;
   font-weight: 700;
 }
-.stage-card span {
+.stage-card-txt > span {
   font-size: 13px;
   font-weight: 500;
   color: var(--color-text-subtle);
@@ -2078,6 +2190,22 @@ body {
   font-size: 13px;
   font-weight: 600;
   color: var(--color-text-default);
+}
+.stage-on {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: #ff8a3d;
+  color: #fff;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+}
+.stage-card.uw .stage-on {
+  background: #8ff0d0;
+  color: #1d1a3a;
 }
 .stage-card.uw {
   background: linear-gradient(160deg, #2a2850, #3a2c58);
@@ -2134,8 +2262,11 @@ body {
 .stage-title {
   position: absolute;
   left: 50%;
-  top: 30%;
+  /* 시작 대기 중 점수 아래로 올라간 저승 안내 카드(위 .tutorial.uw.lifted) 밑에 선다 */
+  top: calc(var(--sa-top) + 252px);
   transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2147,7 +2278,7 @@ body {
   text-align: center;
   word-break: keep-all;
   pointer-events: none;
-  animation: stageTitle 1.9s ease-out forwards;
+  animation: stageTitle 4s ease-out forwards;
 }
 .stage-title b {
   font-size: 24px;
@@ -2164,8 +2295,8 @@ body {
     opacity: 0;
     transform: translate(-50%, -40%);
   }
-  15%,
-  80% {
+  8%,
+  88% {
     opacity: 1;
     transform: translate(-50%, -50%);
   }

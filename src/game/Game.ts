@@ -1,4 +1,4 @@
-import { TUNING, diff, nunchiFillSec, comboMultiplier, gapLifeSec, stageDiffCount, ghostChanceAt, type StageRules } from "../config/tuning";
+import { TUNING, diff, nunchiFillSec, comboMultiplier, gapLifeSec, stageDiffCount, stageDiff, ghostChanceAt, type StageRules, type StageDiffKey } from "../config/tuning";
 import { Rng } from "./rng";
 import { THEMES, PERSONAS, GHOST_LINES, SLIDE_LINES, themeById, type Theme } from "./themes";
 import { type StageDef, type StageId, stageDef, nextStage } from "./stages";
@@ -333,9 +333,18 @@ export class Game {
     return stageDiffCount(this.rules, this.stageCount);
   }
 
-  /** 저승 튜토리얼 구간(처음 tutorialCuts명): 보통·귀신 틈을 번갈아 정해 낸다 */
+  /** 지금 난이도 값: 스테이지 전용 표(저승)가 있으면 그 표를 stageCount로(튜토리얼 동안은 튜토리얼 값), 없으면 1스테이지 표 */
+  private dv(key: StageDiffKey): number {
+    const own = stageDiff(this.stage.id, key, this.stageCount, this.inTutorial);
+    if (own != null) return own;
+    if (key === "nunchiSec") return nunchiFillSec(this.diffCount);
+    if (key === "gapLifeSec") return gapLifeSec(this.diffCount);
+    return diff(key, this.diffCount);
+  }
+
+  /** 저승 튜토리얼 구간: 도깨비 안내(도깨비 앞 틈 → 곧장 앞 틈)를 마칠 때까지. 늦어도 처음 tutorialCuts명까지 */
   get inTutorial(): boolean {
-    return this.rules.tutorialCuts > 0 && this.stageCount < this.rules.tutorialCuts && this.opts.tutorialStages.includes(this.stage.id);
+    return this.rules.tutorialCuts > 0 && !this.dkLessonDone && this.stageCount < this.rules.tutorialCuts && this.opts.tutorialStages.includes(this.stage.id);
   }
 
   /** 결과에 보낼 스테이지별 인원(지나온 순서대로, 마지막이 끝난 스테이지) */
@@ -397,7 +406,7 @@ export class Game {
         height: r.range(0.92, 1.08),
       };
     } while (behind && behind.look.hair === look.hair && behind.look.topColor === look.topColor);
-    const phone = r.chance(diff("phoneRatio", this.diffCount) + this.perkValue("phone"));
+    const phone = r.chance(this.dv("phoneRatio") + this.perkValue("phone"));
     // 도깨비는 저승에서만 뽑는다(1스테이지는 난수를 더 뽑지 않아 난수 순서가 그대로다). 둘이 붙어 서지 않는다
     const dk = this.rules.dokkaebiChance > 0 && r.chance(this.rules.dokkaebiChance) && !behind?.dokkaebi;
     return {
@@ -421,8 +430,7 @@ export class Game {
 
   /** 시선이 바뀌기까지 간격. 저승 안개 특전만큼 길다(난수는 더 뽑지 않는다) */
   private gazeInterval(): number {
-    const c = this.diffCount;
-    return this.rng.range(diff("gazeChangeMinSec", c), diff("gazeChangeMaxSec", c)) * (1 + this.perkValue("mist"));
+    return this.rng.range(this.dv("gazeChangeMinSec"), this.dv("gazeChangeMaxSec")) * (1 + this.perkValue("mist"));
   }
 
   gapAt(slot: number): Gap | undefined {
@@ -492,10 +500,15 @@ export class Game {
         judge.holdT = 0;
       }
     }
-    // 도깨비 틈: 저승 튜토리얼 첫 틈(도깨비 틈을 아직 못 지났으면)은 판정자를 도깨비로 세운다
+    // 도깨비 틈: 저승 튜토리얼 첫 틈(도깨비 틈을 아직 못 지났으면)은 판정자를 옆을 보는 도깨비로 세운다
     if (judge && this.rules.dokkaebiChance > 0 && kind === "normal") {
-      if (this.inTutorial && !this.dokkaebiTaught && !judge.ghost && !this.gaps.some((g) => g.kind === "dokkaebi")) judge.dokkaebi = true;
-      if (judge.dokkaebi) kind = "dokkaebi";
+      if (this.inTutorial && !this.dokkaebiTaught && !judge.ghost && !this.gaps.some((g) => g.kind === "dokkaebi")) {
+        judge.dokkaebi = true;
+        judge.phone = false;
+        if (judge.gaze !== "left" && judge.gaze !== "right") judge.gaze = "left";
+      }
+      // 호롱불을 보는 도깨비 앞은 보통 틈이다(눈치 바 절반·이어 갈 틈 없음). 좌우를 볼 때만 도깨비 틈
+      if (judge.dokkaebi && !judge.phone) kind = "dokkaebi";
     }
     // 무지개 티켓: 판정자가 폰을 보는 초록 틈(양쪽 다 안전)에만, rainbowTicketChance 확률로 한쪽에 놓인다
     const rainbow: Side | null = !golden && judge?.phone && this.rng.chance(TUNING.rainbowTicketChance + this.perkValue("lucky")) ? (this.rng.chance(0.5) ? "left" : "right") : null;
@@ -783,11 +796,19 @@ export class Game {
   dokkaebiTaught = false;
   /** 방금 도깨비 앞 틈에 들어와 눈치 바가 절반 찬 채다(다음 새치기·들킴까지) */
   dokkaebiChain = false;
+  /** 저승 튜토리얼: 첫 도깨비 틈에 들어온 뒤 멈춰 안내하는 중(틈·눈치 바·시선이 멈추고, 앞 틈으로 옮기면 풀린다) */
+  dkHold = false;
+  /** 저승 튜토리얼: 멈춘 채 앞 틈으로 옮겨 도깨비 안내를 마쳤다(이때부터 튜토리얼이 끝나고 제대로 시작) */
+  dkLessonDone = false;
 
   /** 틈으로 들어가 앞사람들을 제친다(좌우 새치기·가운데 슬라이딩 공통). slide면 side는 의미 없다 */
   private passGap(target: Gap, side: Side, pardon: PardonKind | null, turning: boolean, slide: boolean) {
     const p = this.playerSlot;
     const judge = this.persons.get(target.slot - 1);
+    if (this.dkHold) {
+      this.dkHold = false;
+      this.dkLessonDone = true;
+    }
     // 성공: 플레이어와 틈 사이 사람들을 제치고 틈으로
     const passed: Person[] = [];
     for (let s = p + 1; s < target.slot; s++) {
@@ -832,11 +853,13 @@ export class Game {
 
     const fromSlot = p;
     this.playerSlot = target.slot;
-    // 고개 돌리는 중이거나 도깨비 앞 틈이면 눈치 바가 절반 찬 채로 시작한다(가득 찰 때까지 최소 시간은 남긴다)
+    // 도깨비 앞 틈은 늘 dokkaebiNunchi(절반)만큼 찬 채로 시작한다(최소 남는 시간 보호 없음).
+    // 고개 돌리는 중에 들어가면 turnNunchi만큼 차되, 가득 찰 때까지 최소 시간은 남긴다
     const dk = target.kind === "dokkaebi";
-    const head = dk ? TUNING.dokkaebiNunchi : turning ? TUNING.turnNunchi : 0;
-    this.nunchi = head > 0 ? Math.min(head, Math.max(0, 1 - TUNING.turnNunchiMinLeftSec / this.nunchiFill)) : 0;
+    this.nunchi = dk ? TUNING.dokkaebiNunchi : turning ? Math.min(TUNING.turnNunchi, Math.max(0, 1 - TUNING.turnNunchiMinLeftSec / this.nunchiFill)) : 0;
     this.dokkaebiChain = dk;
+    // 튜토리얼 첫 도깨비 틈: 눈치 바가 절반 찬 채로 멈추고 안내한다(앞 틈이 있을 때만)
+    if (dk && this.inTutorial && !this.dokkaebiTaught && this.gaps.some((g) => g.slot > target.slot)) this.dkHold = true;
     if (dk) this.dokkaebiTaught = true;
     this.nunchiActive = true;
     this.moveT = TUNING.moveSec;
@@ -994,6 +1017,7 @@ export class Game {
     this.stageCount = 0;
     this.idleT = 0;
     this.dokkaebiChain = false;
+    this.dkHold = false;
     this.clearedThisStage = false;
     this.lineCount = 0;
     this.lineThemes = this.stageThemes(next);
@@ -1075,7 +1099,7 @@ export class Game {
 
   /** Perfect로 치는 시간(틈이 생긴 뒤 초). 매의 눈 특전만큼 길다 */
   get perfectWindow(): number {
-    return diff("perfectSec", this.diffCount) + this.perkValue("eagle");
+    return this.dv("perfectSec") + this.perkValue("eagle");
   }
 
   /** 콤보 질주에 필요한 Perfect 연속 횟수. 콤보 달인 특전만큼 적다 */
@@ -1090,12 +1114,12 @@ export class Game {
 
   /** 틈이 열려 있는 시간. 느긋한 줄 특전만큼 길다(렌더러도 이 값으로 깜빡임을 맞춘다) */
   get gapLife(): number {
-    return gapLifeSec(this.diffCount) + this.perkValue("patience");
+    return this.dv("gapLifeSec") + this.perkValue("patience");
   }
 
   /** 눈치 바가 가득 차는 시간. 침착함 특전 1단계마다 value만큼 느리다 */
   get nunchiFill(): number {
-    return nunchiFillSec(this.diffCount, this.opts.nunchiSlow * (1 + this.perkValue("calm")));
+    return this.dv("nunchiSec") * this.opts.nunchiSlow * (1 + this.perkValue("calm"));
   }
 
   private openPerkOffer() {
@@ -1144,6 +1168,7 @@ export class Game {
     this.overBy = by;
     this.overLine = line;
     this.buffered = null;
+    this.dkHold = false;
   }
 
   /** 리워드 광고 이어하기(한 판에 1회) */
@@ -1191,7 +1216,7 @@ export class Game {
     }
     this.playTime += dt;
 
-    this.updatePersons(dt, !!this.perkOffer); // 특전 고르는 동안은 고개를 돌리지 않는다
+    this.updatePersons(dt, !!this.perkOffer || this.dkHold); // 특전 고르는 동안·도깨비 안내 멈춤 중에는 고개를 돌리지 않는다
 
     if (this.phase === "rush") {
       this.rushT -= dt;
@@ -1250,6 +1275,8 @@ export class Game {
         if (this.phase !== "playing") return;
       }
     }
+    // 도깨비 안내 멈춤: 틈·눈치 바·마감이 멈춘다(앞 틈으로 옮기면 풀린다)
+    if (this.dkHold) return;
 
     // 틈 수명
     const life = this.gapLife;
@@ -1260,7 +1287,7 @@ export class Game {
 
     // 틈 생성
     this.spawnT -= dt;
-    const maxF = diff("maxGaps", this.diffCount);
+    const maxF = this.dv("maxGaps");
     const maxGaps = Math.floor(maxF) + (this.rng.next() < maxF - Math.floor(maxF) ? 1 : 0);
     if (this.spawnT <= 0) {
       if (this.gaps.length < Math.max(1, maxGaps)) this.trySpawnGap();

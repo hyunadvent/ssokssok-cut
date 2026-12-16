@@ -15,6 +15,11 @@ import { type PerkId, perkDef, perkLevel, perkMax } from "../game/perks";
 import { titleFor, underworldTitleFor } from "../state/titles";
 import { STAGES, type StageId } from "../game/stages";
 import { isTutorialOff } from "../state/tutorial";
+import stageImgQueue from "../assets/stages/queue.jpg";
+import stageImgUnderworld from "../assets/stages/underworld.jpg";
+
+/** 스테이지 선택 카드 그림(게임 화면에서 찍은 장면) */
+const STAGE_IMG: Record<StageId, string> = { queue: stageImgQueue, underworld: stageImgUnderworld };
 import type { Grant } from "../platform/iap";
 
 export interface TitleOptions {
@@ -111,7 +116,10 @@ export class Ui {
         </div>
         <div class="nunchi idle" data-n>
           <span class="nunchi-label">눈치</span>
-          <div class="nunchi-track"><div class="nunchi-fill" data-nf></div></div>
+          <div class="nunchi-wrap">
+            <div class="nunchi-track"><div class="nunchi-fill" data-nf></div></div>
+            <span class="nunchi-half" aria-hidden="true">눈치 바 절반!</span>
+          </div>
         </div>
         <div class="rainbow-chip" data-rb hidden><span>무지개</span><span class="rainbow-pips" data-rbp></span></div>
         <div class="skill-chip" data-sk hidden><span class="skill-name" data-skn></span><span class="skill-pips" data-skp></span></div>
@@ -334,7 +342,7 @@ export class Ui {
   }
 
   /** 지난 프레임에 쓴 값(바뀐 것만 DOM에 쓴다) */
-  private hudPrev = { count: "", score: "", mult: -1, idle: false, danger: false, nunchi: -1, rush: -1 };
+  private hudPrev = { count: "", score: "", mult: -1, idle: false, danger: false, half: false, nunchi: -1, rush: -1 };
 
   update(g: Game) {
     const P = this.hudPrev;
@@ -361,6 +369,9 @@ export class Ui {
     if (idle !== P.idle) this.nunchiEl.classList.toggle("idle", (P.idle = idle));
     const danger = g.nunchiActive && g.nunchi > 0.7 && g.phase === "playing";
     if (danger !== P.danger) this.nunchiEl.classList.toggle("danger", (P.danger = danger));
+    // 저승 튜토리얼 도깨비 멈춤: 절반 찬 눈치 바를 깜빡여 짚는다
+    const half = g.dkHold && g.phase === "playing";
+    if (half !== P.half) this.nunchiEl.classList.toggle("half", (P.half = half));
     // 0.5% 단위로만 갱신(눈에 띄지 않는 변화는 쓰지 않는다)
     const nk = Math.round(Math.min(1, Math.max(0, g.nunchi)) * 200) / 200;
     if (nk !== P.nunchi) {
@@ -518,8 +529,10 @@ export class Ui {
   }
 
   /** 잠깐 띄웠다가 ms 뒤에 내린다(그 사이 다른 배너로 바뀌었으면 건드리지 않는다) */
-  flashBanner(title: string, ms: number, sub = "") {
+  /** cls: 위치·모양을 바꿀 클래스(예: under-tut = 위로 올라간 안내 카드 밑) */
+  flashBanner(title: string, ms: number, sub = "", cls = "") {
     this.showBanner(title, sub);
+    if (cls) this.banner?.classList.add(cls);
     const shown = this.banner;
     setTimeout(() => {
       if (this.banner === shown) this.hideBanner();
@@ -538,7 +551,7 @@ export class Ui {
   private tutStepN = 0;
   private tutStage = "queue";
   private tutTextEl: HTMLElement | null = null;
-  private tutDk: "before" | "chain" | "normal" | null = null;
+  private tutDk: "before" | "hold" | "chain" | "normal" | null = null;
   private centerCue: HTMLElement | null = null;
 
   showTutorial(on: boolean, stage = "queue") {
@@ -554,9 +567,9 @@ export class Ui {
     const uw = stage === "underworld";
     this.tutorial = h(`
       <div class="tutorial${uw ? " uw" : ""}">
-        <p class="tut-text" data-tt>${uw ? "빨간 <b>도깨비</b> 앞 틈에 들어가면 눈치 바가 <b>절반</b> 차요" : "틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요"}</p>
+        <p class="tut-text" data-tt>${uw ? "빨간 <b>도깨비</b>가 옆을 보면 <b>반대편</b>으로 그 앞 틈에 들어가요" : "틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요"}</p>
         <div class="tut-row">
-          <span class="tut-step">${uw ? "저승 안내 · <b data-ts>1</b>/6" : "처음 3명 안내 · <b data-ts>1</b>/3"}</span>
+          <span class="tut-step">${uw ? "저승 안내" : "처음 3명 안내 · <b data-ts>1</b>/3"}</span>
           <label class="tut-off"><input type="checkbox" data-to /><span>튜토리얼 끄기</span></label>
         </div>
       </div>`);
@@ -594,20 +607,23 @@ export class Ui {
   stageCard(name: string, sub: string) {
     const el = h(`<div class="stage-title" role="status"><b>${name}</b><span>${sub}</span></div>`);
     this.root.append(el);
-    setTimeout(() => el.remove(), 1900);
+    setTimeout(() => el.remove(), 4000);
   }
 
-  /** 저승 튜토리얼: 도깨비 틈 앞(들어가면 눈치 바 절반) → 들어온 직후(곧장 앞 틈으로) → 그 뒤 보통 틈 */
-  tutorialDokkaebi(state: "before" | "chain" | "normal") {
+  /** 저승 튜토리얼: 도깨비 틈 앞 → 들어온 직후 멈춤(눈치 바 절반·곧장 앞 틈으로) → 그 뒤 */
+  tutorialDokkaebi(state: "before" | "hold" | "chain" | "normal") {
     if (!this.tutorial || this.tutStage !== "underworld" || state === this.tutDk) return;
     this.tutDk = state;
+    this.tutorial.classList.toggle("hold", state === "hold");
     if (this.tutTextEl)
       this.tutTextEl.innerHTML =
-        state === "chain"
+        state === "hold"
+          ? "잠깐 멈춤! 도깨비를 새치기하면 눈치 바가 <b>절반</b> 차요.<br><b>바로 앞 틈</b>으로 곧장 옮겨요"
+          : state === "chain"
           ? "눈치 바가 벌써 절반! <b>바로 앞 틈</b>으로 한 번 더 가요"
           : state === "before"
-            ? "빨간 <b>도깨비</b> 앞 틈에 들어가면 눈치 바가 <b>절반</b> 차요"
-            : "도깨비 앞 틈 바로 앞에는 늘 <b>틈이 하나 더</b> 생겨요";
+            ? "빨간 <b>도깨비</b>가 옆을 보면 <b>반대편</b>으로 그 앞 틈에 들어가요"
+            : "옆을 보는 도깨비 앞 틈 바로 앞에는 <b>틈이 하나 더</b> 생겨요";
   }
 
   private showCenterCue(on: boolean) {
@@ -731,7 +747,7 @@ export class Ui {
             <button class="btn sm secondary" data-item-ad>광고 보고 +1</button>
             <button class="btn sm secondary" data-item-buy></button>
           </div>
-          <div class="stage-pick" data-stages hidden></div>
+          <button class="btn secondary stage-open" data-stages hidden></button>
           <button class="btn" data-start>시작하기</button>
           <div class="btn-row">
             <button class="btn secondary" data-rank>랭킹 보기</button>
@@ -785,9 +801,9 @@ export class Ui {
       const ttl = titleFor(profile.bestCount).name;
       const uwt = underworldTitleFor(profile.stageBest.underworld ?? 0);
       $("[data-best]").textContent = profile.bestScore > 0 ? `${ttl}${uwt ? ` · ${uwt.name}` : ""} · 최고 ${fmt(profile.bestScore)}점 · ${fmt(profile.bestCount)}명` : "첫 새치기에 도전해 보세요";
-      // 스테이지 선택: 처음 1000명을 넘겨 다음 세계를 연 사람에게만 보인다(숨겨진 발견 요소)
-      const sp = $("[data-stages]");
-      const open = STAGES.filter((s) => profile.unlockedStages.includes(s.id));
+      // 스테이지 선택 버튼: 처음 1000명을 넘겨 다음 세계를 연 사람에게만 보인다(숨겨진 발견 요소)
+      const sp = $<HTMLButtonElement>("[data-stages]");
+      const open = STAGES.filter((s) => s.playable && profile.unlockedStages.includes(s.id));
       sp.hidden = open.length < 2;
       if (open.length >= 2) {
         let fresh = false;
@@ -796,26 +812,8 @@ export class Ui {
         } catch {
           /* noop */
         }
-        sp.innerHTML =
-          (fresh ? `<p class="stage-new">새 세계가 열렸어요</p>` : "") +
-          `<div class="stage-cards">${open
-            .map((s) => {
-              const best = profile.stageBest[s.id] ?? 0;
-              return `<button class="stage-card${s.id === profile.selectedStage ? " on" : ""}${s.id === "underworld" ? " uw" : ""}" data-stage="${s.id}" aria-pressed="${s.id === profile.selectedStage}">
-                <b>${s.order} ${s.name}</b><span>${s.subtitle}</span><small>${best > 0 ? `최고 ${fmt(best)}명` : "아직 기록 없음"}</small></button>`;
-            })
-            .join("")}</div>`;
-        sp.querySelectorAll<HTMLButtonElement>("[data-stage]").forEach((b) =>
-          b.addEventListener("click", () => {
-            try {
-              localStorage.setItem("ssk-stage-select-seen", "1");
-            } catch {
-              /* noop */
-            }
-            opts.onSelectStage(b.dataset.stage as StageId);
-            render();
-          }),
-        );
+        const cur = STAGES.find((s) => s.id === profile.selectedStage) ?? STAGES[0];
+        sp.innerHTML = `<span>스테이지 선택</span><small>스테이지${cur.order} · ${cur.name}</small>${fresh ? `<em class="stage-new">NEW</em>` : ""}`;
       }
       const adfree = opts.price("adFree");
       const af = $("[data-adfree]");
@@ -857,6 +855,14 @@ export class Ui {
       render();
     });
     start.addEventListener("click", opts.onStart);
+    $("[data-stages]").addEventListener("click", () => {
+      try {
+        localStorage.setItem("ssk-stage-select-seen", "1");
+      } catch {
+        /* noop */
+      }
+      this.stageSheet(opts.onSelectStage, render);
+    });
     $("[data-rank]").addEventListener("click", opts.onRank);
     const mute = $<HTMLButtonElement>("[data-mute]");
     const drawMute = (m: boolean) => {
@@ -866,6 +872,45 @@ export class Ui {
     drawMute(opts.muted);
     mute.addEventListener("click", () => drawMute(opts.onToggleMute()));
     render();
+  }
+
+  /** 스테이지 선택 화면: 해금한 스테이지 카드(그림·이름·최고 기록). 고르면 바로 그 세계가 되고, '처음으로'로 처음 메뉴에 돌아간다 */
+  stageSheet(onSelect: (id: StageId) => void, onClose: () => void) {
+    const el = h(`
+      <div class="sheet-wrap">
+        <div class="sheet stage-sheet" role="dialog" aria-labelledby="stage-sheet-title">
+          <h2 class="rules-title" id="stage-sheet-title">스테이지 선택</h2>
+          <div class="stage-list" data-list></div>
+          <button class="btn" data-home>처음으로</button>
+        </div>
+      </div>`);
+    const list = el.querySelector("[data-list]") as HTMLElement;
+    const draw = () => {
+      const open = STAGES.filter((s) => s.playable && profile.unlockedStages.includes(s.id));
+      list.innerHTML = open
+        .map((s) => {
+          const on = s.id === profile.selectedStage;
+          const best = profile.stageBest[s.id] ?? 0;
+          return `<button class="stage-card${on ? " on" : ""}${s.id === "underworld" ? " uw" : ""}" data-stage="${s.id}" aria-pressed="${on}">
+            <img src="${STAGE_IMG[s.id]}" alt="" />
+            <span class="stage-card-txt"><b>스테이지${s.order} · ${s.name}</b><span>${s.subtitle}</span><small>${best > 0 ? `최고 ${fmt(best)}명` : "아직 기록 없음"}</small></span>
+            ${on ? `<em class="stage-on">선택됨</em>` : ""}
+          </button>`;
+        })
+        .join("");
+      list.querySelectorAll<HTMLButtonElement>("[data-stage]").forEach((b) =>
+        b.addEventListener("click", () => {
+          onSelect(b.dataset.stage as StageId);
+          draw();
+        }),
+      );
+    };
+    draw();
+    el.querySelector("[data-home]")!.addEventListener("click", () => {
+      el.remove();
+      onClose();
+    });
+    this.root.append(el);
   }
 
   gameOver(opts: { title: string; line: string; tip?: string; canContinue: boolean; onContinue: () => void; onGiveUp: () => void }) {
@@ -1071,8 +1116,8 @@ export class Ui {
             profile.unlockedStages.includes("underworld")
               ? `<h3 class="rules-sub">저승에서는</h3>
           <ol class="rules-list">
-            <li><span class="rule-ico">${RULE_ICONS.bar}</span><div><b>빨간 도깨비 앞 틈은 눈치 바가 절반 차요</b><p>그 바로 앞에 틈이 하나 더 생겨요. 들어가자마자 다음 틈으로 옮기세요.</p></div></li>
-            <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>호롱불을 들여다보는 영혼은 안전해요</b><p>초록으로 빛나면 좌우 어느 쪽이든 들어가요. 도깨비도 호롱불을 봐요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.bar}</span><div><b>옆을 보는 빨간 도깨비 앞 틈은 눈치 바가 절반 차요</b><p>그 바로 앞에 틈이 하나 더 생겨요. 들어가자마자 다음 틈으로 옮기세요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>호롱불을 들여다보는 영혼은 안전해요</b><p>초록으로 빛나면 좌우 어느 쪽이든 들어가요. 호롱불을 보는 도깨비 앞 틈은 보통 틈이에요.</p></div></li>
           </ol>
           <label class="tut-off rules-tut"><input type="checkbox" data-to-uw ${isTutorialOff("underworld") ? "checked" : ""} /><span>저승 튜토리얼 끄기</span></label>`
               : ""

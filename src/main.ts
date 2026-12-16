@@ -409,6 +409,8 @@ ui.onTutorialToggle = (off, stage) => {
 let stx: { t: number; swapped: boolean; to: StageDef; skippable: boolean } | null = null;
 /** 전환 시각(초): 부딪힘 → 검은 화면 → 새 줄로 교체 → 밝아짐 → 이름 카드 끝 */
 const STX = { hit: 1.2, dark: 2.0, swap: 2.2, light: 2.4 } as const;
+/** 세계 이름 카드가 떠 있는 시간(Ui.stageCard·CSS stageTitle과 같게) */
+const STAGE_CARD_SEC = 4;
 
 function onStageClear(from: StageDef, to: StageDef | null) {
   haptic("confetti");
@@ -447,7 +449,7 @@ function updateStageTransition(dt: number) {
   }
   if (prev < STX.light && t >= STX.light) {
     ui.fade(false);
-    ui.stageCard(`${stx.to.order} ${stx.to.name}`, stx.to.subtitle);
+    ui.stageCard(`스테이지${stx.to.order} : ${stx.to.name}`, stx.to.subtitle);
   }
   if (t >= TUNING.stageTransitionSec) {
     const to = stx.to;
@@ -467,8 +469,9 @@ function updateStageTransition(dt: number) {
       ui.stageGo(null);
       startCountdown();
     });
-    // 처음 저승에 온 판: 다음 판부터 처음 화면에서 세계를 고를 수 있다고 알린다
-    if (firstTime) setTimeout(() => ui.flashBanner("스테이지 선택이 열렸어요", 3200, "다음 판부터 처음 화면에서 세계를 골라 시작할 수 있어요"), 400);
+    // 처음 저승에 온 판: 다음 판부터 처음 화면에서 세계를 고를 수 있다고 알린다(세계 이름 카드가 사라진 뒤에 띄워 겹치지 않게)
+    const cardLeftMs = Math.max(0, (STX.light + STAGE_CARD_SEC - TUNING.stageTransitionSec) * 1000);
+    if (firstTime) setTimeout(() => ui.flashBanner("스테이지 선택이 열렸어요", 3600, "다음 판부터 처음 화면에서 세계를 골라 시작할 수 있어요", "under-tut"), cardLeftMs + 200);
   }
 }
 
@@ -961,12 +964,13 @@ function frame(now: number) {
     ui.guidePath(screen === "play" && countT <= 0 && !isTutorialOff() ? world.guidePaths() : []);
     if (ui.tutorialShown && screen === "play" && !stx) {
       if (game.stage.id === "underworld") {
-        // 저승 튜토리얼: 처음 6명. 첫 틈은 늘 도깨비 틈 → 들어가면 눈치 바 절반 → 곧장 앞 틈으로
-        if (!game.inTutorial && game.phase !== "ready") ui.showTutorial(false);
-        else {
-          ui.tutorialStep(Math.min(game.rules.tutorialCuts, game.stageCount + 1));
+        // 저승 튜토리얼: 첫 틈은 늘 옆을 보는 도깨비 틈 → 들어가면 눈치 바 절반 찬 채 멈춰 안내 → 앞 틈으로 옮기면 끝
+        if (!game.inTutorial && game.phase !== "ready") {
+          ui.showTutorial(false);
+          if (game.dkLessonDone && game.phase === "playing") ui.flashBanner("이제 진짜 시작!", 1600, "도깨비가 옆을 볼 때 앞 틈 바로 앞에 틈이 하나 더 생겨요");
+        } else {
           const near = game.gaps.filter((x) => x.slot > game.playerSlot).sort((a, b) => a.slot - b.slot)[0];
-          ui.tutorialDokkaebi(game.dokkaebiChain ? "chain" : near?.kind === "dokkaebi" || !game.dokkaebiTaught ? "before" : "normal");
+          ui.tutorialDokkaebi(game.dkHold ? "hold" : game.dokkaebiChain ? "chain" : near?.kind === "dokkaebi" || !game.dokkaebiTaught ? "before" : "normal");
         }
       } else {
         const st = world.tutorialStep();
