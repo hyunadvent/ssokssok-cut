@@ -1097,12 +1097,17 @@ export class Ui {
     return stay;
   }
 
-  /** 게임 방법 안내(첫 게임 시작 전·타이틀의 '게임 방법') */
+  /** 게임 방법 안내(첫 게임 시작 전·타이틀의 '게임 방법'). 고른 스테이지의 설명만 보여 준다 */
   rulesSheet(onDone: () => void, cta = "알겠어요, 시작할게요") {
-    const el = h(`
-      <div class="sheet-wrap">
-        <div class="sheet rules">
-          <h2 class="rules-title">이렇게 새치기해요</h2>
+    const uw = profile.selectedStage === "underworld";
+    const body = uw
+      ? `<h2 class="rules-title">저승에서는 이렇게 새치기해요</h2>
+          <ol class="rules-list">
+            <li><span class="rule-ico">${RULE_ICONS.bar}</span><div><b>옆을 보는 빨간 도깨비 앞 틈은 눈치 바가 절반 차요</b><p>그 바로 앞에 틈이 하나 더 생겨요. 들어가자마자 다음 틈으로 옮기세요.</p></div></li>
+            <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>호롱불을 들여다보는 영혼은 안전해요</b><p>초록으로 빛나면 좌우 어느 쪽이든 들어가요. 호롱불을 보는 도깨비 앞 틈은 보통 틈이에요.</p></div></li>
+          </ol>
+          <label class="tut-off rules-tut"><input type="checkbox" data-to-uw ${isTutorialOff("underworld") ? "checked" : ""} /><span>저승 튜토리얼 끄기</span></label>`
+      : `<h2 class="rules-title">이렇게 새치기해요</h2>
           <ol class="rules-list">
             <li><span class="rule-ico">${RULE_ICONS.gap}</span><div><b>앞줄에 틈이 생겨요</b><p>바닥이 파랗게 빛나는 자리가 비었어요.</p></div></li>
             <li><span class="rule-ico">${RULE_ICONS.look}</span><div><b>틈 바로 뒷사람을 보세요</b><p>코와 눈이 향한 쪽이 그 사람이 보는 쪽이에요.</p></div></li>
@@ -1111,24 +1116,18 @@ export class Ui {
             <li><span class="rule-ico">${RULE_ICONS.bar}</span><div><b>눈치 바가 차기 전에 또 새치기하세요</b><p>첫 새치기 뒤로 눈치 바가 차요. 가득 차면 뒷사람들에게 붙잡혀요.</p></div></li>
           </ol>
           <p class="rules-note">처음 세 틈은 눈 아이콘과 화살표로 돌아갈 길을 알려 드려요.</p>
-          <label class="tut-off rules-tut"><input type="checkbox" data-to ${isTutorialOff() ? "checked" : ""} /><span>튜토리얼 끄기</span></label>
-          ${
-            profile.unlockedStages.includes("underworld")
-              ? `<h3 class="rules-sub">저승에서는</h3>
-          <ol class="rules-list">
-            <li><span class="rule-ico">${RULE_ICONS.bar}</span><div><b>옆을 보는 빨간 도깨비 앞 틈은 눈치 바가 절반 차요</b><p>그 바로 앞에 틈이 하나 더 생겨요. 들어가자마자 다음 틈으로 옮기세요.</p></div></li>
-            <li><span class="rule-ico">${RULE_ICONS.phone}</span><div><b>호롱불을 들여다보는 영혼은 안전해요</b><p>초록으로 빛나면 좌우 어느 쪽이든 들어가요. 호롱불을 보는 도깨비 앞 틈은 보통 틈이에요.</p></div></li>
-          </ol>
-          <label class="tut-off rules-tut"><input type="checkbox" data-to-uw ${isTutorialOff("underworld") ? "checked" : ""} /><span>저승 튜토리얼 끄기</span></label>`
-              : ""
-          }
+          <label class="tut-off rules-tut"><input type="checkbox" data-to ${isTutorialOff() ? "checked" : ""} /><span>튜토리얼 끄기</span></label>`;
+    const el = h(`
+      <div class="sheet-wrap">
+        <div class="sheet rules">
+          ${body}
           <button class="btn" data-ok></button>
         </div>
       </div>`);
     const ok = el.querySelector("[data-ok]") as HTMLButtonElement;
     ok.textContent = cta;
-    const cb = el.querySelector<HTMLInputElement>("[data-to]")!;
-    cb.addEventListener("change", () => this.onTutorialToggle?.(cb.checked, "queue"));
+    const cb = el.querySelector<HTMLInputElement>("[data-to]");
+    cb?.addEventListener("change", () => this.onTutorialToggle?.(cb.checked, "queue"));
     const cbu = el.querySelector<HTMLInputElement>("[data-to-uw]");
     cbu?.addEventListener("change", () => this.onTutorialToggle?.(cbu.checked, "underworld"));
     ok.addEventListener(
