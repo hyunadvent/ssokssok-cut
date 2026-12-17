@@ -556,7 +556,7 @@ function showTitle() {
   ui.hideBanner();
   preloadAd(AD_IDS.rewardedItem);
   ui.title({
-    onGoalsOpen: () => track("goal_sheet_open", { streak: profile.streak.count }),
+    onGoalsOpen: (view) => track(view === "streak" ? "streak_sheet_open" : "goal_sheet_open", { streak: profile.streak.count }),
     muted: isMuted(),
     onToggleMute: () => {
       setMuted(!isMuted());
@@ -874,7 +874,7 @@ ${path}` : summaryText();
     summary,
     perfects: game.perfects,
     title: ttl,
-    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 최고 기록 ${nt.left}명 남았어요` : "최고 칭호를 얻었어요",
+    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 ${nt.left}명` : "최고 칭호를 얻었어요",
     onRetry: async () => {
       if (!profile.adFree && profile.runs % INTERSTITIAL_EVERY === 0 && isAdReady(AD_IDS.interstitial)) {
         pauseForAd(true);

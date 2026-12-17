@@ -15,7 +15,7 @@ import { type PerkId, perkDef, perkLevel, perkMax } from "../game/perks";
 import { titleFor, underworldTitleFor } from "../state/titles";
 import { STAGES, type StageId } from "../game/stages";
 import { isTutorialOff } from "../state/tutorial";
-import { ALL_CLEAR, bestTargetFor, dayDiff, emptyGoals, freezeReady, goalCoins, goalDone, goalProgress, goalTarget, goalText, goalsFor } from "../state/retention";
+import { type GoalId, ALL_CLEAR, bestTargetFor, dayDiff, emptyGoals, freezeReady, goalCoins, goalDone, goalProgress, goalTarget, goalText, goalsFor } from "../state/retention";
 import { todayKst } from "../state/day";
 import stageImgQueue from "../assets/stages/queue.jpg";
 import stageImgUnderworld from "../assets/stages/underworld.jpg";
@@ -23,6 +23,12 @@ import stageImgUnderworld from "../assets/stages/underworld.jpg";
 /** 스테이지 선택 카드 그림(게임 화면에서 찍은 장면) */
 const STAGE_IMG: Record<StageId, string> = { queue: stageImgQueue, underworld: stageImgUnderworld };
 import type { Grant } from "../platform/iap";
+
+/** 완료 표시용 체크(텍스트 글리프 대신 SVG) */
+const checkSvg = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+/** 오늘의 목표 종류별 그림 */
+const GOAL_ICON: Record<GoalId, string> = { runs: "🎮", cuts: "🏃", perfects: "⭐", rush: "💨", best: "🏆", rainbow: "🌈", lines: "🚩" };
 
 /** 지금 보이는 불꽃 숫자: 마지막 출석이 어제·오늘이면 그대로, 하루 빠졌어도 쉬어 가기권이 있으면 그대로, 아니면 0 */
 function liveStreak(): number {
@@ -43,7 +49,7 @@ function liveStrict(): number {
 
 export interface TitleOptions {
   /** 오늘의 목표 시트를 열 때(분석 로그) */
-  onGoalsOpen?: () => void;
+  onGoalsOpen?: (view: "goals" | "streak") => void;
   muted: boolean;
   onToggleMute: () => boolean;
   onStart: () => void;
@@ -770,7 +776,6 @@ export class Ui {
           <div class="item-row">
             <span class="item-name">💕 애교부리기 <b data-items></b><span class="item-limit">게임당 1회 사용</span></span>
             <span class="item-desc">새치기하다 들켜도 애교로 한 번 넘어가요.</span>
-            <button class="btn sm secondary" data-item-ad>광고 보고 +1</button>
             <button class="btn sm secondary" data-item-buy></button>
           </div>
           <button class="btn secondary stage-open" data-stages hidden></button>
@@ -818,11 +823,6 @@ export class Ui {
 
       $("[data-items]").textContent = `${profile.phoneItems}/${PHONE_ITEM_MAX}`;
       const full = profile.phoneItems >= PHONE_ITEM_MAX;
-      const ad = $<HTMLButtonElement>("[data-item-ad]");
-      const adSt = opts.itemAd();
-      ad.style.display = adSt === "none" ? "none" : "";
-      ad.textContent = adSt === "loading" ? "광고 준비 중" : "광고 보고 +1";
-      ad.disabled = full || adSt !== "ready";
       const ib = $<HTMLButtonElement>("[data-item-buy]");
       ib.textContent = `${PHONE_ITEM_PRICE}코인`;
       ib.disabled = full || profile.coins < PHONE_ITEM_PRICE;
@@ -831,11 +831,16 @@ export class Ui {
       $("[data-coins]").textContent = `${fmt(profile.coins)}코인`;
       const today = todayKst();
       const sc = liveStreak();
-      $("[data-streak]").innerHTML = `<span class="tf">🔥</span><span>${sc > 0 ? `${sc}일` : "출석 불꽃"}</span>${profile.streak.last === today ? `<span class="ret-done">오늘 출석</span>` : ""}`;
+      const checkedToday = profile.streak.last === today;
+      const streakEl = $("[data-streak]");
+      streakEl.classList.toggle("on", checkedToday);
+      streakEl.innerHTML = `<span class="ret-ic tf">🔥</span><span>${sc > 0 ? `${sc}일` : "출석 불꽃"}</span>${checkedToday ? `<span class="ret-done">${checkSvg}출석</span>` : ""}`;
       const gIds = goalsFor(today);
       const gDay = profile.goals.date === today ? profile.goals : null;
       const gDone = gDay ? gIds.filter((id) => goalDone(id, gDay)).length : 0;
-      $("[data-goals]").innerHTML = `<span class="tf">🎯</span><span>오늘의 목표 ${gDone}/${gIds.length}</span>${chevronRight}`;
+      const goalsEl = $("[data-goals]");
+      goalsEl.classList.toggle("on", gDone === gIds.length);
+      goalsEl.innerHTML = `<span class="ret-ic tf">🎯</span><span>오늘의 목표</span><span class="ret-pips" aria-label="${gDone}/${gIds.length}">${gIds.map((_, i) => `<i class="${i < gDone ? "on" : ""}"></i>`).join("")}</span>${chevronRight}`;
       const ttl = titleFor(profile.bestCount).name;
       const uwt = underworldTitleFor(profile.stageBest.underworld ?? 0);
       $("[data-best]").textContent = profile.bestScore > 0 ? `${ttl}${uwt ? ` · ${uwt.name}` : ""} · 최고 ${fmt(profile.bestScore)}점 · ${fmt(profile.bestCount)}명` : "첫 새치기에 도전해 보세요";
@@ -887,7 +892,6 @@ export class Ui {
     $("[data-theme-iap]").addEventListener("click", () => void opts.onIap("theme", THEMES[ti].id));
     $("[data-adfree]").addEventListener("click", () => void opts.onIap("adFree"));
     $("[data-rules]").addEventListener("click", () => this.rulesSheet(() => {}, "닫기"));
-    $("[data-item-ad]").addEventListener("click", () => void opts.onItemAd());
     $("[data-item-buy]").addEventListener("click", () => {
       opts.onItemBuy();
       render();
@@ -902,13 +906,13 @@ export class Ui {
       this.stageSheet(opts.onSelectStage, render);
     });
     $("[data-rank]").addEventListener("click", opts.onRank);
-    const openGoals = () => {
-      opts.onGoalsOpen?.();
-      this.goalsSheet(render);
+    const openSheet = (view: "goals" | "streak") => () => {
+      opts.onGoalsOpen?.(view);
+      this.goalsSheet(render, view);
     };
-    $("[data-goals]").addEventListener("click", openGoals);
-    $("[data-streak]").addEventListener("click", openGoals);
-    $("[data-char-streak]").addEventListener("click", openGoals);
+    $("[data-goals]").addEventListener("click", openSheet("goals"));
+    $("[data-streak]").addEventListener("click", openSheet("streak"));
+    $("[data-char-streak]").addEventListener("click", openSheet("streak"));
     const mute = $<HTMLButtonElement>("[data-mute]");
     const drawMute = (m: boolean) => {
       mute.innerHTML = m ? SPEAKER_OFF : SPEAKER_ON;
@@ -919,8 +923,8 @@ export class Ui {
     render();
   }
 
-  /** 오늘의 목표·출석 불꽃 시트. 보상은 판이 끝날 때 바로 들어온다(받기 버튼 없음) */
-  goalsSheet(onClose: () => void) {
+  /** 오늘의 목표 시트(view="goals") 또는 출석 불꽃 시트(view="streak"). 보상은 판이 끝날 때 바로 들어온다(받기 버튼 없음) */
+  goalsSheet(onClose: () => void, view: "goals" | "streak" = "goals") {
     const today = todayKst();
     const g = profile.goals.date === today ? profile.goals : { ...emptyGoals(), date: today, bestTarget: bestTargetFor(profile.bestCount) };
     const ids = goalsFor(today);
@@ -931,14 +935,18 @@ export class Ui {
         const p = Math.min(goalProgress(id, g), t);
         const done = goalDone(id, g);
         const got = g.claimed.includes(i);
-        return `<li class="goal-item${done ? " done" : ""}">
-          <div class="goal-top"><span class="goal-tier">${tiers[i]}</span><b>${goalText(id, t)}</b><span class="goal-coin">${got ? "받음" : `+${fmt(goalCoins(i))}`}</span></div>
-          <div class="goal-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${t}" aria-valuenow="${p}"><div style="width:${Math.round((p / t) * 100)}%"></div></div>
-          <span class="goal-num">${fmt(p)} / ${fmt(t)}</span>
+        return `<li class="goal-item t${i}${done ? " done" : ""}">
+          <span class="goal-ic tf" aria-hidden="true">${GOAL_ICON[id]}</span>
+          <div class="goal-body">
+            <div class="goal-top"><b>${goalText(id, t)}</b>${got ? `<span class="goal-coin got">${checkSvg}받음</span>` : `<span class="goal-coin"><i class="coin-dot"></i>+${fmt(goalCoins(i))}</span>`}</div>
+            <div class="goal-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${t}" aria-valuenow="${p}"><div style="width:${Math.max(done ? 100 : 0, Math.round((p / t) * 100))}%"></div></div>
+            <div class="goal-meta"><span class="goal-tier">${tiers[i]}</span><span class="goal-num">${fmt(p)} / ${fmt(t)}</span></div>
+          </div>
         </li>`;
       })
       .join("");
     const all = g.claimed.includes(ALL_CLEAR);
+    const doneCount = ids.filter((id) => goalDone(id, g)).length;
     const s = profile.streak;
     const live = liveStreak();
     const checked = s.last === today;
@@ -950,7 +958,8 @@ export class Ui {
       .map((c, i) => {
         const n = i + 1;
         const cls = n <= doneN ? "on" : n === nextN ? "next" : "";
-        return `<li class="streak-day ${cls}"><span>${n}일</span><b>${fmt(c)}</b></li>`;
+        const mid = n <= doneN ? `<span class="sd-stamp tf">🔥</span>` : n === cycle ? `<span class="sd-stamp tf">👑</span>` : `<i class="coin-dot"></i>`;
+        return `<li class="streak-day ${cls}${n === cycle ? " last" : ""}"><span>${n}일</span>${mid}<b>${fmt(c)}</b></li>`;
       })
       .join("");
     const kingDays = TUNING.goldKing.unlockDays;
@@ -960,17 +969,37 @@ export class Ui {
     const el = h(`
       <div class="sheet-wrap">
         <div class="sheet rules goals-sheet" role="dialog" aria-labelledby="goals-title">
-          <h2 class="rules-title" id="goals-title">오늘의 목표</h2>
-          <ul class="goal-list">${rows}</ul>
-          <p class="goal-all${all ? " done" : ""}">${all ? "셋 다 해서 보너스를 받았어요" : `셋 다 하면 보너스 <b>+${fmt(goalCoins(ALL_CLEAR))}</b>`}</p>
-          <h2 class="rules-title streak-title"><span class="tf">🔥</span> 출석 불꽃 ${live > 0 ? `${live}일` : ""}</h2>
-          <p class="streak-desc">${checked ? "오늘 출석했어요. 내일 한 판 하면 이어져요." : "오늘 한 판 하면 출석이에요."}</p>
-          <ol class="streak-days">${dots}</ol>
-          <p class="streak-desc">${freezeNote}</p>
-          <div class="king-card${kingOwned ? " owned" : ""}">
-            <b>황금왕</b>
-            <span>${kingOwned ? "얻었어요! 처음 화면에서 캐릭터를 골라 보세요." : `하루도 빠지지 않고 ${kingDays}일 출석하면 열려요 · ${Math.min(strict, kingDays)}/${kingDays}일`}</span>
+${view === "goals" ? `
+          <div class="gs-head">
+            <span class="gs-badge tf" aria-hidden="true">🎯</span>
+            <h2 class="gs-title" id="goals-title">오늘의 목표</h2>
+            <span class="gs-count">${doneCount}/${ids.length}</span>
           </div>
+          <ul class="goal-list">${rows}</ul>
+          <p class="goal-all${all ? " done" : ""}"><span class="tf" aria-hidden="true">🎁</span>${all ? "셋 다 해서 보너스를 받았어요" : `<span>셋 다 하면 보너스</span><span class="goal-coin"><i class="coin-dot"></i>+${fmt(goalCoins(ALL_CLEAR))}</span>`}</p>
+` : `
+          <div class="gs-head">
+            <span class="gs-badge tf" aria-hidden="true">🔥</span>
+            <h2 class="gs-title" id="goals-title">출석 불꽃</h2>
+            ${live > 0 ? `<span class="gs-count">${live}일</span>` : ""}
+          </div>
+          <section class="streak-card">
+            <div class="streak-head">
+              <span class="streak-flame tf" aria-hidden="true">🔥</span>
+              <p class="streak-desc">${checked ? "오늘 출석했어요. 내일 한 판 하면 이어져요." : "오늘 한 판 하면 출석이에요."}</p>
+            </div>
+            <ol class="streak-days">${dots}</ol>
+            <p class="streak-freeze"><span class="tf" aria-hidden="true">🧊</span><span>${freezeNote}</span></p>
+          </section>
+          <div class="king-card${kingOwned ? " owned" : ""}">
+            <span class="king-crown tf" aria-hidden="true">👑</span>
+            <div class="king-txt">
+              <b>황금왕</b>
+              <span>${kingOwned ? "얻었어요! 처음 화면에서 캐릭터를 골라 보세요." : `하루도 빠지지 않고 ${kingDays}일 출석하면 열려요`}</span>
+              ${kingOwned ? "" : `<span class="king-pips" aria-label="${Math.min(strict, kingDays)}/${kingDays}일">${Array.from({ length: kingDays }, (_, i) => `<i class="${i < Math.min(strict, kingDays) ? "on" : ""}"></i>`).join("")}<em>${Math.min(strict, kingDays)}/${kingDays}일</em></span>`}
+            </div>
+          </div>
+`}
           <button class="btn" data-close>닫기</button>
         </div>
       </div>`);
@@ -1075,30 +1104,33 @@ export class Ui {
       h(`
       <div class="screen dim">
         <div class="spacer"></div>
-        <div class="card">
-          <h2 data-theme></h2>
-          <div class="title-line"><span class="title-badge" data-title></span></div>
-          <div class="result-score ${opts.best ? "best" : ""}">
-            ${opts.best && opts.score > 0 ? '<span class="new-best">신기록!</span>' : ""}
-            <b data-score></b>
-            <span data-best></span>
+        <div class="card result-card">
+          <div class="result-body">
+            <h2 data-theme></h2>
+            <div class="title-line"><span class="title-badge" data-title></span></div>
+            <div class="result-score ${opts.best ? "best" : ""}">
+              ${opts.best && opts.score > 0 ? '<span class="new-best">신기록!</span>' : ""}
+              <b data-score></b>
+              <span data-best></span>
+            </div>
+            <p class="result-next" data-next></p>
+            <div class="stats three">
+              <div class="stat"><b data-count></b><span>새치기</span></div>
+              <div class="stat"><b data-perf></b><span>Perfect</span></div>
+              <div class="stat"><b data-coins></b><span>받은 코인</span>${opts.titleBonus && opts.titleBonus.coins > 0 ? `<em class="stat-bonus">칭호 +${opts.titleBonus.pct}% · +${fmt(opts.titleBonus.coins)}</em>` : ""}${opts.stolen > 0 ? `<em class="stat-bonus stolen">소매치기 -${fmt(opts.stolen)}</em>` : ""}</div>
+            </div>
+            ${opts.rewards.length ? '<ul class="reward-list" data-rw></ul>' : ""}
+            ${opts.goalLine ? '<p class="goal-line" data-gl></p>' : ""}
+            <p class="summary" data-sum></p>
           </div>
-          <p data-next></p>
-          <div class="stats three">
-            <div class="stat"><b data-count></b><span>새치기</span></div>
-            <div class="stat"><b data-perf></b><span>Perfect</span></div>
-            <div class="stat"><b data-coins></b><span>받은 코인</span>${opts.titleBonus && opts.titleBonus.coins > 0 ? `<em class="stat-bonus">칭호 보너스 +${fmt(opts.titleBonus.coins)}</em>` : ""}${opts.stolen > 0 ? `<em class="stat-bonus stolen">소매치기 -${fmt(opts.stolen)}</em>` : ""}</div>
-          </div>
-          ${opts.titleBonus ? '<div class="title-bonus" data-tb></div>' : ""}
-          ${opts.rewards.length ? '<ul class="reward-list" data-rw></ul>' : ""}
-          ${opts.goalLine ? '<p class="goal-line" data-gl></p>' : ""}
-          <div class="summary" data-sum></div>
-          ${opts.canDouble ? '<button class="btn gold" data-double>광고 보고 코인 2배 받기</button><div class="ad-note" data-double-note></div>' : ""}
-          <button class="btn ${opts.canDouble ? "secondary" : ""}" data-retry>다시 하기</button>
-          <div class="btn-row">
-            <button class="btn secondary" data-share>공유하기</button>
-            <button class="btn secondary" data-rank>랭킹</button>
-            <button class="btn secondary" data-home>처음으로</button>
+          <div class="result-actions">
+            ${opts.canDouble ? '<button class="btn gold" data-double>광고 보고 코인 2배 받기</button>' : ""}
+            <button class="btn ${opts.canDouble ? "secondary" : ""}" data-retry>다시 하기</button>
+            <div class="btn-row">
+              <button class="btn secondary" data-share>공유하기</button>
+              <button class="btn secondary" data-rank>랭킹</button>
+              <button class="btn secondary" data-home>처음으로</button>
+            </div>
           </div>
         </div>
       </div>`),
@@ -1116,35 +1148,30 @@ export class Ui {
     el.querySelector("[data-count]")!.textContent = `${fmt(opts.count)}명`;
     el.querySelector("[data-perf]")!.textContent = `${opts.perfects}회`;
     el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins)}`;
-    const tb = el.querySelector("[data-tb]");
-    if (tb && opts.titleBonus) {
-      const b = opts.titleBonus;
-      // 보너스 코인이 1개도 안 되는 판(소수점 버림)은 개수를 빼고 비율만 알린다
-      tb.innerHTML = `🏅 칭호 ‘<b></b>’ 효과: 획득 코인 <b>+${b.pct}%</b>${b.coins > 0 ? ` (+${fmt(b.coins)}개)` : ""}`;
-      tb.querySelector("b")!.textContent = b.name;
-    }
     el.querySelector("[data-sum]")!.textContent = opts.summary;
     const rw = el.querySelector("[data-rw]");
     if (rw)
       for (const r of opts.rewards) {
         const li = document.createElement("li");
         li.className = `reward ${r.kind}`;
-        li.innerHTML = `<span class="tf">${r.kind === "streak" ? "🔥" : r.kind === "king" ? "👑" : "🎯"}</span><span class="reward-t"></span>${r.coins > 0 ? `<b>+${fmt(r.coins)}</b>` : ""}`;
+        li.style.animationDelay = `${0.25 + rw.childElementCount * 0.12}s`;
+        li.innerHTML = `<span class="reward-ic tf">${r.kind === "streak" ? "🔥" : r.kind === "king" ? "👑" : "🎯"}</span><span class="reward-t"></span>${r.coins > 0 ? `<b class="goal-coin"><i class="coin-dot"></i>+${fmt(r.coins)}</b>` : ""}`;
         li.querySelector(".reward-t")!.textContent = r.label;
         rw.append(li);
       }
     const gl = el.querySelector("[data-gl]");
-    if (gl) gl.textContent = opts.goalLine;
+    if (gl) {
+      gl.innerHTML = `<span class="tf" aria-hidden="true">🎯</span><span></span>`;
+      gl.lastElementChild!.textContent = opts.goalLine;
+    }
     const dbl = el.querySelector<HTMLButtonElement>("[data-double]");
     if (dbl) {
-      const note = el.querySelector("[data-double-note]")!;
-      note.textContent = `이번 판 코인 ${fmt(opts.coins)}개를 한 번 더 받아요`;
+      dbl.textContent = `광고 보고 코인 2배 받기 (+${fmt(opts.coins)})`;
       dbl.addEventListener("click", async () => {
         dbl.disabled = true;
         if (await opts.onDouble()) {
           el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins * 2)}`;
           dbl.remove();
-          note.remove();
           el.querySelector("[data-retry]")!.classList.remove("secondary");
         } else dbl.disabled = false;
       });
