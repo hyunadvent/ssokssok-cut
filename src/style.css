@@ -2632,3 +2632,19 @@ body {
 .result-card .result-actions .btn {
   margin-top: 0;
 }
+
+/* 결과 버튼은 조금 낮게(터치 44px 이상 유지) */
+.result-card .result-actions .btn {
+  min-height: 46px;
+}
+
+/* 아주 낮은 화면: 내용을 120px까지 줄여도 버튼이 안 들어가면 카드 전체가 스크롤된다 */
+.card.result-card {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.result-card .result-body {
+  flex: 1 1 auto;
+  min-height: 120px;
+}
