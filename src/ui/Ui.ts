@@ -418,7 +418,7 @@ export class Ui {
 
   /** 줄 특전 고르기: 화면 아래 왼쪽·오른쪽에 카드 2장. 고르는 동안 게임이 멈추므로 아래쪽을 가려도 된다.
    *  카드는 터치를 받지 않는다(pointer-events: none) → 화면 왼쪽·오른쪽 절반 터치가 그대로 고르기가 된다 */
-  perkOffer(offer: PerkId[], owned: readonly PerkId[], duration: number) {
+  perkOffer(offer: PerkId[], owned: readonly PerkId[], duration: number, round = 1, of = 1) {
     this.perkEl?.remove();
     // 앞서 고른 카드가 사라지는 연출(0.45초) 중이면 바로 치운다: 두 장짜리 화면이 겹쳐 두 번 뜬 것처럼 보이지 않게
     for (const old of this.root.querySelectorAll(".perk-pick")) old.remove();
@@ -437,7 +437,7 @@ export class Ui {
     };
     const cards = offer.length === 1 ? card(offer[0], "c", "아무 쪽이나 터치") : card(offer[0], "l", "왼쪽 터치") + card(offer[1], "r", "오른쪽 터치");
     this.perkEl = h(`<div class="perk-pick lock" role="dialog" aria-label="줄 특전 고르기">
-      <div class="perk-head"><span class="tf">🎁</span>줄 특전을 골라요</div>
+      <div class="perk-head"><span class="tf">🎁</span>${of > 1 ? (round > 1 ? `한 번 더 골라요 ${round}/${of}` : `특전 사! 두 번 골라요 ${round}/${of}`) : "줄 특전을 골라요"}</div>
       <div class="perk-cards">${cards}</div>
       <div class="perk-timer"><div></div></div>
     </div>`);

@@ -359,6 +359,21 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
     const pmNeed = (pm.stats.perks ?? []).includes("combo") ? 3 : 4;
     check(`퍼펙트맨 질주 횟수 ≤ Perfect/기준(seed ${seed})`, pmN <= Math.floor(pm.stats.perfects / pmNeed), { pmN, perfects: pm.stats.perfects, pmNeed });
   }
+  // 특전 사: 줄마다 특전을 두 번 고른다. 서버는 특전 개수 상한을 줄 수의 2배로 본다(가진 경우만)
+  const cf = sim.perkFill("commando");
+  check("특전 사: 첫 줄에서 카드가 두 번 뜬다(1/2, 2/2)", cf.offers[0] === 2 && cf.heads[0] === "1/2" && cf.heads[1] === "2/2" && cf.filled[0] === 2, cf);
+  check("특전 사: 1스테이지 특전 16단계가 8번째 줄(640명)에서 다 찬다", cf.filled[6] === 14 && cf.filled[7] === 16 && cf.filled[11] === 16 && cf.offers[8] === 0, cf);
+  const bf = sim.perkFill("basic");
+  check("기본 캐릭터는 줄마다 카드 한 번(12줄에 12개)", bf.offers.every((x) => x === 1) && bf.filled[11] === 12, bf);
+  for (const seed of [1, 2, 3]) {
+    const cm = sim.simulate("commando", seed, 600);
+    check(`특전 사 자동 플레이 판 인정(seed ${seed})`, sim.serverVerdict(cm.stats) === null, { reason: sim.serverVerdict(cm.stats), ...cm.stats });
+  }
+  const twoPerLine = { mode: "normal", score: 900, count: 400, rushCount: 0, playTime: 200, linesCleared: 5, perfects: 0, rainbowRushes: 0, perks: ["calm", "calm", "eagle", "eagle", "stamina", "stamina", "lucky", "lucky", "golden", "golden"], startStage: "queue", stageCounts: [400] };
+  check("특전 사: 줄 5개에 특전 10개 판 인정", sim.serverVerdict({ ...twoPerLine, character: "commando" }) === null, sim.serverVerdict({ ...twoPerLine, character: "commando" }));
+  check("다른 캐릭터면 줄 5개에 특전 10개는 bad_perks", sim.serverVerdict({ ...twoPerLine, character: "basic" }) === "bad_perks");
+  check("안 가진 특전 사로 보낸 판은 bad_perks", sim.serverVerdict({ ...twoPerLine, character: "commando" }, false) === "bad_perks");
+  check("특전 사도 줄 5개에 특전 11개는 bad_perks", sim.serverVerdict({ ...twoPerLine, perks: [...twoPerLine.perks, "patience"], character: "commando" }) === "bad_perks");
   // 질주 상한(rushAllowance)에 퍼펙트맨 질주 몫이 들어간다: 줄 도착 없이 Perfect 40번(퍼펙트맨 질주 10번)인 판.
   // 정직한 판은 질주 인원도 줄 도착에 세어 줄마다 200명씩 상한이 늘어 잘 걸리지 않지만, 상한 자체는 능력만큼 늘어야 한다
   const synth = { mode: "normal", score: 1000, count: 990, rushCount: 900, playTime: 60, linesCleared: 0, perfects: 40, rainbowRushes: 0, perks: [] };

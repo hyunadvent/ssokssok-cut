@@ -118,8 +118,8 @@ export type GameEvent =
   | { type: "skillShove"; passed: Person[]; fromSlot: number; toSlot: number; gained: number; boss?: boolean; perfect?: boolean; mult?: number }
   /** 마법사 '파랑새 마법': 이동한 쪽으로 새가 날아가고, 앞사람들이 그쪽으로 고개를 돌린다 */
   | { type: "skillBird"; side: Side; turned: Person[] }
-  /** 줄 특전 고르기 시작: offer 2장(왼쪽·오른쪽 순서), duration초 안에 좌/우로 고른다 */
-  | { type: "perkOffer"; offer: PerkId[]; duration: number }
+  /** 줄 특전 고르기 시작: offer 2장(왼쪽·오른쪽 순서), duration초 안에 좌/우로 고른다. round/of: 줄 하나에서 몇 번째 고르기인지(특전 사는 2번) */
+  | { type: "perkOffer"; offer: PerkId[]; duration: number; round: number; of: number }
   /** 특전을 고름(perk) 또는 시간이 지나 그냥 넘어감(perk: null) */
   | { type: "perkPick"; perk: PerkId | null; side: Side | null; level: number };
 
@@ -148,6 +148,8 @@ export interface GameOptions {
   bossShove?: boolean;
   /** 퍼펙트맨: Perfect perfectManStreak(4, 콤보 달인 특전이면 3)번 연속마다 perfectManRushSec(2)초 황금 질주 */
   perfectRush?: boolean;
+  /** 줄에 도착할 때마다 특전을 몇 번 고르는지(특전 사: 2, 나머지 1) */
+  perkPicks?: number;
   /** 점수 배율(황금왕: 1.2). 판정·인원에는 영향 없음 */
   scoreMult?: number;
   /** 황금 티켓 질주·콤보 질주에 더하는 초(황금왕) */
@@ -299,6 +301,7 @@ export class Game {
       skill: opts.skill ?? null,
       bossShove: opts.bossShove ?? false,
       perfectRush: opts.perfectRush ?? false,
+      perkPicks: Math.max(1, Math.floor(opts.perkPicks ?? 1)),
       scoreMult: opts.scoreMult ?? 1,
       kingRushSec: opts.kingRushSec ?? 0,
       stage: opts.stage ?? "queue",
@@ -994,7 +997,7 @@ export class Game {
     this.clearedThisStage = true;
     this.stagesCleared++;
     this.linesCleared++;
-    this.perkQueued = 1;
+    this.perkQueued = this.opts.perkPicks;
     const from = this.stage;
     const to = nextStage(from.id);
     if (!to) {
@@ -1093,7 +1096,7 @@ export class Game {
     this.buffered = null;
     // 줄 특전 고르기: 이동·질주·애교가 끝난 뒤 update에서 보여 준다.
     // 긴 질주로 줄을 여러 개 지나도 고르기는 한 번만 띄운다(연달아 두 번 뜨던 문제)
-    this.perkQueued = 1;
+    this.perkQueued = this.opts.perkPicks;
     this.emit({ type: "themeChange", prev, theme: this.theme, next: this.nextTheme, time: this.timeOfDay, timeChanged: this.timeOfDay !== prevTime });
   }
 
@@ -1129,14 +1132,21 @@ export class Game {
     return this.dv("nunchiSec") * this.opts.nunchiSlow * (1 + this.perkValue("calm"));
   }
 
+  /** 줄 특전 카드를 띄운다. 특전 사는 한 줄에서 두 번: 첫 번째를 고르면 남은 특전에서 다시 2장을 뽑아 띄운다 */
   private openPerkOffer() {
-    this.perkQueued = 0;
+    const of = this.opts.perkPicks;
+    const round = of - this.perkQueued + 1;
+    this.perkQueued--;
     const offer = rollPerkOffer(this.perkRng, this.perks, this.stage.perks, this.rules.perkLevelCap);
-    if (!offer.length) return;
+    if (!offer.length) {
+      // 더 오를 특전이 없으면 남은 고르기도 건너뛴다
+      this.perkQueued = 0;
+      return;
+    }
     this.perkOffer = offer;
     this.perkT = TUNING.perkChoiceSec;
     this.buffered = null;
-    this.emit({ type: "perkOffer", offer, duration: TUNING.perkChoiceSec });
+    this.emit({ type: "perkOffer", offer, duration: TUNING.perkChoiceSec, round, of });
   }
 
   /** 좌/우로 특전을 고른다. 처음 perkInputLockSec초는 연타가 그대로 고르지 않게 무시한다 */

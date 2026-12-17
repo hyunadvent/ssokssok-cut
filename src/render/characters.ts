@@ -299,6 +299,8 @@ const G = {
   })(),
   /** 퍼펙트맨 헬멧 고글(얼굴 앞쪽 눈높이를 감싸는 띠) */
   visor: new THREE.SphereGeometry(0.372, 28, 6, Math.PI * 1.5 - 0.95, 1.9, Math.PI / 2 - 0.19, 0.33),
+  // 보안경 흰 테: 렌즈보다 사방으로 조금 넓고 살짝 뒤에 있어 렌즈 둘레로만 보인다
+  visorRim: new THREE.SphereGeometry(0.372, 28, 6, Math.PI * 1.5 - 1.03, 2.06, Math.PI / 2 - 0.235, 0.42),
   /** 건달 선글라스 알 */
   lens: new THREE.BoxGeometry(0.15, 0.085, 0.03),
   /** 고양이 후드 뒤 줄무늬(머리 뒤를 감싸는 짧은 호) */
@@ -388,7 +390,7 @@ function hairBack(theta: number): THREE.SphereGeometry {
 
 // ───────── 파츠 합치기 ─────────
 
-type Slot = "skin" | "hair" | "shine" | "top" | "bottom" | "leg" | "line" | "shoe" | "acc" | "acc2" | "dark" | "white" | "blush" | "fade" | "lamp" | "lampDark" | "veil" | "gem" | "gem2" | "lining";
+type Slot = "skin" | "hair" | "shine" | "top" | "bottom" | "leg" | "line" | "shoe" | "acc" | "acc2" | "dark" | "white" | "blush" | "fade" | "lamp" | "lampDark" | "veil" | "gem" | "gem2" | "lining" | "camo" | "camo2" | "vest";
 type V3 = [number, number, number];
 
 class Parts {
@@ -491,7 +493,7 @@ export interface PlayerSkin {
   bottom: number;
   hair: number;
   shoe: number;
-  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss" | "perfect" | "king";
+  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss" | "perfect" | "king" | "commando";
 }
 
 /** 팔 기본 자세(살짝 벌림) */
@@ -787,7 +789,7 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
       for (const sd of [-1, 1]) p.add("white", G.brow, [sd * 0.035, 0.04, 0.385], [0.25, 0, sd * 0.35], [1.9, 1.5, 1.2], 1.15);
     }
     p.add("skin", G.head, [0, 0, 0], [0, 0, 0], 1, 1.085);
-    if (style !== "cap" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect" && style !== "king") shine(p, 0.362, 0.23);
+    if (style !== "cap" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect" && style !== "king" && style !== "commando") shine(p, 0.362, 0.23);
     // 볼터치
     for (const s of [-1, 1]) {
       const b = onHead(s * 0.68, -0.1, HEAD_R + 0.002);
@@ -910,6 +912,27 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
         const st = onHead(0, 0.15, 0.37);
         p.add("acc", G.ball, st.pos, [0, st.rotY, 0], [0.055, 0.055, 0.02], 1.15);
         for (const sd of [-1, 1]) p.add("acc2", G.ball, [sd * 0.365, 0.0, 0.02], [0, 0, 0], [0.03, 0.085, 0.085], 1.1);
+        break;
+      }
+      case "commando": {
+        // 특전 사: 검은 복면(머리 전체) + 모래색 전투 헬멧(테두리 + 옆 귀덮개 + 앞 장비 받침) + 헬멧 위로 올린 고글 + 눈을 가린 검은 보안경
+        p.add("acc", G.capDome, [0, 0.03, 0.005], [0, 0, 0], [1.06, 1.0, 1.06], 1.05);
+        p.add("acc", G.headband, [0, 0.07, 0.005], [Math.PI / 2, 0, 0], [1.11, 1.11, 1.0], 1.06);
+        for (const sd of [-1, 1]) p.add("vest", G.smoothBall, [sd * 0.37, -0.02, 0.03], [0, 0, 0], [0.05, 0.11, 0.12], 1.1);
+        // 헬멧 위 고글: 모래색 끈 + 렌즈 두 알(검은 테)
+        p.add("vest", G.headband, [0, 0.185, 0.0], [Math.PI / 2 - 0.12, 0, 0], [1.045, 1.045, 0.9]);
+        for (const sd of [-1, 1]) {
+          const g = onHead(sd * 0.3, 0.255, 0.405);
+          p.add("acc2", G.smoothBall, g.pos, [-0.5, g.rotY, 0], [0.07, 0.05, 0.025], 1.12);
+          p.add("white", G.smoothBall, g.pos, [-0.5, g.rotY, 0], [0.085, 0.064, 0.02]);
+        }
+        // 앞 장비 받침
+        p.add("dark", G.lens, [0, 0.36, -0.2], [-0.7, 0, 0], [0.5, 0.75, 1.3], 1.1);
+        // 눈을 가린 검은 보안경(한 장짜리) + 가는 반사광
+        p.add("white", G.visorRim, [0, 0, 0], [0, 0, 0], [1.01, 1.01, 1.01], 1.025);
+        p.add("acc2", G.visor, [0, 0, 0], [0, 0, 0], [1.02, 1.02, 1.02], 1.03);
+        const hl = onHead(-0.32, 0.03, 0.385);
+        p.add("white", G.ball, hl.pos, [0, hl.rotY, 0.15], [0.06, 0.009, 0.005]);
         break;
       }
       case "wizard": {
@@ -1050,6 +1073,42 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       p.add("acc", G.ball, [0, 0.275, -0.25], [0, 0, 0], [0.045, 0.034, 0.02], 1.12);
       p.add("acc2", G.zip, [0, 0.38, 0.226], [-0.08, 0, 0], [1.3, 0.8, 1]);
     }
+    if (extra === "commando") {
+      // 특전 사: 모래색 위장복(올리브·갈색 무늬) + 올리브 방탄조끼(앞뒤 판·주머니·어깨끈) + 검은 허리띠 + 등에 멘 검은 소총
+      const spots: [number, number, number, "camo" | "camo2"][] = [
+        [-0.5, 0.42, 0.07, "camo"], [0.9, 0.2, 0.06, "camo2"], [2.2, 0.44, 0.06, "camo2"], [2.9, 0.18, 0.07, "camo"],
+        [-1.6, 0.25, 0.06, "camo2"], [1.6, 0.36, 0.05, "camo"], [-2.5, 0.4, 0.06, "camo"], [0.1, 0.12, 0.055, "camo2"],
+      ];
+      for (const [a, y, r, slot] of spots) {
+        const rr = y > 0.33 ? 0.222 : 0.232;
+        p.add(slot, G.smoothBall, [Math.sin(a) * rr, y, -Math.cos(a) * rr], [0, -a, 0.6], [r, r * 0.7, 0.018]);
+      }
+      // 조끼 몸통(가슴을 두른 두꺼운 띠) + 앞판·뒤판
+      p.add("vest", G.band, [0, 0.39, 0], [Math.PI / 2, 0, 0], [1.03, 1.03, 3.6], 1.06);
+      p.add("vest", G.lens, [0, 0.38, -0.232], [0.08, 0, 0], [1.4, 2.1, 1.4], 1.08);
+      p.add("vest", G.lens, [0, 0.38, 0.232], [-0.08, 0, 0], [1.4, 2.1, 1.4], 1.08);
+      // 앞 주머니 세 개(뚜껑은 조금 짙게)
+      for (const x of [-0.075, 0, 0.075]) {
+        p.add("vest", G.lens, [x, 0.3, -0.262], [0.05, 0, 0], [0.42, 0.95, 1.3], 1.1);
+        p.add("camo", G.lens, [x, 0.335, -0.275], [0.05, 0, 0], [0.44, 0.22, 0.6]);
+      }
+      // 어깨끈
+      for (const sd of [-1, 1]) p.add("vest", G.lens, [sd * 0.1, 0.52, 0], [0, 0, 0], [0.42, 0.45, 15], 1.08);
+      // 검은 허리띠 + 버클
+      p.add("dark", G.band, [0, 0.235, 0], [Math.PI / 2, 0, 0], [1.03, 1.03, 1.1], 1.06);
+      p.add("acc", G.lens, [0, 0.235, -0.24], [0, 0, 0], [0.35, 0.45, 0.6]);
+      // 등에 비스듬히 멘 검은 소총(몸통·총열·탄창·개머리판) + 소총 끈
+      const rz = 0.85;
+      const gun = (dx: number, dy: number, sx: number, sy: number, sz: number) => {
+        const c = Math.cos(rz);
+        const s = Math.sin(rz);
+        p.add("dark", G.lens, [dx * c - dy * s, 0.36 + dx * s + dy * c, 0.29], [0, 0, rz], [sx, sy, sz], 1.12);
+      };
+      gun(0, -0.04, 0.42, 6.2, 1.5); // 몸통+총열 한 덩어리(왼쪽 어깨 위에서 오른쪽 허리까지)
+      gun(0.075, -0.02, 0.55, 0.95, 1.3); // 탄창(몸통 옆으로 튀어나옴)
+      gun(-0.03, 0.2, 0.62, 1.3, 1.7); // 개머리판(어깨 위)
+      p.add("vest", G.band, [0, 0.4, 0.02], [Math.PI / 2 + 0.2, 0, -rz + Math.PI / 2], [1.02, 1.02, 0.5]);
+    }
     if (extra === "king") {
       // 금색 상의 + 흰 털 깃(검은 점 무늬) + 앞단 흰 털 + 빨간 허리띠·금 버클 + 등 뒤로 퍼지는 빨간 망토(안감도 빨강)
       p.add("acc2", G.kingCape, [0, 0, 0], [0, 0, 0], 1, 1.04);
@@ -1158,9 +1217,11 @@ function armParts(big: boolean): Map<Slot, THREE.BufferGeometry> {
   });
 }
 
-function legParts(): Map<Slot, THREE.BufferGeometry> {
-  return cached("leg", (p) => {
+function legParts(knee = false): Map<Slot, THREE.BufferGeometry> {
+  return cached(knee ? "leg:knee" : "leg", (p) => {
     p.add("leg", G.leg);
+    // 특전 사: 검은 무릎 보호대
+    if (knee) p.add("dark", G.smoothBall, [0, -0.13, -0.05], [0, 0, 0], [0.068, 0.066, 0.045], 1.1);
     p.add("line", G.leg, [0, 0.004, 0], [0, 0, 0], [1.2, 1.06, 1.2]);
     // 신발: 바짓단 아래로 앞코가 나온 둥근 운동화
     p.add("shoe", G.ball, [0, -0.215, -0.035], [0, 0, 0], [0.088, 0.058, 0.118], 1.12);
@@ -1317,6 +1378,17 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     colors.acc2 = 0xeef1f6;
     colors.dark = 0x151826;
   }
+  if (extra === "commando") {
+    // 모래색 헬멧, 올리브 조끼, 위장 무늬 두 색, 검은 장비
+    colors.acc = 0xcbb68c;
+    colors.vest = 0x6f6c45;
+    colors.camo = 0x8e8a5c;
+    colors.camo2 = 0xa47f5c;
+    colors.dark = 0x1d1e22;
+    colors.white = 0xf2f2f2;
+    colors.acc2 = 0x56606e; // 보안경 렌즈(복면보다 밝은 회청색)
+    colors.blush = colors.skin; // 복면 위에는 볼터치가 없다
+  }
   if (extra === "boss") {
     colors.dark = 0x17171d;
     colors.acc2 = 0xd8343a;
@@ -1366,7 +1438,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     // 영혼은 다리가 없다: 뼈대만 두고 그리지 않는다
     legL.geometry = legR.geometry = EMPTY_GEO;
   } else {
-    const lp = legParts();
+    const lp = legParts(extra === "commando");
     for (const l of [legL, legR]) attach(body, lp, colors, outline, l);
   }
   body.add(legL, legR);
@@ -1377,7 +1449,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   topMesh.position.y = LIFT;
 
   // 팔(어깨 기준 회전)
-  const armColors = dk ? { ...colors } : { ...colors, top: muscle ? skinC : extra === "panda" ? 0x2b2b35 : topC, skin: extra === "panda" ? 0x2b2b35 : skinC };
+  const armColors = dk ? { ...colors } : { ...colors, top: muscle ? skinC : extra === "panda" ? 0x2b2b35 : topC, skin: extra === "panda" ? 0x2b2b35 : extra === "commando" ? 0xc9a46e : skinC };
   const ap = armParts(muscle || dk);
   const armL = new THREE.Mesh();
   const armR = new THREE.Mesh();
@@ -1540,7 +1612,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   const faceGroup = new THREE.Group();
   faceGroup.add(eyes, happy, brows, mouth, mouthO);
   // 퍼펙트맨은 헬멧이 얼굴을 덮으므로 눈·입을 그리지 않는다(표정 전환은 그대로 돌지만 장면에 붙지 않는다)
-  if (extra !== "perfect") headPivot.add(faceGroup);
+  // 특전 사도 복면·보안경으로 얼굴을 가린다
+  if (extra !== "perfect" && extra !== "commando") headPivot.add(faceGroup);
 
   const arrow = new THREE.Object3D();
   arrow.visible = false;
@@ -1682,6 +1755,7 @@ export const PLAYER_SKINS: Record<string, PlayerSkin> = {
   boss: { id: "boss", skin: 0xf2c4a0, top: 0xf6f2e8, bottom: 0xf6f2e8, hair: 0x1c1618, shoe: 0x1f1f26, extra: "boss" },
   // 퍼펙트맨은 헬멧이 얼굴을 덮어 피부가 손에만 보인다: 흰 장갑이 되게 피부색을 흰색으로
   perfect: { id: "perfect", skin: 0xf4f6fa, top: 0xe8323e, bottom: 0xe8323e, hair: 0x151826, shoe: 0xf4f6fa, extra: "perfect" },
+  commando: { id: "commando", skin: 0x303238, top: 0xcdb89c, bottom: 0xcdb89c, hair: 0x24252b, shoe: 0x9a8360, extra: "commando" },
   wizard: { id: "wizard", skin: 0xffe4d2, top: 0x6a4be0, bottom: 0x4b33b8, hair: 0x8a5a3c, shoe: 0x3b2a6e, extra: "wizard" },
   king: { id: "king", skin: 0xffe4d2, top: 0xffc531, bottom: 0xfff3dc, hair: 0x7fd0ff, shoe: 0x8a1f2a, extra: "king" },
 };

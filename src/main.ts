@@ -317,7 +317,7 @@ function onGameEvent(e: GameEvent) {
     case "perkOffer":
       haptic("success");
       sfx.combo();
-      ui.perkOffer(e.offer, game.perks, e.duration);
+      ui.perkOffer(e.offer, game.perks, e.duration, e.round, e.of);
       break;
     case "perkPick":
       ui.perkPick(e.side);
