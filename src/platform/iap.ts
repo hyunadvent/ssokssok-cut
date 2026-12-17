@@ -36,8 +36,15 @@ export async function loadProducts() {
   }
 }
 
+/** 화면에 필요한 상품 정보(토스·플레이 공통) */
+export interface ProductInfo {
+  sku: string;
+  /** 표시 가격(예: "1,100원") */
+  displayAmount: string;
+}
+
 /** 해당 대상의 판매 상품(없으면 null) */
-export function productFor(kind: Grant["kind"], id?: string): IapProductListItem | null {
+export function productFor(kind: Grant["kind"], id?: string): ProductInfo | null {
   for (const p of products) {
     const g = IAP_SKUS[p.sku];
     if (g.kind === kind && (g.kind === "adFree" || g.id === id)) return p;

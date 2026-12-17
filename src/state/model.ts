@@ -214,7 +214,8 @@ export type Op =
   | { t: "pickpocket" }
   /** 결과 화면에서 리워드 광고를 보고 그 판 코인을 한 번 더 받기. runOp는 그 판 작업의 id, coins는 기기에서 본 그 판 코인(서버는 자기 기록으로 다시 정한다) */
   | { t: "runDouble"; runOp: string; coins: number }
-  | { t: "iap"; orderId: string; sku: string }
+  /** token: 구글 플레이 구매 토큰(서버가 Google에 확인할 때 쓴다). 토스 주문에는 없다 */
+  | { t: "iap"; orderId: string; sku: string; token?: string }
   | { t: "promo"; code: string; amount: number; result: "granted" | "already"; key?: string }
   /** 출석: 그날 판을 1번 이상 했으면 불꽃 +1과 보상. 연속 출석이 goldKing.unlockDays일이면 황금왕 해금 */
   | { t: "checkin"; day: string }

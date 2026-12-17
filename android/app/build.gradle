@@ -1,0 +1,75 @@
+apply plugin: 'com.android.application'
+
+// 업로드 키 서명 설정. 키 파일과 비밀번호는 저장소 밖에 두고, 경로·비밀번호는 환경변수로만 넘긴다.
+//   SSOKSSOK_UPLOAD_KEYSTORE   키 파일(.jks) 절대 경로
+//   SSOKSSOK_UPLOAD_KEY_ALIAS  키 별칭
+//   SSOKSSOK_UPLOAD_STORE_PASSWORD, SSOKSSOK_UPLOAD_KEY_PASSWORD
+def uploadKeystore = System.getenv("SSOKSSOK_UPLOAD_KEYSTORE")
+
+android {
+    namespace = "com.wevery.ssokssokcut"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.wevery.ssokssokcut"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        // 플레이에 올릴 때마다 versionCode를 1씩 올린다
+        versionCode 1
+        versionName "1.0.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        if (uploadKeystore) {
+            upload {
+                storeFile file(uploadKeystore)
+                storePassword System.getenv("SSOKSSOK_UPLOAD_STORE_PASSWORD")
+                keyAlias System.getenv("SSOKSSOK_UPLOAD_KEY_ALIAS")
+                keyPassword System.getenv("SSOKSSOK_UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (uploadKeystore) signingConfig signingConfigs.upload
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // Play 결제, Play 게임즈 서비스 v2(앱 안 플러그인 PlayBillingPlugin·PlayGamesPlugin)
+    implementation "com.android.billingclient:billing:9.2.1"
+    implementation "com.google.android.gms:play-services-games-v2:22.1.0"
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

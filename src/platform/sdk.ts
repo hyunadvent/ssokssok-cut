@@ -41,7 +41,7 @@ export const AD_IDS = {
 };
 
 /** 콘솔 공유 리워드 모듈 ID(UUID). 비어 있으면 공유 리워드 버튼을 숨긴다. */
-export const VIRAL_MODULE_ID = "";
+export const VIRAL_MODULE_ID: string = "";
 
 /** 콘솔 프로모션 코드. 비어 있으면 지급을 시도하지 않는다. */
 export const PROMOTIONS = {
@@ -50,10 +50,10 @@ export const PROMOTIONS = {
 };
 
 /** 공유 링크가 열 딥링크 */
-export const SHARE_PATH = "intoss://ssokssok-cut";
+export const SHARE_PATH: string = "intoss://ssokssok-cut";
 
 /** 공유 링크 미리보기(OG) 이미지. 1200×600, GitHub Pages(public/og-image.jpg)에서 받는다. 토스앱 Android 5.240.0·iOS 5.239.0 이상에서만 붙는다 */
-export const SHARE_OG_IMAGE = "https://hyunadvent.github.io/ssokssok-cut/og-image.jpg";
+export const SHARE_OG_IMAGE: string = "https://hyunadvent.github.io/ssokssok-cut/og-image.jpg";
 
 async function safe<T>(fn: () => Promise<T> | T, fallback: T): Promise<T> {
   try {
@@ -102,13 +102,13 @@ export async function closeApp() {
 }
 
 /**
- * 서버 로그인용 일회용 익명 인증 코드(5분, 1회). 서버가 파트너 API로 교환해 사용자를 확인한다.
+ * 서버 로그인 요청. 토스는 일회용 익명 인증 코드(5분, 1회)를 보내고, 서버가 파트너 API로 교환해 사용자를 확인한다.
  * 이 코드 말고 getAnonymousKey 값을 서버에 보내 사용자를 증명하지 않는다.
  */
-export async function createAuthCode(): Promise<string | null> {
+export async function createAuthRequest(): Promise<{ path: string; body: Record<string, unknown> } | null> {
   return safe(async () => {
     const r = await User.createAnonymousKeyAuthCode();
-    return typeof r?.code === "string" && r.code ? r.code : null;
+    return typeof r?.code === "string" && r.code ? { path: "/v1/auth", body: { code: r.code } } : null;
   }, null);
 }
 
@@ -176,10 +176,13 @@ export async function submitScore(score: number): Promise<boolean> {
   }, false);
 }
 
-export async function openLeaderboard() {
-  await safe(async () => {
-    if (AitGame.openLeaderboard.isSupported()) await AitGame.openLeaderboard();
-  }, undefined);
+/** 리더보드를 연다. 열지 못하면 false(화면에서 안내한다) */
+export async function openLeaderboard(): Promise<boolean> {
+  return safe(async () => {
+    if (!AitGame.openLeaderboard.isSupported()) return false;
+    await AitGame.openLeaderboard();
+    return true;
+  }, false);
 }
 
 // ───────── 분석 ─────────

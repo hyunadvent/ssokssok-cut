@@ -8,6 +8,14 @@ export interface Env {
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
   ADMIN_EMAILS: string;
+  /** 구글 플레이 버전(없으면 /v1/auth/play는 503). 클라이언트 ID·패키지 이름은 vars, 나머지는 secret */
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
+  /** 서비스 계정 JSON 키 전체(구매 확인용, Play Console에서 '주문 보기' 권한) */
+  GOOGLE_SERVICE_ACCOUNT_KEY?: string;
+  PLAY_PACKAGE_NAME?: string;
+  /** 테스트 전용: Google API를 가짜 워커로 부른다. 배포에는 없다(전역 fetch) */
+  GOOGLE_API?: Fetcher;
 }
 
 export const now = () => Date.now();

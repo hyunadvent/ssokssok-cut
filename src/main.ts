@@ -563,7 +563,7 @@ function showTitle() {
       return isMuted();
     },
     onStart: () => startPlay(),
-    onRank: () => void openLeaderboard(),
+    onRank: () => void openRank(),
     onSelect: (id) => {
       if (profile.selected !== id) {
         act({ t: "select", character: id });
@@ -874,7 +874,7 @@ ${path}` : summaryText();
     summary,
     perfects: game.perfects,
     title: ttl,
-    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 최고 기록 ${nt.left}명 남았어요` : "최고 칭호를 얻었어요",
+    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 ${nt.left}명` : "최고 칭호를 얻었어요",
     onRetry: async () => {
       if (!profile.adFree && profile.runs % INTERSTITIAL_EVERY === 0 && isAdReady(AD_IDS.interstitial)) {
         pauseForAd(true);
@@ -884,11 +884,16 @@ ${path}` : summaryText();
       startPlay();
     },
     onShare: () => openShare(score, ttl, summary),
-    onRank: () => void openLeaderboard(),
+    onRank: () => void openRank(),
     onHome: showTitle,
   });
   frameShowcase();
   if (!profile.adFree && (profile.runs + 1) % INTERSTITIAL_EVERY === 0) preloadAd(AD_IDS.interstitial);
+}
+
+/** 랭킹을 열고, 열지 못하면 이유를 알려 준다(버튼이 먹통처럼 보이지 않게) */
+async function openRank() {
+  if (!(await openLeaderboard())) ui.toast("지금은 랭킹을 열 수 없어요. 잠시 뒤 다시 시도해 주세요");
 }
 
 /**

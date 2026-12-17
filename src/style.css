@@ -2963,3 +2963,82 @@ body {
     animation: none;
   }
 }
+
+/* ───────── 결과 화면: 작은 화면에서도 버튼이 늘 보이게 ─────────
+   카드가 화면보다 길면 위쪽 내용만 스크롤되고, 버튼 영역은 카드 아래에 고정된다 */
+.screen:has(.result-card) {
+  padding-top: calc(var(--sa-top) + var(--space-3));
+}
+
+.card.result-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+  padding: var(--space-4) var(--space-4) var(--space-3);
+}
+
+.result-card .result-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.result-card .result-actions {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+}
+
+.result-card .result-score {
+  margin: var(--space-2) 0 0;
+}
+
+.result-card .result-score b {
+  font-size: 48px;
+}
+
+.result-card .result-next {
+  margin-top: var(--space-1);
+}
+
+.result-card .stats {
+  margin: var(--space-3) 0 0;
+}
+
+.result-card .reward {
+  padding: 4px 8px 4px 6px;
+}
+
+.result-card .goal-line {
+  margin-top: var(--space-1);
+}
+
+.result-card .summary {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  background: none;
+  color: var(--color-text-subtle);
+}
+
+.result-card .result-actions .btn {
+  margin-top: 0;
+}
+
+/* 결과 버튼은 조금 낮게(터치 44px 이상 유지) */
+.result-card .result-actions .btn {
+  min-height: 46px;
+}
+
+/* 아주 낮은 화면: 내용을 120px까지 줄여도 버튼이 안 들어가면 카드 전체가 스크롤된다 */
+.card.result-card {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.result-card .result-body {
+  flex: 1 1 auto;
+  min-height: 120px;
+}

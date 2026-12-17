@@ -5,6 +5,7 @@ import { kstDate, now, type Env } from "./env";
 import { json } from "./http";
 import { loadTuningVersions, useTuning } from "./tuning";
 import { exchangeAnonCode, getIapOrderStatus } from "./toss";
+import { PLAY_KEY_PREFIX, exchangePlayCode, getPlayPurchase, playAccountTag, playConfigured, playOrderKey } from "./google";
 
 /** 서버 정책 값 */
 export const LIMITS = {
@@ -61,18 +62,34 @@ async function touch(env: Env, u: UserRow) {
   ]);
 }
 
-/** POST /v1/auth {code}: 익명 인증 코드를 교환해 사용자를 찾거나 만들고 세션을 준다 */
+/** POST /v1/auth {code}: 토스 익명 인증 코드를 교환해 사용자를 찾거나 만들고 세션을 준다 */
 export async function handleAuth(req: Request, env: Env) {
   const body = (await req.json().catch(() => null)) as { code?: unknown } | null;
   const code = body?.code;
   if (typeof code !== "string" || !code || code.length > 512) return json(req, env, { error: "bad_request" }, 400);
   const ex = await exchangeAnonCode(env, code);
   if (!ex.ok) return json(req, env, { error: ex.retryable ? "upstream" : "invalid_code" }, ex.retryable ? 502 : 401);
+  return issueSession(req, env, ex.data);
+}
+
+/** POST /v1/auth/play {code}: Play 게임즈 서버 인증 코드를 Google과 교환해 플레이어를 확인하고 세션을 준다 */
+export async function handlePlayAuth(req: Request, env: Env) {
+  if (!playConfigured(env)) return json(req, env, { error: "not_configured" }, 503);
+  const body = (await req.json().catch(() => null)) as { code?: unknown } | null;
+  const code = body?.code;
+  if (typeof code !== "string" || !code || code.length > 1024) return json(req, env, { error: "bad_request" }, 400);
+  const ex = await exchangePlayCode(env, code);
+  if (!ex.ok) return json(req, env, { error: ex.retryable ? "upstream" : "invalid_code" }, ex.retryable ? 502 : 401);
+  return issueSession(req, env, `${PLAY_KEY_PREFIX}${ex.data}`);
+}
+
+/** 확인된 사용자 키(토스 익명 키 또는 gpgs:플레이어 ID)로 사용자를 찾거나 만들고 세션 토큰을 준다 */
+async function issueSession(req: Request, env: Env, key: string) {
   const t = now();
   await env.DB.prepare("INSERT OR IGNORE INTO users (anon_key, created_at, last_seen_at, profile) VALUES (?, ?, ?, ?)")
-    .bind(ex.data, t, t, JSON.stringify(defaultProfile()))
+    .bind(key, t, t, JSON.stringify(defaultProfile()))
     .run();
-  const u = await env.DB.prepare("SELECT * FROM users WHERE anon_key = ?").bind(ex.data).first<UserRow>();
+  const u = await env.DB.prepare("SELECT * FROM users WHERE anon_key = ?").bind(key).first<UserRow>();
   if (!u) return json(req, env, { error: "server" }, 500);
   if (u.banned) return json(req, env, { error: "banned" }, 403);
   const token = randomToken();
@@ -308,7 +325,9 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
         break;
       }
       case "iap": {
-        const v = await verifyIap(env, u, op.orderId, op.sku, stmts, t, orderSeen);
+        const v = u.anon_key.startsWith(PLAY_KEY_PREFIX)
+          ? await verifyPlayIap(env, u, op.orderId, op.sku, (op as { token?: unknown }).token, stmts, t, orderSeen)
+          : await verifyIap(env, u, op.orderId, op.sku, stmts, t, orderSeen);
         if (v.retry) {
           // 결제 확인을 아직 못 했다: 기록하지 않고 클라이언트가 다시 보내게 한다
           done.delete(op.id);
@@ -478,4 +497,60 @@ async function verifyIap(
   );
   seen.set(orderId, s.sku);
   return { sku: s.sku };
+}
+
+/**
+ * 구글 플레이 구매 확인. 구매 토큰을 Google Play Developer API로 조회한다.
+ * - 주문 키는 토큰 해시여야 하고(클라이언트가 다른 키로 같은 구매를 여러 번 받지 못하게), 주문 하나는 한 사용자에게만 지급한다.
+ * - 구매자 표시가 붙어 있으면 이 사용자 것이어야 한다(서버 연결 전 구매는 표시가 없다).
+ * - 상품 ID는 조회 경로에 들어가므로, 조회가 성공하면 그 상품의 구매다.
+ */
+async function verifyPlayIap(
+  env: Env,
+  u: UserRow,
+  orderId: unknown,
+  clientSku: unknown,
+  token: unknown,
+  stmts: D1PreparedStatement[],
+  t: number,
+  seen: Map<string, string>,
+): Promise<{ sku?: string; reason?: string; retry?: boolean; flag?: boolean }> {
+  if (typeof orderId !== "string" || !orderId || orderId.length > 128) return { reason: "bad_order" };
+  const same = seen.get(orderId);
+  if (same) return { sku: same };
+  const reject = (reason: string, flag = false) => {
+    stmts.push(
+      env.DB.prepare("INSERT INTO iap_rejects (user_id, order_id, client_sku, reason, created_at) VALUES (?, ?, ?, ?, ?)").bind(
+        u.id,
+        orderId,
+        typeof clientSku === "string" ? clientSku.slice(0, 128) : null,
+        reason,
+        t,
+      ),
+    );
+    return { reason, flag };
+  };
+  const existing = await env.DB.prepare("SELECT user_id, sku, granted FROM iap_orders WHERE order_id = ?").bind(orderId).first<{ user_id: number; sku: string; granted: number }>();
+  if (existing) {
+    if (existing.user_id !== u.id) return reject("order_owned_by_other", true);
+    if (!existing.granted) return { reason: "revoked" };
+    return { sku: existing.sku };
+  }
+  if (typeof token !== "string" || !token || token.length > 2048) return reject("bad_token");
+  if ((await playOrderKey(token)) !== orderId) return reject("order_key_mismatch", true);
+  if (typeof clientSku !== "string" || !IAP_SKUS[clientSku]) return reject("unknown_sku");
+  const r = await getPlayPurchase(env, clientSku, token);
+  if (!r.ok) return r.retryable ? { reason: "upstream", retry: true } : reject(`play_${r.code}`, r.code === "NOT_FOUND");
+  const p = r.data;
+  if (p.purchaseState === 2) return { reason: "in_progress", retry: true };
+  if (p.purchaseState !== 0) return reject(`state_${p.purchaseState}`);
+  if (p.obfuscatedExternalAccountId && p.obfuscatedExternalAccountId !== (await playAccountTag(u.id))) return reject("purchaser_mismatch", true);
+  const g = IAP_SKUS[clientSku];
+  stmts.push(
+    env.DB.prepare(
+      "INSERT INTO iap_orders (order_id, user_id, sku, grant_kind, grant_id, status, purchaser_matched, granted, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+    ).bind(orderId, u.id, clientSku, g.kind, g.kind === "adFree" ? null : g.id, "PLAY_PURCHASED", p.obfuscatedExternalAccountId ? 1 : 0, t, t),
+  );
+  seen.set(orderId, clientSku);
+  return { sku: clientSku };
 }

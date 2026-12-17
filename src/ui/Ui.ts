@@ -1099,30 +1099,33 @@ export class Ui {
       h(`
       <div class="screen dim">
         <div class="spacer"></div>
-        <div class="card">
-          <h2 data-theme></h2>
-          <div class="title-line"><span class="title-badge" data-title></span></div>
-          <div class="result-score ${opts.best ? "best" : ""}">
-            ${opts.best && opts.score > 0 ? '<span class="new-best">신기록!</span>' : ""}
-            <b data-score></b>
-            <span data-best></span>
+        <div class="card result-card">
+          <div class="result-body">
+            <h2 data-theme></h2>
+            <div class="title-line"><span class="title-badge" data-title></span></div>
+            <div class="result-score ${opts.best ? "best" : ""}">
+              ${opts.best && opts.score > 0 ? '<span class="new-best">신기록!</span>' : ""}
+              <b data-score></b>
+              <span data-best></span>
+            </div>
+            <p class="result-next" data-next></p>
+            <div class="stats three">
+              <div class="stat"><b data-count></b><span>새치기</span></div>
+              <div class="stat"><b data-perf></b><span>Perfect</span></div>
+              <div class="stat"><b data-coins></b><span>받은 코인</span>${opts.titleBonus && opts.titleBonus.coins > 0 ? `<em class="stat-bonus">칭호 +${opts.titleBonus.pct}% · +${fmt(opts.titleBonus.coins)}</em>` : ""}${opts.stolen > 0 ? `<em class="stat-bonus stolen">소매치기 -${fmt(opts.stolen)}</em>` : ""}</div>
+            </div>
+            ${opts.rewards.length ? '<ul class="reward-list" data-rw></ul>' : ""}
+            ${opts.goalLine ? '<p class="goal-line" data-gl></p>' : ""}
+            <p class="summary" data-sum></p>
           </div>
-          <p data-next></p>
-          <div class="stats three">
-            <div class="stat"><b data-count></b><span>새치기</span></div>
-            <div class="stat"><b data-perf></b><span>Perfect</span></div>
-            <div class="stat"><b data-coins></b><span>받은 코인</span>${opts.titleBonus && opts.titleBonus.coins > 0 ? `<em class="stat-bonus">칭호 보너스 +${fmt(opts.titleBonus.coins)}</em>` : ""}${opts.stolen > 0 ? `<em class="stat-bonus stolen">소매치기 -${fmt(opts.stolen)}</em>` : ""}</div>
-          </div>
-          ${opts.titleBonus ? '<div class="title-bonus" data-tb></div>' : ""}
-          ${opts.rewards.length ? '<ul class="reward-list" data-rw></ul>' : ""}
-          ${opts.goalLine ? '<p class="goal-line" data-gl></p>' : ""}
-          <div class="summary" data-sum></div>
-          ${opts.canDouble ? '<button class="btn gold" data-double>광고 보고 코인 2배 받기</button><div class="ad-note" data-double-note></div>' : ""}
-          <button class="btn ${opts.canDouble ? "secondary" : ""}" data-retry>다시 하기</button>
-          <div class="btn-row">
-            <button class="btn secondary" data-share>공유하기</button>
-            <button class="btn secondary" data-rank>랭킹</button>
-            <button class="btn secondary" data-home>처음으로</button>
+          <div class="result-actions">
+            ${opts.canDouble ? '<button class="btn gold" data-double>광고 보고 코인 2배 받기</button>' : ""}
+            <button class="btn ${opts.canDouble ? "secondary" : ""}" data-retry>다시 하기</button>
+            <div class="btn-row">
+              <button class="btn secondary" data-share>공유하기</button>
+              <button class="btn secondary" data-rank>랭킹</button>
+              <button class="btn secondary" data-home>처음으로</button>
+            </div>
           </div>
         </div>
       </div>`),
@@ -1140,13 +1143,6 @@ export class Ui {
     el.querySelector("[data-count]")!.textContent = `${fmt(opts.count)}명`;
     el.querySelector("[data-perf]")!.textContent = `${opts.perfects}회`;
     el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins)}`;
-    const tb = el.querySelector("[data-tb]");
-    if (tb && opts.titleBonus) {
-      const b = opts.titleBonus;
-      // 보너스 코인이 1개도 안 되는 판(소수점 버림)은 개수를 빼고 비율만 알린다
-      tb.innerHTML = `🏅 칭호 ‘<b></b>’ 효과: 획득 코인 <b>+${b.pct}%</b>${b.coins > 0 ? ` (+${fmt(b.coins)}개)` : ""}`;
-      tb.querySelector("b")!.textContent = b.name;
-    }
     el.querySelector("[data-sum]")!.textContent = opts.summary;
     const rw = el.querySelector("[data-rw]");
     if (rw)
@@ -1165,14 +1161,12 @@ export class Ui {
     }
     const dbl = el.querySelector<HTMLButtonElement>("[data-double]");
     if (dbl) {
-      const note = el.querySelector("[data-double-note]")!;
-      note.textContent = `이번 판 코인 ${fmt(opts.coins)}개를 한 번 더 받아요`;
+      dbl.textContent = `광고 보고 코인 2배 받기 (+${fmt(opts.coins)})`;
       dbl.addEventListener("click", async () => {
         dbl.disabled = true;
         if (await opts.onDouble()) {
           el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins * 2)}`;
           dbl.remove();
-          note.remove();
           el.querySelector("[data-retry]")!.classList.remove("secondary");
         } else dbl.disabled = false;
       });

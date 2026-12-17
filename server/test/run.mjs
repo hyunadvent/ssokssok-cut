@@ -8,10 +8,12 @@ import { pathToFileURL } from "node:url";
 import { getPlatformProxy } from "wrangler";
 
 const out = ".test-build";
-await build({ entryPoints: { worker: "src/index.ts", fake: "dev/fake-toss.ts", sim: "test/sim.ts" }, bundle: true, format: "esm", platform: "neutral", target: "es2022", outdir: out, outExtension: { ".js": ".mjs" }, logLevel: "warning" });
+await build({ entryPoints: { worker: "src/index.ts", fake: "dev/fake-toss.ts", fakeGoogle: "dev/fake-google.ts", google: "src/google.ts", sim: "test/sim.ts" }, bundle: true, format: "esm", platform: "neutral", target: "es2022", outdir: out, outExtension: { ".js": ".mjs" }, logLevel: "warning" });
 const worker = (await import(pathToFileURL(join(out, "worker.mjs")).href)).default;
 const fake = (await import(pathToFileURL(join(out, "fake.mjs")).href)).default;
 const sim = await import(pathToFileURL(join(out, "sim.mjs")).href);
+const fakeGoogle = (await import(pathToFileURL(join(out, "fakeGoogle.mjs")).href)).default;
+const google = await import(pathToFileURL(join(out, "google.mjs")).href);
 
 const persist = mkdtempSync(join(tmpdir(), "ssokssok-test-"));
 const proxy = await getPlatformProxy({ configPath: "wrangler.jsonc", environment: "dev", persist: { path: persist } });
@@ -549,6 +551,83 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   q = await A("POST", "/tuning/revert", { version: 0 });
   q = await A("POST", "/tuning", { overrides: {} }, null);
   check("원격 설정: Access 없으면 저장 못 함", q.status === 401);
+}
+
+// ── 구글 플레이 버전 ──
+{
+  r = await call("POST", "/v1/auth/play", { body: { code: "play:pat:1" } });
+  check("플레이: 설정 없으면 503", r.status === 503 && r.json.error === "not_configured", r);
+  const { generateKeyPairSync } = await import("node:crypto");
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+  Object.assign(env, {
+    GOOGLE_OAUTH_CLIENT_ID: "test-client.apps.googleusercontent.com",
+    GOOGLE_OAUTH_CLIENT_SECRET: "test-secret",
+    GOOGLE_SERVICE_ACCOUNT_KEY: JSON.stringify({ client_email: "svc@test.iam.gserviceaccount.com", private_key: privateKey }),
+    PLAY_PACKAGE_NAME: "com.wevery.ssokssokcut",
+    GOOGLE_API: { fetch: async (input, init) => fakeGoogle.fetch(new Request(input, init)) },
+  });
+  r = await call("POST", "/v1/auth/play", { body: { code: "nope" } });
+  check("플레이: 잘못된 코드 401", r.status === 401 && r.json.error === "invalid_code", r);
+  r = await call("POST", "/v1/auth/play", { body: {} });
+  check("플레이: 코드 없음 400", r.status === 400);
+  r = await call("POST", "/v1/auth/play", { body: { code: "play:pat:1" } });
+  check("플레이: 로그인", r.status === 200 && /^[0-9a-f]{64}$/.test(r.json.token) && r.json.needsMigration === true, r.json);
+  const pat = r.json.token;
+  const patId = r.json.userId;
+  r = await call("POST", "/v1/auth/play", { body: { code: "play:pat:1" } });
+  check("플레이: 같은 코드 재사용 거부", r.status === 401, r);
+  r = await call("POST", "/v1/auth/play", { body: { code: "play:pat:2" } });
+  check("플레이: 다시 로그인하면 같은 사용자", r.status === 200 && r.json.userId === patId, r.json);
+  const row = await DB.prepare("SELECT anon_key FROM users WHERE id = ?").bind(patId).first();
+  check("플레이: 사용자 키는 gpgs: 접두어", row?.anon_key === "gpgs:gpat", row);
+  await call("POST", "/v1/migrate", { token: pat, body: { snapshot: { coins: 0 } } });
+
+  const tag = await google.playAccountTag(patId);
+  const buy = async (token, sku, orderId) => op({ t: "iap", orderId: orderId ?? (await google.playOrderKey(token)), sku, token });
+  const okTok = `ptok.ok.${tag}.a1`;
+  r = await call("POST", "/v1/sync", {
+    token: pat,
+    body: {
+      ops: [
+        await buy(okTok, "ssokssok.char.wizard"),
+        await buy("ptok.ok.none.a2", "ssokssok.theme.toilet"),
+        await buy("ptok.ok.someoneelse.a3", "ssokssok.char.cat"),
+        await buy("ptok.cancel.none.a4", "ssokssok.char.panda"),
+        await buy("ptok.pending.none.a5", "ssokssok.remove_ads"),
+        await buy("ptok.upstream.none.a6", "ssokssok.remove_ads"),
+        await buy("ptok.missing.none.a7", "ssokssok.char.muscle"),
+        await buy("ptok.ok.none.a8", "ssokssok.char.thug", "gp.0000000000000000000000000000000000000000"),
+        await buy("ptok.ok.none.a9", "not.a.sku"),
+      ],
+    },
+  });
+  const res = r.json?.results ?? [];
+  check("플레이: 구매 지급(구매자 표시 일치)", res[0]?.ok === true && r.json.profile.unlocked.includes("wizard"), res[0]);
+  check("플레이: 구매자 표시 없는 구매도 지급", res[1]?.ok === true && r.json.profile.unlockedThemes.includes("toilet"), res[1]);
+  check("플레이: 다른 구매자 표시 거절", res[2]?.ok === false && res[2].reason === "purchaser_mismatch" && !r.json.profile.unlocked.includes("cat"), res[2]);
+  check("플레이: 취소된 구매 거절", res[3]?.ok === false && res[3].reason === "state_1", res[3]);
+  check("플레이: 결제 대기는 다시 보내기", res[4]?.retry === true && !r.json.profile.adFree, res[4]);
+  check("플레이: 상류 오류는 다시 보내기", res[5]?.retry === true, res[5]);
+  check("플레이: 없는 토큰 거절", res[6]?.ok === false && res[6].reason === "play_NOT_FOUND", res[6]);
+  check("플레이: 주문 키가 토큰 해시와 다르면 거절", res[7]?.ok === false && res[7].reason === "order_key_mismatch", res[7]);
+  check("플레이: 모르는 상품 거절", res[8]?.ok === false && res[8].reason === "unknown_sku", res[8]);
+
+  // 같은 구매를 다른 사용자가 가져가지 못한다
+  r = await call("POST", "/v1/auth/play", { body: { code: "play:quinn:1" } });
+  const quinn = r.json.token;
+  await call("POST", "/v1/migrate", { token: quinn, body: { snapshot: { coins: 0 } } });
+  r = await call("POST", "/v1/sync", { token: quinn, body: { ops: [await buy("ptok.ok.none.a2", "ssokssok.theme.toilet")] } });
+  check("플레이: 남의 구매 토큰 거절", r.json.results[0].ok === false && r.json.results[0].reason === "order_owned_by_other", r.json.results);
+  // 토스 사용자는 플레이 확인 경로를 타지 않는다
+  r = await call("POST", "/v1/auth", { body: { code: "test:tossuser:1" } });
+  const tossTok = r.json.token;
+  await call("POST", "/v1/migrate", { token: tossTok, body: { snapshot: { coins: 0 } } });
+  r = await call("POST", "/v1/sync", { token: tossTok, body: { ops: [await buy("ptok.ok.none.b1", "ssokssok.char.cat")] } });
+  check("플레이: 토스 사용자는 구매 토큰으로 지급받지 못함", r.json.results[0].ok === false, r.json.results);
+  // CORS: 앱 안 origin
+  env.ALLOWED_ORIGINS += ",https://localhost";
+  r = await call("OPTIONS", "/v1/auth/play", { origin: "https://localhost" });
+  check("플레이: 앱 origin(https://localhost) 사전 요청 허용", r.status === 204 && r.headers.get("access-control-allow-origin") === "https://localhost", r.status);
 }
 
 await proxy.dispose();
