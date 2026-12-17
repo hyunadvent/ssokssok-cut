@@ -228,22 +228,31 @@ const G = {
   hatBrim: new THREE.CylinderGeometry(0.5, 0.52, 0.035, 26),
   hatCone: new THREE.ConeGeometry(0.31, 0.62, 20),
   hatBand: new THREE.TorusGeometry(0.3, 0.035, 6, 24),
-  /** 황금왕 망토(몸통 원점 기준): 어깨에서 엉덩이 아래까지 등 뒤로 퍼지는 두께 있는 반원통. 앞(-z)은 비워 둔다 */
+  /** 황금왕 망토 겉면(몸통 원점 기준): 어깨에서 발목 위까지 등 뒤로 퍼지는 반원통. 앞(-z)은 비워 둔다. 면이 바깥을 보도록 아래에서 위로 그린다 */
   kingCape: new THREE.LatheGeometry(
     [
-      [0.19, 0.565],
-      [0.25, 0.42],
-      [0.31, 0.18],
-      [0.35, 0.02],
-      [0.37, 0.02],
-      [0.33, 0.18],
-      [0.27, 0.42],
-      [0.205, 0.565],
-      [0.19, 0.565],
+      [0.38, -0.03],
+      [0.4, -0.03],
+      [0.35, 0.16],
+      [0.28, 0.42],
+      [0.212, 0.57],
+      [0.195, 0.57],
     ].map(([r, y]) => new THREE.Vector2(r, y)),
-    22,
-    -Math.PI * 0.42,
-    Math.PI * 0.84,
+    24,
+    -Math.PI * 0.46,
+    Math.PI * 0.92,
+  ).translate(0, 0, 0.03),
+  /** 망토 안감: 안쪽을 보도록 위에서 아래로 그린다(앞에서 양옆으로 보인다) */
+  kingCapeLining: new THREE.LatheGeometry(
+    [
+      [0.195, 0.57],
+      [0.26, 0.42],
+      [0.33, 0.16],
+      [0.38, -0.03],
+    ].map(([r, y]) => new THREE.Vector2(r, y)),
+    24,
+    -Math.PI * 0.46,
+    Math.PI * 0.92,
   ).translate(0, 0, 0.03),
   /** 황금왕 왕관 띠(머리 원점 기준): 두께 있는 금 고리 */
   crownBand: lathe([[0.262, 0.27], [0.27, 0.3], [0.268, 0.37], [0.258, 0.385], [0.245, 0.385], [0.246, 0.27]], 28),
@@ -379,7 +388,7 @@ function hairBack(theta: number): THREE.SphereGeometry {
 
 // ───────── 파츠 합치기 ─────────
 
-type Slot = "skin" | "hair" | "shine" | "top" | "bottom" | "leg" | "line" | "shoe" | "acc" | "acc2" | "dark" | "white" | "blush" | "fade" | "lamp" | "lampDark" | "veil" | "gem" | "gem2";
+type Slot = "skin" | "hair" | "shine" | "top" | "bottom" | "leg" | "line" | "shoe" | "acc" | "acc2" | "dark" | "white" | "blush" | "fade" | "lamp" | "lampDark" | "veil" | "gem" | "gem2" | "lining";
 type V3 = [number, number, number];
 
 class Parts {
@@ -933,10 +942,15 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
         break;
       }
       case "king": {
-        // 황금왕: 빨간 벨벳 위 금관(두꺼운 띠 + 위아래 진주 줄 + 다섯 끝 진주 + 앞 빨간 보석·옆 파랑/초록 보석) + 짧은 앞머리
+        // 황금왕: 빨간 벨벳 위 금관(두꺼운 띠 + 위아래 진주 줄 + 다섯 끝 진주 + 앞 빨간 보석·옆 파랑/초록 보석) + 짧은 앞머리 + 목덜미까지 내려오는 긴 뒷머리
         p.add("hair", G.hairTop);
-        p.add("hair", hairBack(Math.PI * 0.6));
+        p.add("hair", hairBack(Math.PI * 0.8));
         bangs(p, 3);
+        p.add("hair", G.ball, [0, -0.3, 0.18], [0.2, 0, 0], [0.27, 0.27, 0.13], 1.08);
+        for (const sd of [-1, 1]) {
+          p.add("hair", G.ball, [sd * 0.2, -0.34, 0.15], [0.2, 0, sd * 0.25], [0.1, 0.16, 0.1], 1.1);
+          p.add("hair", G.ball, [sd * 0.28, -0.18, 0.1], [0, 0, sd * 0.1], [0.08, 0.18, 0.11], 1.12);
+        }
         p.add("acc2", G.smoothBall, [0, 0.33, 0], [0, 0, 0], [0.24, 0.16, 0.24], 1.04);
         p.add("acc", G.crownBand, [0, 0, 0], [0, 0, 0], 1, 1.06);
         for (let i = 0; i < 5; i++) {
@@ -1043,6 +1057,7 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
     if (extra === "king") {
       // 금색 상의 + 흰 털 깃(검은 점 무늬) + 앞단 흰 털 + 빨간 허리띠·금 버클 + 등 뒤로 퍼지는 빨간 망토(안감도 빨강)
       p.add("acc2", G.kingCape, [0, 0, 0], [0, 0, 0], 1, 1.04);
+      p.add("lining", G.kingCapeLining);
       p.add("white", G.band, [0, 0.535, 0], [Math.PI / 2, 0, 0], [0.98, 0.98, 2.4], 1.08);
       for (let i = 0; i < 9; i++) {
         const a = (i / 9) * Math.PI * 2 + 0.2;
@@ -1298,6 +1313,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     colors.dark = 0x1f1a22;
     colors.gem = 0x3d8bff;
     colors.gem2 = 0x22c47a;
+    colors.lining = 0xff5a6a;
   }
   if (extra === "thug") colors.dark = 0x15151c;
   if (extra === "perfect") {
