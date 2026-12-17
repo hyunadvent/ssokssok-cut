@@ -170,7 +170,8 @@ export type Op =
   | { t: "pickpocket" }
   /** 결과 화면에서 리워드 광고를 보고 그 판 코인을 한 번 더 받기. runOp는 그 판 작업의 id, coins는 기기에서 본 그 판 코인(서버는 자기 기록으로 다시 정한다) */
   | { t: "runDouble"; runOp: string; coins: number }
-  | { t: "iap"; orderId: string; sku: string }
+  /** token: 구글 플레이 구매 토큰(서버가 Google에 확인할 때 쓴다). 토스 주문에는 없다 */
+  | { t: "iap"; orderId: string; sku: string; token?: string }
   | { t: "promo"; code: string; amount: number; result: "granted" | "already"; key?: string };
 
 /** 서버로 보내는 작업. id로 중복 반영을 막는다 */

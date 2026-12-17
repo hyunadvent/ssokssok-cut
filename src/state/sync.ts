@@ -1,4 +1,4 @@
-import { createAuthCode, loadJSON, saveJSON } from "../platform/sdk";
+import { createAuthRequest, loadJSON, saveJSON } from "../platform/sdk";
 import { applyOp, defaultProfile, type ApplyResult, type Op, type Profile, type QueuedOp } from "./model";
 import { profile, replaceProfile, saveProfile } from "./profile";
 import { tuningVersion } from "../config/tuning";
@@ -31,6 +31,11 @@ const listeners: (() => void)[] = [];
 /** 서버 값으로 프로필이 바뀌었을 때(화면 갱신용) */
 export function onSynced(fn: () => void) {
   listeners.push(fn);
+}
+
+/** 이 기기가 연결된 서버 사용자 ID(연결 전이면 null). 플레이 결제에 구매자 표시를 붙일 때 쓴다 */
+export function serverUserId() {
+  return state.userId;
 }
 
 export function syncEnabled() {
@@ -107,11 +112,11 @@ function adopt(server: Profile) {
   for (const fn of listeners) fn();
 }
 
-/** 익명 인증 코드를 서버에서 교환해 세션을 받는다. 처음이면 기기 데이터를 옮긴다 */
+/** 플랫폼 인증 정보(토스 익명 인증 코드, 플레이 게임즈 서버 인증 코드)를 서버에서 교환해 세션을 받는다. 처음이면 기기 데이터를 옮긴다 */
 async function connect(): Promise<boolean> {
-  const code = await createAuthCode();
-  if (!code) return false;
-  const r = await api<ProfileResp & { token: string; error?: string }>("/v1/auth", { body: { code } });
+  const auth = await createAuthRequest();
+  if (!auth) return false;
+  const r = await api<ProfileResp & { token: string; error?: string }>(auth.path, { body: auth.body });
   if (r.status === 403) {
     disabled = true;
     return false;
@@ -119,7 +124,7 @@ async function connect(): Promise<boolean> {
   if (r.status !== 200 || !r.data?.token) return false;
   token = r.data.token;
   const sameUser = state.userId === null || state.userId === r.data.userId;
-  if (!sameUser) state.queue = []; // 다른 토스 사용자의 기기 기록은 보내지 않는다
+  if (!sameUser) state.queue = []; // 다른 사용자의 기기 기록은 보내지 않는다
   if (r.data.needsMigration) {
     // 첫 접속: 기기 프로필(대기열 반영분 포함)을 서버로 옮긴다
     const absorbed = state.queue.length;
