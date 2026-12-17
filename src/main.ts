@@ -10,7 +10,9 @@ import { applyPendingTuning, fetchRemoteTuning, loadCachedTuning } from "./state
 import { THEMES } from "./game/themes";
 import { nextTitle, nextUnderworldTitle, titleBonusPct, titleFor, underworldTitleFor } from "./state/titles";
 import { stageDef, type StageDef, type StageId } from "./game/stages";
-import { runCoins } from "./state/model";
+import { KING_ID, runCoins } from "./state/model";
+import { syncClock, todayKst } from "./state/day";
+import { ALL_CLEAR, goalDone, goalsFor, goalTarget, goalText, goalProgress } from "./state/retention";
 import { bgm, isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
 import { isTutorialOff, setTutorialOff } from "./state/tutorial";
 import {
@@ -530,7 +532,8 @@ function frameShowcase() {
   const vh = window.innerHeight;
   const card = document.querySelector<HTMLElement>("#ui .screen .card");
   if (!card || !vh) return;
-  const above = document.querySelector<HTMLElement>("#ui .screen .tagline");
+  // 출석·목표 칩 줄이 있으면 그 아래부터(칩이 머리를 가리지 않게)
+  const above = document.querySelector<HTMLElement>("#ui .screen .ret-row") ?? document.querySelector<HTMLElement>("#ui .screen .tagline");
   const top = above ? above.getBoundingClientRect().bottom + 6 : Math.max(24, vh * 0.05);
   const bottom = card.getBoundingClientRect().top - 2;
   // 빈 곳이 좁으면 머리가 문구에 조금 겹치더라도 최소 높이는 지킨다(높이가 계단처럼 튀지 않게)
@@ -553,6 +556,7 @@ function showTitle() {
   ui.hideBanner();
   preloadAd(AD_IDS.rewardedItem);
   ui.title({
+    onGoalsOpen: () => track("goal_sheet_open", { streak: profile.streak.count }),
     muted: isMuted(),
     onToggleMute: () => {
       setMuted(!isMuted());
@@ -662,7 +666,16 @@ function startPlay() {
   ui.showTutorial(tut, st); // 처음 틈들을 안내하는 동안 남긴다
   preloadAd(AD_IDS.rewardedContinue);
   preloadAd(AD_IDS.rewardedDouble);
-  track("game_start", { character: profile.selected, mode, items: profile.phoneItems });
+  const today = todayKst();
+  track("game_start", {
+    character: profile.selected,
+    mode,
+    items: profile.phoneItems,
+    stage: game.stage.id,
+    best: profile.bestCount,
+    runsToday: profile.goals.date === today ? profile.goals.runs : 0,
+    streak: profile.streak.count,
+  });
   if (!profile.seenRules) {
     // 첫 게임: 규칙을 먼저 보여 주고, 확인하면 카운트다운
     rulesOpen = true;
@@ -800,8 +813,10 @@ async function showResult() {
     character: runCharacter,
     startStage: game.startStage,
     stageCounts: game.allStageCounts,
+    day: todayKst(),
   });
   const coins = run.ok ? run.coins : 0;
+  const rewards = run.ok ? claimRetention() : [];
   const titleBonus = run.ok && bonusPct > 0 ? { name: prevTitle, pct: bonusPct, coins: coins - runCoins({ count: game.count }) } : null;
   const best = run.ok && score > prevBest;
 
@@ -814,7 +829,19 @@ async function showResult() {
 
   // 리더보드는 새치기한 사람 수로 겨룬다(점수 아님)
   if (game.count > 0 && game.isScorePlausible()) void submitScore(game.count);
-  track("game_over", { reason: game.overReason ?? "", count: game.count, score, perfects: game.perfects, theme: game.theme.id, mode, stage: game.stage.id, startStage: game.startStage });
+  track("game_over", {
+    reason: game.overReason ?? "",
+    count: game.count,
+    score,
+    perfects: game.perfects,
+    theme: game.theme.id,
+    mode,
+    stage: game.stage.id,
+    startStage: game.startStage,
+    character: runCharacter,
+    runsToday: profile.goals.date === todayKst() ? profile.goals.runs : 0,
+    goalsDone: profile.goals.date === todayKst() ? goalsFor(profile.goals.date).filter((id) => goalDone(id, profile.goals)).length : 0,
+  });
 
   // 스테이지를 넘은 판이면 '줄 기다리기 1,000명 → 저승 240명'
   const path = game.stageCounts.length ? [...game.stageCounts.map((c, i) => `${i === 0 ? "줄 기다리기" : "저승"} ${fmt(c)}명`), `${game.stage.name} ${fmt(game.stageCount)}명`].join(" → ") : "";
@@ -830,6 +857,8 @@ ${path}` : summaryText();
     coins,
     stolen: runStolen,
     titleBonus,
+    rewards,
+    goalLine: goalLine(),
     canDouble: coins > 0 && isAdReady(AD_IDS.rewardedDouble),
     onDouble: async () => {
       pauseForAd(true);
@@ -860,6 +889,65 @@ ${path}` : summaryText();
   });
   frameShowcase();
   if (!profile.adFree && (profile.runs + 1) % INTERSTITIAL_EVERY === 0) preloadAd(AD_IDS.interstitial);
+}
+
+/**
+ * 판 결과를 반영한 뒤: 그날 첫 판이면 출석, 끝낸 목표는 보상을 바로 받는다(받기 버튼 없이 결과 화면에 보여 준다).
+ * 서버가 같은 규칙(model.ts)으로 다시 확인한다
+ */
+function claimRetention(): { label: string; coins: number; kind: "streak" | "goal" | "king" }[] {
+  const out: { label: string; coins: number; kind: "streak" | "goal" | "king" }[] = [];
+  const day = profile.goals.date;
+  if (day !== todayKst()) return out;
+  if (profile.streak.last !== day) {
+    const prevFreeze = profile.streak.freezeAt;
+    const hadKing = profile.unlocked.includes(KING_ID);
+    const r = act({ t: "checkin", day });
+    if (r.ok) {
+      const freeze = profile.streak.freezeAt !== prevFreeze;
+      out.push({ kind: "streak", coins: r.coins, label: `출석 ${profile.streak.count}일째${freeze ? " · 쉬어 가기권 사용" : ""}` });
+      track("streak_checkin", { streak: profile.streak.count, strict: profile.streak.strict, freezeUsed: freeze, coins: r.coins });
+      track("reward_claim", { kind: "streak", coins: r.coins });
+      if (!hadKing && profile.unlocked.includes(KING_ID)) {
+        out.push({ kind: "king", coins: 0, label: "황금왕을 얻었어요" });
+        track("character_unlock", { id: KING_ID, via: "streak" });
+      }
+    }
+  }
+  const ids = goalsFor(day);
+  ids.forEach((id, idx) => {
+    if (profile.goals.claimed.includes(idx) || !goalDone(id, profile.goals)) return;
+    const r = act({ t: "goalClaim", day, idx });
+    if (!r.ok) return;
+    out.push({ kind: "goal", coins: r.coins, label: `${goalText(id, goalTarget(id, profile.goals))} 달성` });
+    track("goal_complete", { goal: id, tier: idx, target: goalTarget(id, profile.goals), coins: r.coins });
+    track("reward_claim", { kind: "goal", goal: id, coins: r.coins });
+  });
+  if (!profile.goals.claimed.includes(ALL_CLEAR) && [0, 1, 2].every((i) => profile.goals.claimed.includes(i))) {
+    const r = act({ t: "goalClaim", day, idx: ALL_CLEAR });
+    if (r.ok) {
+      out.push({ kind: "goal", coins: r.coins, label: "오늘의 목표 모두 달성" });
+      track("goal_all_clear", { coins: r.coins });
+      track("reward_claim", { kind: "allClear", coins: r.coins });
+    }
+  }
+  if (out.length) haptic("success");
+  return out;
+}
+
+/** 결과 화면 한 줄: 오늘의 목표 n/3, 남은 것 중 가장 가까운 목표 */
+function goalLine(): string {
+  const day = todayKst();
+  const g = profile.goals;
+  if (g.date !== day) return "";
+  const ids = goalsFor(day);
+  const done = ids.filter((id) => goalDone(id, g)).length;
+  if (done >= ids.length) return "오늘의 목표를 모두 했어요";
+  const left = ids.filter((id) => !goalDone(id, g)).map((id) => ({ id, t: goalTarget(id, g), p: goalProgress(id, g) }));
+  left.sort((a, b) => b.p / b.t - a.p / a.t);
+  const n = left[0];
+  const p = n.id === "best" || n.id === "lines" ? `최고 ${fmt(n.p)}` : `${fmt(n.p)}/${fmt(n.t)}`;
+  return `오늘의 목표 ${done}/${ids.length} · ${goalText(n.id, n.t)} (${p})`;
 }
 
 function openShare(score: number, title: string, summary: string) {
@@ -915,6 +1003,11 @@ let exitOpen: (() => void) | null = null;
 document.addEventListener("visibilitychange", () => {
   paused = document.hidden || exitOpen !== null;
   setAudioPaused(paused);
+  // 하루 넘겨 돌아왔을 수 있다: 서버 시각을 다시 재고 처음 화면의 목표를 새로 그린다
+  if (!document.hidden)
+    void syncClock().then(() => {
+      if (screen === "title") ui.refreshTitle();
+    });
 });
 
 // 안드로이드 뒤로가기: 종료 확인을 띄운다. 열려 있으면 닫고 이어서 한다
@@ -1099,6 +1192,10 @@ onSynced(() => {
 async function boot() {
   resize();
   await Promise.all([initPlatform(), loadProfile(), loadCachedTuning()]);
+  // 서버 시각(출석·목표 날짜). 기다리지 않고, 받으면 처음 화면을 다시 그린다
+  void syncClock().then(() => {
+    if (screen === "title") ui.refreshTitle();
+  });
   showTitle();
   // 원격 설정(난이도): 받아 두면 다음 판부터 적용
   void fetchRemoteTuning();

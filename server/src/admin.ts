@@ -154,7 +154,7 @@ async function userAction(env: Env, admin: AdminIdentity, id: number, action: st
       const kind = body.kind;
       const gid = typeof body.id === "string" ? body.id : "";
       let g: Grant;
-      if (kind === "character" && CHARACTERS.some((c) => c.id === gid && c.price > 0)) g = { kind, id: gid };
+      if (kind === "character" && CHARACTERS.some((c) => c.id === gid && (c.price > 0 || !!c.unlockBy))) g = { kind, id: gid };
       else if (kind === "theme" && THEMES.some((x) => x.id === gid && x.price > 0)) g = { kind, id: gid };
       else if (kind === "adFree") g = { kind };
       else return adminJson({ error: "bad_grant" }, 400);

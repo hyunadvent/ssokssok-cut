@@ -458,7 +458,7 @@ export interface PlayerSkin {
   bottom: number;
   hair: number;
   shoe: number;
-  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss" | "perfect";
+  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss" | "perfect" | "king";
 }
 
 /** 팔 기본 자세(살짝 벌림) */
@@ -752,7 +752,7 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
       for (const sd of [-1, 1]) p.add("white", G.brow, [sd * 0.035, 0.04, 0.385], [0.25, 0, sd * 0.35], [1.9, 1.5, 1.2], 1.15);
     }
     p.add("skin", G.head, [0, 0, 0], [0, 0, 0], 1, 1.085);
-    if (style !== "cap" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect") shine(p, 0.362, 0.23);
+    if (style !== "cap" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect" && style !== "king") shine(p, 0.362, 0.23);
     // 볼터치
     for (const s of [-1, 1]) {
       const b = onHead(s * 0.68, -0.1, HEAD_R + 0.002);
@@ -906,6 +906,25 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
         p.add("hair", G.ball, [0, 0.12, 0.33], [0, 0, 0], [0.09, 0.08, 0.06], 1.12);
         break;
       }
+      case "king": {
+        // 황금왕: 정수리에 얹은 금관(띠 + 뾰족한 다섯 끝 + 빨간 보석) + 짧은 앞머리 + 콧수염
+        p.add("hair", G.hairTop);
+        p.add("hair", hairBack(Math.PI * 0.6));
+        bangs(p, 3);
+        p.add("acc", G.hatBand, [0, 0.33, 0], [Math.PI / 2, 0, 0], [0.82, 0.82, 2.2], 1.08);
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2;
+          p.add("acc", G.cone, [Math.sin(a) * 0.235, 0.45, Math.cos(a) * 0.235], [0, 0, 0], [0.55, 0.9, 0.55], 1.1);
+          p.add("acc", G.ball, [Math.sin(a) * 0.235, 0.545, Math.cos(a) * 0.235], [0, 0, 0], 0.028, 1.15);
+        }
+        const gem = onHead(0, 0.2, HEAD_R + 0.045);
+        p.add("acc2", G.ball, gem.pos, [0, gem.rotY, 0], [0.05, 0.05, 0.03], 1.15);
+        for (const sd of [-1, 1]) {
+          const m = onHead(sd * 0.1, -0.1, HEAD_R + 0.004);
+          p.add("hair", G.brow, m.pos, [0, m.rotY, Math.PI / 2 - sd * 0.5], [1.3, 1.3, 1], 1.1);
+        }
+        break;
+      }
       case "muscle":
         p.add("hair", G.hairTop);
         p.add("hair", hairBack(Math.PI * 0.55));
@@ -927,9 +946,9 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
     const dkb = extra === "dokkaebi";
     const tw = muscle ? 1.28 : dkb ? 1.16 : extra === "panda" ? 1.08 : 1;
     const onesie = extra === "panda" || extra === "cat";
-    if (extra !== "wizard" && extra !== "boss" && !onesie) p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
+    if (extra !== "wizard" && extra !== "boss" && extra !== "king" && !onesie) p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
     if (onesie) p.add("top", G.onesie, [0, -0.005, 0], [0, 0, 0], [tw, 1, 1], 1.075);
-    else if (extra === "wizard" || extra === "boss") {
+    else if (extra === "wizard" || extra === "boss" || extra === "king") {
       // 로브·재킷이 몸통과 엉덩이를 한 덩어리로 덮는다
     } else if (top === 3) p.add("top", G.skirt, [0, 0.12, 0], [0, 0, 0], [1.05, 1, 1.05], 1.05);
     else if (bottom === 1) p.add("bottom", G.skirt, [0, 0.13, 0], [0, 0, 0], 1, 1.05);
@@ -982,6 +1001,13 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       p.add("acc2", G.band, [0, 0.275, 0], [Math.PI / 2, 0, 0], [1.04, 1.04, 0.85]);
       p.add("acc", G.ball, [0, 0.275, -0.25], [0, 0, 0], [0.045, 0.034, 0.02], 1.12);
       p.add("acc2", G.zip, [0, 0.38, 0.226], [-0.08, 0, 0], [1.3, 0.8, 1]);
+    }
+    if (extra === "king") {
+      // 금색 곤룡포 같은 긴 옷 + 흰 털 깃 + 빨간 보석 단추 + 등 뒤 빨간 망토
+      p.add("top", G.robe, [0, -0.005, 0], [0, 0, 0], 1, 1.075);
+      p.add("white", G.band, [0, 0.5, 0], [Math.PI / 2, 0, 0], [1.08, 1.08, 2.2], 1.06);
+      for (const y of [0.4, 0.3, 0.2]) p.add("acc2", G.ball, [0, y, -0.232], [0, 0, 0], 0.026, 1.12);
+      p.add("acc2", G.ball, [0, 0.25, 0.2], [0, 0, 0], [0.24, 0.3, 0.05], 1.06);
     }
     if (extra === "wizard") {
       // 길게 내려오는 망토 자락 + 금단추 + 등 뒤 별
@@ -1183,6 +1209,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
           ? 0xff5a5a
         : extra === "thug" || extra === "wizard" || extra === "boss"
           ? 0xffc93c
+        : extra === "king"
+          ? 0xffd23c
           : style === "cap"
             ? CAPS[(seed >> 1) % CAPS.length]
             : TIES[(seed >> 2) % TIES.length],
@@ -1197,6 +1225,10 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   if (!player && look.top === 4) colors.acc2 = 0xfffaf0;
   if (muscle) colors.acc2 = 0x7a40c0;
   if (extra === "wizard") colors.acc2 = 0x4b33b8;
+  if (extra === "king") {
+    colors.acc2 = 0xd8343a;
+    colors.white = 0xfffaf0;
+  }
   if (extra === "thug") colors.dark = 0x15151c;
   if (extra === "perfect") {
     colors.acc = 0xffc531;
@@ -1294,15 +1326,16 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   phone.visible = false;
   armR.add(phone);
 
-  // 마법사 지팡이(왼손): 나무 막대 + 끝에서 빛나는 구슬
-  if (extra === "wizard") {
-    const staff = new THREE.Mesh(G.staff, toon(0x8a5a32));
+  // 마법사 지팡이(왼손): 나무 막대 + 끝에서 빛나는 구슬. 황금왕은 같은 모양의 금 홀 + 빨간 구슬
+  if (extra === "wizard" || extra === "king") {
+    const king = extra === "king";
+    const staff = new THREE.Mesh(G.staff, toon(king ? 0xffc531 : 0x8a5a32));
     staff.position.set(-0.04, -0.2, -0.05);
     staff.rotation.set(-0.12, 0, -0.18);
     const staffLine = new THREE.Mesh(G.staff, outline);
     staffLine.scale.set(1.5, 1.02, 1.5);
     staff.add(staffLine);
-    const orb = new THREE.Mesh(G.ball, toon(0x8fe3ff, 0x2a7fd0));
+    const orb = new THREE.Mesh(G.ball, king ? toon(0xff5a5f, 0xa01828) : toon(0x8fe3ff, 0x2a7fd0));
     orb.position.y = 0.62;
     orb.scale.setScalar(0.09);
     const orbLine = new THREE.Mesh(G.ball, outline);
@@ -1486,4 +1519,5 @@ export const PLAYER_SKINS: Record<string, PlayerSkin> = {
   // 퍼펙트맨은 헬멧이 얼굴을 덮어 피부가 손에만 보인다: 흰 장갑이 되게 피부색을 흰색으로
   perfect: { id: "perfect", skin: 0xf4f6fa, top: 0xe8323e, bottom: 0xe8323e, hair: 0x151826, shoe: 0xf4f6fa, extra: "perfect" },
   wizard: { id: "wizard", skin: 0xffe4d2, top: 0x6a4be0, bottom: 0x4b33b8, hair: 0x8a5a3c, shoe: 0x3b2a6e, extra: "wizard" },
+  king: { id: "king", skin: 0xffe4d2, top: 0xffc531, bottom: 0xd8343a, hair: 0x6b3f1f, shoe: 0x8a1f2a, extra: "king" },
 };

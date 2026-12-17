@@ -3,10 +3,27 @@ import { THEMES } from "../game/themes";
 import { TUNING } from "../config/tuning";
 import { validPerks, rushAllowance } from "../game/perks";
 import { STAGES, type StageId, isStageId, stageDef, nextStage } from "../game/stages";
+import {
+  ALL_CLEAR,
+  dayDiff,
+  emptyGoals,
+  emptyStreak,
+  freezeReady,
+  goalCoins,
+  goalDone,
+  goalsFor,
+  isDay,
+  normalizeGoals,
+  normalizeStreak,
+  recordGoalRun,
+  streakCoins,
+  type GoalDay,
+  type Streak,
+} from "./retention";
 
 /**
  * 진행 데이터 모델과 변경 규칙. 클라이언트(낙관적 반영)와 서버(검증·확정)가 같은 파일을 쓴다.
- * 그래서 이 파일은 DOM·SDK를 가져오지 않는다(themes, perks, tuning, titles만).
+ * 그래서 이 파일은 DOM·SDK를 가져오지 않는다(themes, perks, tuning, titles, retention만).
  */
 
 /** 진행 데이터: 재화, 해금, 최고 기록, 아이템, 결제 지급 기록 */
@@ -39,6 +56,10 @@ export interface Profile {
   selectedStage: StageId;
   /** 스테이지별 최고 인원(그 스테이지 안에서 한 판에 제친 인원). 저승 칭호 기준 */
   stageBest: Partial<Record<StageId, number>>;
+  /** 오늘의 목표 진행(서버 날짜 기준, 서버가 인정한 판만) */
+  goals: GoalDay;
+  /** 출석 불꽃 */
+  streak: Streak;
 }
 
 export interface CharacterDef {
@@ -48,6 +69,8 @@ export interface CharacterDef {
   desc: string;
   /** 고유 능력(랭킹 공정성을 위해 작게 잡는다) */
   ability: string;
+  /** 코인·결제로 살 수 없고 이 방법으로만 해금(streak = 연속 출석) */
+  unlockBy?: "streak";
 }
 
 export const CHARACTERS: CharacterDef[] = [
@@ -56,6 +79,18 @@ export const CHARACTERS: CharacterDef[] = [
   { id: "panda", name: "판다", price: 3000, desc: "귀여우면 다 용서돼요", ability: "한 판에 한 번, 들켜도 애교로 봐줘요" },
   { id: "muscle", name: "초록 근육맨", price: 5000, desc: "힘으로 밀고 나가요", ability: "모든 질주가 40% 길어요" },
   { id: "thug", name: "건달", price: 7000, desc: "어깨에 힘 좀 줬어요", ability: "5번 새치기하면 ‘어깨빵’! 스킬 버튼을 눌러 다음 틈까지 밀고 가요" },
+  // 황금왕: 연속 출석으로만 해금. 능력 수치는 원격 설정(goldKing)으로 바뀔 수 있어 ability는 getter로 만든다
+  {
+    id: "king",
+    name: "황금왕",
+    price: 0,
+    desc: "매일 오는 손님은 왕이에요",
+    get ability() {
+      const k = TUNING.goldKing;
+      return `점수 ${Math.round(k.scoreBonus * 100)}% 더, 황금 질주·콤보 질주가 ${k.rushBonusSec}초 길어요`;
+    },
+    unlockBy: "streak",
+  },
   { id: "wizard", name: "마법사", price: 9000, desc: "지팡이 한 번이면 다들 딴 데 봐요", ability: "10번 새치기하면 ‘파랑새 마법’! 새가 날아가 다들 그쪽을 봐요" },
   { id: "boss", name: "건달두목", price: 12000, desc: "두목이 지나가신다", ability: "7번 새치기하면 ‘두목 어깨빵’! 틈 없이도 5명을 날리는 Perfect" },
   { id: "perfect", name: "퍼펙트맨", price: 15000, desc: "타이밍은 내 전문이에요", ability: "Perfect 4번 연속마다 2초 황금 질주!" },
@@ -102,8 +137,13 @@ export function defaultProfile(): Profile {
     unlockedStages: ["queue"],
     selectedStage: "queue",
     stageBest: {},
+    goals: emptyGoals(),
+    streak: emptyStreak(),
   };
 }
+
+/** 황금왕 캐릭터 id */
+export const KING_ID = "king";
 
 /** 깨진 값·없는 id를 걸러 기본 규칙에 맞춘다(기기 데이터, 서버 이전 데이터 모두) */
 export function normalizeProfile(p: Profile): Profile {
@@ -123,6 +163,8 @@ export function normalizeProfile(p: Profile): Profile {
     if (typeof v === "number" && Number.isInteger(v) && v > 0) best[s.id] = v;
   }
   p.stageBest = best;
+  p.goals = normalizeGoals(p.goals);
+  p.streak = normalizeStreak(p.streak);
   return p;
 }
 
@@ -149,6 +191,8 @@ export interface RunStats {
   startStage?: string;
   /** 스테이지마다 그 안에서 제친 인원, 지나온 순서대로(없으면 [count]) */
   stageCounts?: number[];
+  /** 이 판을 끝낸 날(한국 날짜, 오늘의 목표용). 서버는 자기 날짜로 다시 정한다(없으면 목표에 넣지 않는다: 예전 클라이언트는 서버가 채운다) */
+  day?: string;
 }
 
 /** 판 결과의 스테이지 경로: 시작 스테이지부터 stageCounts 길이만큼 */
@@ -171,7 +215,11 @@ export type Op =
   /** 결과 화면에서 리워드 광고를 보고 그 판 코인을 한 번 더 받기. runOp는 그 판 작업의 id, coins는 기기에서 본 그 판 코인(서버는 자기 기록으로 다시 정한다) */
   | { t: "runDouble"; runOp: string; coins: number }
   | { t: "iap"; orderId: string; sku: string }
-  | { t: "promo"; code: string; amount: number; result: "granted" | "already"; key?: string };
+  | { t: "promo"; code: string; amount: number; result: "granted" | "already"; key?: string }
+  /** 출석: 그날 판을 1번 이상 했으면 불꽃 +1과 보상. 연속 출석이 goldKing.unlockDays일이면 황금왕 해금 */
+  | { t: "checkin"; day: string }
+  /** 오늘의 목표 보상 받기. idx 0~2는 목표, 3(ALL_CLEAR)은 셋 다 한 보너스 */
+  | { t: "goalClaim"; day: string; idx: number };
 
 /** 서버로 보내는 작업. id로 중복 반영을 막는다 */
 /** tv: 그 작업을 만들 때 적용 중이던 원격 설정 버전(없으면 0 = 번들 기본값, 예전 클라이언트). 서버는 같은 값으로 검증한다 */
@@ -218,13 +266,16 @@ export function checkRun(r: RunStats): string | null {
     if (r.count > 3) return "too_fast";
   } else if (normal / r.playTime > TUNING.maxCutsPerSec) return "too_fast";
   // 질주 인원 상한: 황금 티켓(줄마다)·콤보 질주·무지개 질주·특전(perks.ts의 rushAllowance, 게임과 같은 기준)
-  if (r.rushCount > rushAllowance(r.linesCleared, r.perfects, rainbow, perks, r.character === "perfect")) return "rush_too_long";
+  const king = r.character === KING_ID;
+  if (r.rushCount > rushAllowance(r.linesCleared, r.perfects, rainbow, perks, r.character === "perfect", king ? TUNING.goldKing.rushBonusSec : 0)) return "rush_too_long";
   // 줄 도착은 스테이지마다 arrivalCount명마다, 스테이지 클리어(stageLength명)도 1번으로 친다
   const lines = sc.reduce((a, v) => a + Math.floor(v / TUNING.arrivalCount) + (v >= TUNING.stageLength ? 1 : 0), 0);
   if (r.linesCleared > lines + 1) return "lines_over_count";
   // 보통 새치기 1번당 최대: 인원×최대 배율 + 간발 보너스. 질주는 1명당 1점, 무지개 질주로 제친 인원은 rainbowRushPointMult점
   const rainbowMax = Math.min(r.rushCount, rainbow * TUNING.rainbowRushMaxBlast);
-  const maxScore = normal * (maxMult() + TUNING.nearMissBonus) + r.rushCount + rainbowMax * (TUNING.rainbowRushPointMult - 1);
+  // 황금왕: 모든 점수에 scoreBonus 비율이 더 붙는다
+  const scoreMult = king ? 1 + Math.max(0, TUNING.goldKing.scoreBonus) : 1;
+  const maxScore = (normal * (maxMult() + TUNING.nearMissBonus) + r.rushCount + rainbowMax * (TUNING.rainbowRushPointMult - 1)) * scoreMult;
   if (r.score > maxScore + 1) return "score_over_limit";
   if (r.mode === "daily" && !/^\d{4}-\d{2}-\d{2}$/.test(r.date ?? "")) return "bad_date";
   return null;
@@ -281,6 +332,8 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
       p.runs += 1;
       if (bad) return { ok: false, reason: bad };
       p.coins += coins;
+      // 오늘의 목표: 최고 기록을 고치기 전에(그날 첫 판이면 '한 판에 N명' 기준을 판 전 최고 기록으로 정한다)
+      if (isDay(op.day)) p.goals = recordGoalRun(p.goals, op.day, p.bestCount, op);
       p.bestScore = Math.max(p.bestScore, op.score);
       p.bestCount = Math.max(p.bestCount, op.count);
       // 스테이지별 최고 인원, 클리어한 스테이지의 다음 세계 해금
@@ -382,6 +435,44 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
     case "promo":
       p.dailyPromoDone = true;
       return { ok: true, coins: 0 };
+    case "checkin": {
+      if (!isDay(op.day)) return { ok: false, reason: "bad_day" };
+      if (p.goals.date !== op.day || p.goals.runs < 1) return { ok: false, reason: "no_run_today" };
+      const s = p.streak;
+      if (s.last && op.day <= s.last) return { ok: false, reason: "already_checked_in" };
+      const gap = s.last ? dayDiff(s.last, op.day) : 0;
+      if (gap === 1) {
+        s.count += 1;
+        s.strict += 1;
+      } else if (gap === 2 && freezeReady(s, op.day)) {
+        // 쉬어 가기권: 불꽃은 이어지고, 하루도 빠지지 않은 연속(황금왕 기준)은 다시 1부터
+        s.count += 1;
+        s.strict = 1;
+        s.freezeAt = op.day;
+      } else {
+        s.count = 1;
+        s.strict = 1;
+      }
+      s.last = op.day;
+      s.total += 1;
+      const coins = streakCoins(s.count);
+      p.coins += coins;
+      if (s.strict >= TUNING.goldKing.unlockDays && !p.unlocked.includes(KING_ID)) p.unlocked.push(KING_ID);
+      return { ok: true, coins };
+    }
+    case "goalClaim": {
+      const g = p.goals;
+      if (!isDay(op.day) || g.date !== op.day) return { ok: false, reason: "bad_day" };
+      if (!Number.isInteger(op.idx) || op.idx < 0 || op.idx > ALL_CLEAR) return { ok: false, reason: "bad_goal" };
+      if (g.claimed.includes(op.idx)) return { ok: false, reason: "already_claimed" };
+      if (op.idx === ALL_CLEAR) {
+        if (![0, 1, 2].every((i) => g.claimed.includes(i))) return { ok: false, reason: "goal_not_done" };
+      } else if (!goalDone(goalsFor(op.day)[op.idx], g)) return { ok: false, reason: "goal_not_done" };
+      const coins = goalCoins(op.idx);
+      g.claimed.push(op.idx);
+      p.coins += coins;
+      return { ok: true, coins };
+    }
   }
   return { ok: false, reason: "unknown_op" };
 }

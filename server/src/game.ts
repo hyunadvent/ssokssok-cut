@@ -105,7 +105,8 @@ export function sanitizeSnapshot(raw: unknown): Profile {
   p.bestCount = clampInt(s.bestCount, 0, 20000);
   p.bestScore = Math.min(clampInt(s.bestScore, 0, 100000), p.bestCount * 3 + 1);
   p.runs = clampInt(s.runs, 0, 100000);
-  p.unlocked = strList(s.unlocked, new Set(CHARACTERS.map((c) => c.id)));
+  // 출석으로만 여는 캐릭터(황금왕)는 기기 값을 믿지 않는다
+  p.unlocked = strList(s.unlocked, new Set(CHARACTERS.filter((c) => !c.unlockBy).map((c) => c.id)));
   p.unlockedThemes = strList(s.unlockedThemes, new Set(THEMES.map((t) => t.id)));
   p.selected = typeof s.selected === "string" ? s.selected : "basic";
   p.selectedTheme = typeof s.selectedTheme === "string" ? s.selectedTheme : THEMES[0].id;
@@ -230,6 +231,8 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
 
     switch (op.t) {
       case "run": {
+        // 오늘의 목표 날짜는 서버가 정한다: 기기가 보낸 날이 오늘·어제(자정 직전 판이 늦게 도착)면 그대로, 아니면 오늘(예전 클라이언트도 오늘로 센다)
+        op.day = op.day === yesterday ? yesterday : today;
         if (op.mode === "daily" && op.date !== today && op.date !== yesterday) {
           reason = "bad_date";
           p.runs += 1;
@@ -338,6 +341,19 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
         );
         applyAt(op);
         ok = true;
+        break;
+      }
+      case "checkin":
+      case "goalClaim": {
+        // 출석·목표 보상: 서버 날짜로 오늘·어제(자정 직전에 만든 작업)만. 하루 한 번·목표마다 한 번은 applyOp가 프로필 상태로 막는다
+        if (op.day !== today && op.day !== yesterday) {
+          reason = "bad_day";
+          break;
+        }
+        const r = applyAt(op);
+        ok = r.ok;
+        if (r.ok) coins = r.coins;
+        else reason = r.reason;
         break;
       }
       case "buy":

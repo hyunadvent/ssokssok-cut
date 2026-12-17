@@ -426,6 +426,80 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   }
 }
 
+// ── 재방문: 출석 불꽃·오늘의 목표·황금왕 ──
+{
+  const kst = (ms) => new Date(ms + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const today = kst(Date.now());
+  let a = await call("POST", "/v1/auth", { body: { code: "test:streaker:1" } });
+  const st = a.json.token;
+  const run = (count, extra = {}) => op({ t: "run", mode: "normal", score: count, count, rushCount: 0, playTime: 60, linesCleared: 1, perfects: 0, ...extra });
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [op({ t: "checkin", day: today })] } });
+  check("출석: 오늘 판이 없으면 no_run_today", a.json.results[0].reason === "no_run_today", a.json.results);
+  // 예전 클라이언트처럼 day 없이 보낸 판도 서버 날짜로 목표에 센다
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [run(110)] } });
+  check("목표: day 없는 판도 서버가 오늘로 센다", a.json.profile.goals.date === today && a.json.profile.goals.runs === 1 && a.json.profile.goals.cuts === 110, a.json.profile.goals);
+  const c0 = a.json.profile.coins;
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [op({ t: "checkin", day: today }), op({ t: "checkin", day: today }), op({ t: "checkin", day: "2020-01-01" })] } });
+  const [ci1, ci2, ci3] = a.json.results;
+  check("출석: 첫 출석 100코인, 불꽃 1", ci1.ok && a.json.profile.coins - c0 === sim.streakCoins(1) && sim.streakCoins(1) === 100 && a.json.profile.streak.count === 1, { r: a.json.results, s: a.json.profile.streak });
+  check("출석: 같은 날 두 번은 already_checked_in", !ci2.ok && ci2.reason === "already_checked_in", ci2);
+  check("출석: 서버 날짜가 아닌 날은 bad_day", !ci3.ok && ci3.reason === "bad_day", ci3);
+  // 판을 더 해서 쉬움 목표(3판 또는 300명)를 채운다
+  const ids = sim.goalsFor(today);
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [op({ t: "goalClaim", day: today, idx: 2 })] } });
+  const hardDone = a.json.results[0].ok;
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [run(110, { day: today }), run(110, { day: "2020-01-01" })] } });
+  check("목표: 기기가 엉뚱한 날을 보내도 서버 오늘로 센다", a.json.profile.goals.runs === 3 && a.json.profile.goals.cuts === 330, a.json.profile.goals);
+  const c1 = a.json.profile.coins;
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [op({ t: "goalClaim", day: today, idx: 0 }), op({ t: "goalClaim", day: today, idx: 0 }), op({ t: "goalClaim", day: today, idx: 3 }), op({ t: "goalClaim", day: today, idx: 9 })] } });
+  const [g1, g2, g3, g4] = a.json.results;
+  check(`목표: 쉬움(${ids[0]}) 달성 보상 90코인`, g1.ok && a.json.profile.coins - c1 === sim.goalCoins(0) && sim.goalCoins(0) === 90, { r: a.json.results, d: a.json.profile.coins - c1 });
+  check("목표: 같은 목표 두 번은 already_claimed", g2.reason === "already_claimed", g2);
+  check("목표: 셋 다 안 했으면 보너스는 goal_not_done", g3.reason === "goal_not_done", g3);
+  check("목표: 없는 번호는 bad_goal", g4.reason === "bad_goal", g4);
+  check("목표: 판 1번(110명)으로 어려움 목표를 받을 수 없다(한 판 50명 기준은 판 전 최고 기록 0으로)", ids[2] !== "best" || hardDone, { ids, hardDone });
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [op({ t: "goalClaim", day: "2020-01-01", idx: 1 })] } });
+  check("목표: 서버 날짜가 아닌 날은 bad_day", a.json.results[0].reason === "bad_day", a.json.results);
+  const led = await DB.prepare("SELECT reason, SUM(delta) AS d FROM coin_ledger WHERE user_id = ? GROUP BY reason").bind(a.json.userId).all();
+  const by = Object.fromEntries(led.results.map((x) => [x.reason, x.d]));
+  check("장부: 출석·목표 코인은 판 코인(run)과 따로 남는다", by.checkin === 100 && by.goalClaim >= 90 && by.run >= 330 && by.run <= 335, by);
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [op({ t: "buy", kind: "character", item: "king" })] } });
+  check("황금왕: 코인으로 살 수 없다", a.json.results[0].reason === "unknown_item", a.json.results);
+  // 기기 데이터 이전으로 황금왕을 들여올 수 없다
+  let m = await call("POST", "/v1/auth", { body: { code: "test:kingmig:1" } });
+  m = await call("POST", "/v1/migrate", { token: m.json.token, body: { snapshot: { coins: 10, unlocked: ["basic", "cat", "king"], selected: "king", streak: { last: today, count: 50, strict: 50 } } } });
+  check("황금왕: 기기 데이터 이전으로는 해금되지 않는다(출석 기록도 옮기지 않음)", m.json.migrated && !m.json.profile.unlocked.includes("king") && m.json.profile.unlocked.includes("cat") && m.json.profile.selected === "basic" && m.json.profile.streak.count === 0, m.json.profile);
+
+  // 날짜를 넘기는 규칙은 applyOp로 직접(서버와 같은 함수)
+  const d = (i) => kst(Date.UTC(2027, 0, 1) + i * 86400000 - 9 * 3600 * 1000 + 3600 * 1000);
+  const seven = sim.checkinDays([0, 1, 2, 3, 4, 5, 6, 7].map(d));
+  check(
+    "출석: 7일 보상 100·150·200·250·300·400·1000, 8일째는 다시 100",
+    JSON.stringify(seven.log.map((x) => x.coins)) === JSON.stringify([100, 150, 200, 250, 300, 400, 1000, 100]),
+    seven.log.map((x) => x.coins),
+  );
+  check("황금왕: 7일 연속 출석한 날 해금(6일째까지는 아님)", !seven.log[5].king && seven.log[6].king, seven.log.map((x) => x.king));
+  const frz = sim.checkinDays([0, 1, 3, 4, 5, 6, 7, 8].map(d));
+  check("쉬어 가기권: 하루 빠져도 불꽃은 이어진다", frz.log[2].count === 3 && frz.log[2].freezeAt === d(3), frz.log[2]);
+  check("황금왕: 쉬어 가기권으로 이은 날은 연속으로 치지 않는다(빠진 다음 날부터 다시 7일)", !frz.log[6].king && frz.log[7].strict === 6 && !frz.log[7].king, frz.log.map((x) => [x.strict, x.king]));
+  const two = sim.checkinDays([0, 1, 3, 5].map(d));
+  check("쉬어 가기권: 일주일에 한 번, 또 빠지면 불꽃이 1로", two.log[2].count === 3 && two.log[3].count === 1 && two.log[3].coins === 100, two.log);
+  const gap = sim.checkinDays([0, 3].map(d));
+  check("출석: 이틀 이상 빠지면 불꽃이 1로", gap.log[1].count === 1 && gap.log[1].strict === 1, gap.log);
+  const back = sim.checkinDays([d(2), d(1)]);
+  check("출석: 지난 날짜 출석은 거절(늦게 온 판 뒤)", !back.log[1].ok, back.log);
+
+  // 황금왕 능력: 점수 20%, 황금 티켓·콤보 질주 +1초(무지개 질주는 그대로)
+  const rd = sim.kingRushDurations();
+  check("황금왕: 황금 티켓 질주 +1초, 콤보 질주 +1초, 무지개는 그대로", rd.king[0] === rd.basic[0] + 1 && rd.king[1] === rd.basic[1] + 1 && rd.king[2] === rd.basic[2], rd);
+  for (const seed of [1, 2, 3]) {
+    const k = sim.simulate("king", seed);
+    const b = sim.simulate("basic", seed);
+    check(`황금왕 자동 플레이 판 인정(seed ${seed})`, sim.serverVerdict(k.stats) === null, { reason: sim.serverVerdict(k.stats), ...k.stats });
+    check(`황금왕 점수가 같은 인원 기준 더 높다(seed ${seed})`, k.stats.score / Math.max(1, k.stats.count) > b.stats.score / Math.max(1, b.stats.count), { k: [k.stats.score, k.stats.count], b: [b.stats.score, b.stats.count] });
+  }
+}
+
 // ── 원격 설정(난이도) ──
 {
   let q = await call("GET", "/v1/tuning");
@@ -465,6 +539,13 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("원격 설정: 예전 버전으로 되돌리기", q.status === 200 && q.json.version === 3, q.json);
   q = await call("GET", "/v1/tuning");
   check("원격 설정: 되돌린 값", q.json.v === 3 && q.json.o.coinPerCut === 3, q.json);
+  // 새 항목(retention·goldKing)은 예전 번들(k 없음)에 내려주지 않는다: 예전 번들은 모르는 항목이 있으면 덮어쓰기 전체를 버린다
+  q = await A("POST", "/tuning", { overrides: { coinPerCut: 2, retention: { goalCoins: [1, 2, 3] }, goldKing: { scoreBonus: 0.5 } } });
+  check("원격 설정: 출석·목표·황금왕 값 저장", q.status === 200, q.json);
+  q = await call("GET", "/v1/tuning");
+  check("원격 설정: 예전 번들에는 새 항목을 빼고 내려준다", q.json.o.coinPerCut === 2 && !("retention" in q.json.o) && !("goldKing" in q.json.o), q.json);
+  q = await call("GET", "/v1/tuning?k=2");
+  check("원격 설정: 새 번들(k=2)에는 새 항목까지", q.json.o.retention?.goalCoins?.[2] === 3 && q.json.o.goldKing?.scoreBonus === 0.5, q.json);
   q = await A("POST", "/tuning/revert", { version: 0 });
   q = await A("POST", "/tuning", { overrides: {} }, null);
   check("원격 설정: Access 없으면 저장 못 함", q.status === 401);

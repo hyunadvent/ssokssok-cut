@@ -133,6 +133,16 @@
   "hitstopSec": 0.045,
   "nearMissSlowSec": 0.14,
   "perfectMilestones": [10, 20, 30, 50],
+  "$retention": "재방문 장치(출석 불꽃·오늘의 목표). 하루 경계는 서버 한국 날짜. streakCoins: 출석 n일째 보상(목록 길이만큼 돌고 다시 첫 값부터). freezeEveryDays: 쉬어 가기권(하루 빠져도 불꽃 유지)을 쓴 뒤 다시 생기기까지 날짜 수. goalCoins: 쉬움·보통·어려움 목표 보상, allClearCoins: 셋 다 하면 더 주는 코인. goalTargets: 목표별 기준값. best는 '한 판에 N명' 목표로, 그날 첫 판 때 최고 기록 × bestRatio(10명 단위 내림, bestMin~bestMax)",
+  "retention": {
+    "streakCoins": [100, 150, 200, 250, 300, 400, 1000],
+    "freezeEveryDays": 7,
+    "goalCoins": [90, 150, 240],
+    "allClearCoins": 100,
+    "goalTargets": { "runs": 3, "cuts": 300, "perfects": 20, "rush": 50, "rainbow": 1, "lines": 2, "bestRatio": 0.6, "bestMin": 50, "bestMax": 600 }
+  },
+  "$goldKing": "황금왕: 출석으로만 해금(코인·결제로 못 산다). unlockDays일 연속 출석하면 해금(쉬어 가기권으로 이어진 날은 연속으로 치지 않는다). scoreBonus: 점수 비율 보너스(0.2 = 20%). rushBonusSec: 황금 티켓 질주·콤보 질주(Perfect 연속) 시간에 더하는 초. rushBlastPerSec: 서버 검증에서 늘어난 질주 1초에 인정하는 인원",
+  "goldKing": { "unlockDays": 7, "scoreBonus": 0.2, "rushBonusSec": 1.0, "rushBlastPerSec": 40 },
   "maxCutsPerSec": 8,
   "coinPerCut": 1
 }
