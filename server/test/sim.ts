@@ -86,6 +86,40 @@ export function simulate(character: string, seed: number, seconds = 240, react =
   return { stats, shoves, rushes, maxStreak: g.maxStreak };
 }
 
+/**
+ * 1스테이지 줄 도착 n번 동안 특전이 얼마나 차는지(카드는 늘 왼쪽을 고른다).
+ * 줄마다 몇 번 카드가 떴는지(offers)와 그 줄을 지난 뒤 고른 특전 수(filled)를 돌려준다
+ */
+export function perkFill(character: string, arrivals = 12, seed = 1) {
+  const g = new Game({ ...abilityOptions(character), seed });
+  g.start();
+  const offers: number[] = [];
+  const filled: number[] = [];
+  const heads: string[] = [];
+  let n = 0;
+  g.on((e) => {
+    if (e.type === "perkOffer") {
+      n++;
+      heads.push(`${e.round}/${e.of}`);
+    }
+  });
+  const inner = g as unknown as { changeTheme(): void };
+  for (let i = 0; i < arrivals; i++) {
+    n = 0;
+    inner.changeTheme();
+    for (let k = 0; k < 2000; k++) {
+      g.update(1 / 60);
+      if (g.perkOffer) {
+        // 입력 잠금(perkInputLockSec)이 풀린 뒤 고른다
+        if (g.perkT < 4.4) g.tap("left");
+      } else if (k > 30) break;
+    }
+    offers.push(n);
+    filled.push(g.perks.length);
+  }
+  return { offers, filled, heads, perks: g.perks };
+}
+
 /** 서버가 그 판을 받아 주는지: 캐릭터를 가진 프로필로 applyOp까지 돌린다 */
 export function serverVerdict(stats: RunStats, owned = true): string | null {
   const p = defaultProfile();

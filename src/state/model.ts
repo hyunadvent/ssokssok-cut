@@ -2,6 +2,7 @@ import { titleBonusPct } from "./titles";
 import { THEMES } from "../game/themes";
 import { TUNING } from "../config/tuning";
 import { validPerks, rushAllowance } from "../game/perks";
+import { COMMANDO_ID } from "./abilities";
 import { STAGES, type StageId, isStageId, stageDef, nextStage } from "../game/stages";
 import {
   ALL_CLEAR,
@@ -94,6 +95,7 @@ export const CHARACTERS: CharacterDef[] = [
   { id: "wizard", name: "마법사", price: 9000, desc: "지팡이 한 번이면 다들 딴 데 봐요", ability: "10번 새치기하면 ‘파랑새 마법’! 새가 날아가 다들 그쪽을 봐요" },
   { id: "boss", name: "건달두목", price: 12000, desc: "두목이 지나가신다", ability: "7번 새치기하면 ‘두목 어깨빵’! 틈 없이도 5명을 날리는 Perfect" },
   { id: "perfect", name: "퍼펙트맨", price: 15000, desc: "타이밍은 내 전문이에요", ability: "Perfect 4번 연속마다 2초 황금 질주!" },
+  { id: COMMANDO_ID, name: "특전 사", price: 15000, desc: "특전은 두 배로 챙겨요", ability: "줄마다 특전을 두 번 골라요" },
 ];
 
 /** 애교부리기: 코인 가격과 최대 보유 수 */
@@ -250,7 +252,8 @@ export function checkRun(r: RunStats): string | null {
   // 무지개 질주 1번에 티켓 rainbowTicketNeed장(티켓 1장 = 보통 새치기 1번)
   if (rainbow * TUNING.rainbowTicketNeed > normal) return "rainbow_over_count";
   const perks = r.perks ?? [];
-  if (!validPerks(perks, r.linesCleared)) return "bad_perks";
+  // 특전 사는 줄마다 두 번 고르므로 특전 개수 상한이 두 배(안 가진 캐릭터는 applyOp에서 지운 뒤 들어온다)
+  if (!validPerks(perks, r.linesCleared * (r.character === COMMANDO_ID ? 2 : 1))) return "bad_perks";
   // 스테이지: 시작 스테이지·스테이지별 인원·클리어하고 넘어갔는지·끝난 스테이지에 있는 특전인지
   const start = r.startStage ?? "queue";
   if (!isStageId(start) || !stageDef(start).playable) return "bad_stage";
