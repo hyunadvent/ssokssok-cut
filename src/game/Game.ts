@@ -28,13 +28,13 @@ export type GapKind = "normal" | "ghost" | "dokkaebi";
 export type CenterResult = "ignored" | "buffered" | "rush" | "slide" | "shove" | "caught";
 
 export interface Look {
-  hair: number; // 0..5
-  top: number; // 0..5
+  hair: number; // 0..11
+  top: number; // 0..9
   bottom: number; // 0..3
   skin: number; // 0..4
   hairColor: number; // 0..11
-  topColor: number; // 0..9 (테마 팔레트 인덱스)
-  bottomColor: number; // 0..7
+  topColor: number; // 0..15 (테마 팔레트 인덱스, 팔레트가 짧으면 나머지로 돈다)
+  bottomColor: number; // 0..13
   height: number; // 0.92..1.08 배율
 }
 
@@ -402,13 +402,13 @@ export class Game {
     // 조합 규칙: 바로 옆 사람과 머리모양·상의색이 둘 다 같지 않게
     do {
       look = {
-        hair: r.int(0, 5),
-        top: r.int(0, 5),
+        hair: r.int(0, 11),
+        top: r.int(0, 9),
         bottom: r.int(0, 3),
         skin: r.int(0, 4),
         hairColor: r.int(0, 11),
-        topColor: r.int(0, 9),
-        bottomColor: r.int(0, 7),
+        topColor: r.int(0, 15),
+        bottomColor: r.int(0, 13),
         height: r.range(0.92, 1.08),
       };
     } while (behind && behind.look.hair === look.hair && behind.look.topColor === look.topColor);

@@ -2484,13 +2484,13 @@ export class World {
     while (this.crowd.length < want) {
       const i = this.crowd.length;
       const look = {
-        hair: (i * 5) % 6,
-        top: (i * 3) % 6,
+        hair: (i * 5) % 12,
+        top: (i * 3) % 10,
         bottom: i % 4,
         skin: (i * 2) % 5,
         hairColor: (i * 7) % 12,
-        topColor: (i * 3) % 10,
-        bottomColor: (i * 5) % 8,
+        topColor: (i * 3) % 16,
+        bottomColor: (i * 5) % 14,
         height: 1,
       };
       const rig = buildCharacter(look, this.theme.topColors, undefined, { angry: true, soul: this.uw });
