@@ -202,3 +202,38 @@ export function perfectManWithComboPerk() {
 }
 
 export { checkRun };
+
+// ───────── 재방문(출석 불꽃·오늘의 목표) ─────────
+export { applyOp, defaultProfile } from "../../src/state/model";
+export { goalsFor, goalTarget, goalDone, streakCoins, goalCoins, ALL_CLEAR } from "../../src/state/retention";
+
+/** 날짜를 하루씩 넘기며 '판 1번 → 출석'을 해 본다. days: 출석할 날 목록. 반환: 날마다 결과와 마지막 프로필 */
+export function checkinDays(days: string[]) {
+  const p = defaultProfile();
+  const log: { day: string; ok: boolean; reason?: string; coins: number; count: number; strict: number; king: boolean; freezeAt: string }[] = [];
+  for (const day of days) {
+    applyOp(p, { t: "run", mode: "normal", score: 20, count: 10, rushCount: 0, playTime: 20, linesCleared: 0, perfects: 0, day });
+    const r = applyOp(p, { t: "checkin", day });
+    log.push({ day, ok: r.ok, ...(r.ok ? {} : { reason: r.reason }), coins: r.ok ? r.coins : 0, count: p.streak.count, strict: p.streak.strict, king: p.unlocked.includes("king"), freezeAt: p.streak.freezeAt });
+  }
+  return { log, profile: p };
+}
+
+/** 황금왕 질주 시간: 황금 티켓·콤보 질주가 rushBonusSec초 길다 */
+export function kingRushDurations() {
+  const g = new Game({ ...abilityOptions("king"), seed: 3 });
+  const b = new Game({ ...abilityOptions("basic"), seed: 3 });
+  const out: Record<string, number[]> = { king: [], basic: [] };
+  g.on((e) => e.type === "rushStart" && out.king.push(e.duration));
+  b.on((e) => e.type === "rushStart" && out.basic.push(e.duration));
+  // 내부 질주 시작을 바로 불러 본다(황금 티켓·콤보)
+  for (const x of [g, b]) {
+    x.start();
+    (x as unknown as { startRush: (s?: number, k?: string) => void }).startRush();
+    (x as unknown as { phase: string }).phase = "playing";
+    (x as unknown as { startRush: (s?: number, k?: string) => void }).startRush(1.5, "combo");
+    (x as unknown as { phase: string }).phase = "playing";
+    (x as unknown as { startRush: (s?: number, k?: string) => void }).startRush(7, "rainbow");
+  }
+  return out;
+}

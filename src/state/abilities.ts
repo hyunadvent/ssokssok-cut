@@ -12,5 +12,8 @@ export function abilityOptions(id: string) {
     skill: id === "thug" || id === "boss" ? ("shove" as const) : id === "wizard" ? ("bird" as const) : null,
     bossShove: id === "boss",
     perfectRush: id === "perfect",
+    // 황금왕: 점수 비율 보너스, 황금 티켓 질주·콤보 질주 시간 추가
+    scoreMult: id === "king" ? 1 + Math.max(0, TUNING.goldKing.scoreBonus) : 1,
+    kingRushSec: id === "king" ? Math.max(0, TUNING.goldKing.rushBonusSec) : 0,
   };
 }

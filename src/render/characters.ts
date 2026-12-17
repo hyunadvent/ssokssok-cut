@@ -228,6 +228,36 @@ const G = {
   hatBrim: new THREE.CylinderGeometry(0.5, 0.52, 0.035, 26),
   hatCone: new THREE.ConeGeometry(0.31, 0.62, 20),
   hatBand: new THREE.TorusGeometry(0.3, 0.035, 6, 24),
+  /** 황금왕 망토 겉면(몸통 원점 기준): 어깨에서 발목 위까지 등 뒤로 퍼지는 반원통. 앞(-z)은 비워 둔다. 면이 바깥을 보도록 아래에서 위로 그린다 */
+  kingCape: new THREE.LatheGeometry(
+    [
+      [0.38, -0.03],
+      [0.4, -0.03],
+      [0.35, 0.16],
+      [0.28, 0.42],
+      [0.212, 0.57],
+      [0.195, 0.57],
+    ].map(([r, y]) => new THREE.Vector2(r, y)),
+    24,
+    -Math.PI * 0.46,
+    Math.PI * 0.92,
+  ).translate(0, 0, 0.03),
+  /** 망토 안감: 안쪽을 보도록 위에서 아래로 그린다(앞에서 양옆으로 보인다) */
+  kingCapeLining: new THREE.LatheGeometry(
+    [
+      [0.195, 0.57],
+      [0.26, 0.42],
+      [0.33, 0.16],
+      [0.38, -0.03],
+    ].map(([r, y]) => new THREE.Vector2(r, y)),
+    24,
+    -Math.PI * 0.46,
+    Math.PI * 0.92,
+  ).translate(0, 0, 0.03),
+  /** 황금왕 왕관 띠(머리 원점 기준): 두께 있는 금 고리 */
+  crownBand: lathe([[0.262, 0.27], [0.27, 0.3], [0.268, 0.37], [0.258, 0.385], [0.245, 0.385], [0.246, 0.27]], 28),
+  /** 황금왕 홀(손잡이 기준 위로 짧게) */
+  scepter: new THREE.CylinderGeometry(0.02, 0.026, 0.46, 8).translate(0, 0.09, 0),
   /** 마법사 지팡이(손잡이 기준 아래로 길게) */
   staff: new THREE.CylinderGeometry(0.026, 0.032, 0.95, 8).translate(0, 0.12, 0),
   /** 도깨비 방망이: 손잡이에서 끝으로 갈수록 굵어지는 몽둥이 */
@@ -358,7 +388,7 @@ function hairBack(theta: number): THREE.SphereGeometry {
 
 // ───────── 파츠 합치기 ─────────
 
-type Slot = "skin" | "hair" | "shine" | "top" | "bottom" | "leg" | "line" | "shoe" | "acc" | "acc2" | "dark" | "white" | "blush" | "fade" | "lamp" | "lampDark" | "veil";
+type Slot = "skin" | "hair" | "shine" | "top" | "bottom" | "leg" | "line" | "shoe" | "acc" | "acc2" | "dark" | "white" | "blush" | "fade" | "lamp" | "lampDark" | "veil" | "gem" | "gem2" | "lining";
 type V3 = [number, number, number];
 
 class Parts {
@@ -449,6 +479,9 @@ export interface CharacterRig {
   dokkaebi?: boolean;
   detailOn: boolean;
   state: { blinkT: number; blink: number; expr: Expression; exprT: number; seed: number };
+  /** 황금왕 왕관 별빛(시간: sparkT) */
+  sparkles?: THREE.Sprite[];
+  sparkT?: number;
 }
 
 export interface PlayerSkin {
@@ -458,7 +491,7 @@ export interface PlayerSkin {
   bottom: number;
   hair: number;
   shoe: number;
-  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss" | "perfect";
+  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss" | "perfect" | "king";
 }
 
 /** 팔 기본 자세(살짝 벌림) */
@@ -669,6 +702,8 @@ function releaseSkin(rig: CharacterRig) {
 /** 인물 하나가 가진 구운 지오메트리를 해제한다(장면에서 뺄 때) */
 export function disposeRig(rig: CharacterRig) {
   releaseSkin(rig);
+  // 별빛 재질은 인물마다 복제했다(그림은 같이 쓴다)
+  for (const sp of rig.sparkles ?? []) sp.material.dispose();
   rig.root.traverse((o) => {
     const g = (o as THREE.Mesh).geometry;
     if (!g) return;
@@ -752,7 +787,7 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
       for (const sd of [-1, 1]) p.add("white", G.brow, [sd * 0.035, 0.04, 0.385], [0.25, 0, sd * 0.35], [1.9, 1.5, 1.2], 1.15);
     }
     p.add("skin", G.head, [0, 0, 0], [0, 0, 0], 1, 1.085);
-    if (style !== "cap" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect") shine(p, 0.362, 0.23);
+    if (style !== "cap" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect" && style !== "king") shine(p, 0.362, 0.23);
     // 볼터치
     for (const s of [-1, 1]) {
       const b = onHead(s * 0.68, -0.1, HEAD_R + 0.002);
@@ -906,6 +941,38 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
         p.add("hair", G.ball, [0, 0.12, 0.33], [0, 0, 0], [0.09, 0.08, 0.06], 1.12);
         break;
       }
+      case "king": {
+        // 황금왕: 빨간 벨벳 위 금관(두꺼운 띠 + 위아래 진주 줄 + 다섯 끝 진주 + 앞 빨간 보석·옆 파랑/초록 보석) + 짧은 앞머리 + 망토 깃 위에서 끝나는 뒷머리
+        p.add("hair", G.hairTop);
+        // 뒷머리는 망토 깃 위에서 끝낸다(망토를 가리지 않게). 양옆으로 튀어나온 머리 없이 둥글게
+        p.add("hair", hairBack(Math.PI * 0.68));
+        bangs(p, 3);
+        p.add("acc2", G.smoothBall, [0, 0.33, 0], [0, 0, 0], [0.24, 0.16, 0.24], 1.04);
+        p.add("acc", G.crownBand, [0, 0, 0], [0, 0, 0], 1, 1.06);
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2 + Math.PI; // 첫 끝이 얼굴 쪽(-z)
+          const x = Math.sin(a) * 0.245;
+          const z = Math.cos(a) * 0.245;
+          p.add("acc", G.cone, [x, 0.45, z], [0, 0, 0], [0.62, 0.72, 0.62], 1.1);
+          p.add("white", G.ball, [x * 1.02, 0.53, z * 1.02], [0, 0, 0], 0.032, 1.15);
+          // 끝 사이 띠 위 보석: 앞은 크게 빨강, 나머지는 파랑·초록 번갈아
+          const b = a + Math.PI / 5;
+          const gx = Math.sin(a) * 0.272;
+          const gz = Math.cos(a) * 0.272;
+          p.add(i === 0 ? "acc2" : i % 2 ? "gem" : "gem2", G.ball, [gx, 0.33, gz], [0, a, 0], i === 0 ? [0.042, 0.042, 0.02] : [0.03, 0.03, 0.016], 1.15);
+          // 띠 위·아래 진주 줄
+          for (const t of [0, 0.5]) {
+            const c = b + t * ((Math.PI * 2) / 5) - Math.PI / 5;
+            p.add("white", G.ball, [Math.sin(c + 0.31) * 0.268, 0.385, Math.cos(c + 0.31) * 0.268], [0, 0, 0], 0.016);
+            p.add("white", G.ball, [Math.sin(c + 0.31) * 0.27, 0.272, Math.cos(c + 0.31) * 0.27], [0, 0, 0], 0.014);
+          }
+        }
+        // 정수리 금 구슬 + 작은 십자 장식
+        p.add("acc", G.ball, [0, 0.49, 0], [0, 0, 0], 0.04, 1.12);
+        p.add("acc", G.zip, [0, 0.55, 0], [0, 0, 0], [0.7, 0.28, 0.9], 1.12);
+        p.add("acc", G.zip, [0, 0.565, 0], [0, 0, Math.PI / 2], [0.7, 0.18, 0.9], 1.12);
+        break;
+      }
       case "muscle":
         p.add("hair", G.hairTop);
         p.add("hair", hairBack(Math.PI * 0.55));
@@ -982,6 +1049,23 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       p.add("acc2", G.band, [0, 0.275, 0], [Math.PI / 2, 0, 0], [1.04, 1.04, 0.85]);
       p.add("acc", G.ball, [0, 0.275, -0.25], [0, 0, 0], [0.045, 0.034, 0.02], 1.12);
       p.add("acc2", G.zip, [0, 0.38, 0.226], [-0.08, 0, 0], [1.3, 0.8, 1]);
+    }
+    if (extra === "king") {
+      // 금색 상의 + 흰 털 깃(검은 점 무늬) + 앞단 흰 털 + 빨간 허리띠·금 버클 + 등 뒤로 퍼지는 빨간 망토(안감도 빨강)
+      p.add("acc2", G.kingCape, [0, 0, 0], [0, 0, 0], 1, 1.04);
+      p.add("lining", G.kingCapeLining);
+      p.add("white", G.band, [0, 0.535, 0], [Math.PI / 2, 0, 0], [0.98, 0.98, 2.4], 1.08);
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2 + 0.2;
+        p.add("dark", G.ball, [Math.sin(a) * 0.236, 0.54 + (i % 2) * 0.02, Math.cos(a) * 0.236], [0, 0, 0], [0.014, 0.02, 0.01]);
+      }
+      p.add("white", G.zip, [0, 0.37, -0.228], [0.08, 0, 0], [2.6, 0.7, 1], 1.08);
+      for (const y of [0.46, 0.36]) p.add("dark", G.ball, [0, y, -0.238], [0, 0, 0], [0.013, 0.02, 0.01]);
+      p.add("acc2", G.band, [0, 0.235, 0], [Math.PI / 2, 0, 0], [1.03, 1.03, 1.1], 1.06);
+      p.add("acc", G.ball, [0, 0.235, -0.24], [0, 0, 0], [0.05, 0.04, 0.02], 1.15);
+      p.add("acc2", G.ball, [0, 0.235, -0.256], [0, 0, 0], [0.02, 0.018, 0.012]);
+      // 망토를 여미는 금 장식(양 어깨 앞)
+      for (const sd of [-1, 1]) p.add("acc", G.ball, [sd * 0.17, 0.52, -0.1], [0, 0, 0], 0.032, 1.15);
     }
     if (extra === "wizard") {
       // 길게 내려오는 망토 자락 + 금단추 + 등 뒤 별
@@ -1113,6 +1197,25 @@ const FACE = (() => {
     eyes.add("white", G.smallBall, at(0.018 * s, 0.03, 0.017), [0, 0, 0], 0.021);
     eyes.add("white", G.smallBall, at(-0.017 * s, -0.028, 0.017), [0, 0, 0], 0.011);
   }
+  // 금색 눈(황금왕): 금빛 홍채 + 가운데 짙은 눈동자 + 같은 하이라이트
+  const gold = new Parts();
+  for (const s of [-1, 1]) {
+    const e = eyePos(s);
+    const base = new THREE.Matrix4().compose(
+      new THREE.Vector3(e.pos[0], 0, e.pos[2]),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, e.rotY, 0)),
+      new THREE.Vector3(1, 1, 1),
+    );
+    const at = (lx: number, ly: number, lz: number): V3 => {
+      const v = new THREE.Vector3(lx, ly, lz).applyMatrix4(base);
+      return [v.x, v.y, v.z];
+    };
+    gold.add("dark", G.ball, at(0, 0, -0.002), [0, e.rotY, 0], [0.066, 0.086, 0.02]);
+    gold.add("acc", G.ball, at(0, 0, 0.002), [0, e.rotY, 0], [0.058, 0.078, 0.02]);
+    gold.add("dark", G.ball, at(0, -0.006, 0.008), [0, e.rotY, 0], [0.028, 0.04, 0.018]);
+    gold.add("white", G.smallBall, at(0.018 * s, 0.03, 0.019), [0, 0, 0], 0.021);
+    gold.add("white", G.smallBall, at(-0.017 * s, -0.028, 0.019), [0, 0, 0], 0.011);
+  }
   const happy = new Parts();
   for (const s of [-1, 1]) {
     const e = eyePos(s, EYE_Y - 0.01);
@@ -1129,6 +1232,7 @@ const FACE = (() => {
   const dark = { dark: 0x2a1d22, white: 0xffffff };
   return {
     eyes: vc(eyes, dark),
+    goldEyes: vc(gold, { ...dark, acc: 0xf2b417 }),
     happy: vc(happy, dark),
     angry: vc(brows(-0.45, 0.075), dark),
     shock: vc(brows(0.15, 0.11), dark),
@@ -1183,6 +1287,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
           ? 0xff5a5a
         : extra === "thug" || extra === "wizard" || extra === "boss"
           ? 0xffc93c
+        : extra === "king"
+          ? 0xffd23c
           : style === "cap"
             ? CAPS[(seed >> 1) % CAPS.length]
             : TIES[(seed >> 2) % TIES.length],
@@ -1197,6 +1303,14 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   if (!player && look.top === 4) colors.acc2 = 0xfffaf0;
   if (muscle) colors.acc2 = 0x7a40c0;
   if (extra === "wizard") colors.acc2 = 0x4b33b8;
+  if (extra === "king") {
+    colors.acc2 = 0xd8283a;
+    colors.white = 0xfffaf0;
+    colors.dark = 0x1f1a22;
+    colors.gem = 0x3d8bff;
+    colors.gem2 = 0x22c47a;
+    colors.lining = 0xff5a6a;
+  }
   if (extra === "thug") colors.dark = 0x15151c;
   if (extra === "perfect") {
     colors.acc = 0xffc531;
@@ -1312,6 +1426,34 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     armL.add(staff);
   }
 
+  // 황금왕 홀(왼손): 짧은 금 막대를 몸 바깥 앞쪽으로 세워 든다(몸통과 겹치지 않게) + 끝의 빨간 보석·금 받침
+  if (extra === "king") {
+    const gold = toon(0xffc531);
+    const scepter = new THREE.Mesh(G.scepter, gold);
+    scepter.position.set(-0.02, -0.21, -0.04);
+    scepter.rotation.set(-0.55, 0, 0.42);
+    const sl = new THREE.Mesh(G.scepter, outline);
+    sl.scale.set(1.55, 1.03, 1.55);
+    scepter.add(sl);
+    const cup = new THREE.Mesh(G.cone, gold);
+    cup.position.y = 0.33;
+    cup.rotation.x = Math.PI;
+    cup.scale.set(0.55, 0.4, 0.55);
+    scepter.add(cup);
+    const orb = new THREE.Mesh(G.ball, toon(0xff4058, 0x8a1020));
+    orb.position.y = 0.38;
+    orb.scale.setScalar(0.06);
+    const orbLine = new THREE.Mesh(G.ball, outline);
+    orbLine.scale.setScalar(1.18);
+    orb.add(orbLine);
+    scepter.add(orb);
+    const tip = new THREE.Mesh(G.ball, gold);
+    tip.position.y = 0.45;
+    tip.scale.setScalar(0.025);
+    scepter.add(tip);
+    armL.add(scepter);
+  }
+
   // 도깨비 방망이(왼손): 굵은 끝이 어깨 위로 솟게 비스듬히 든다
   if (dk) {
     const club = new THREE.Mesh(G.club, toon(0x7a4626));
@@ -1331,6 +1473,23 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   headPivot.rotation.order = "YXZ"; // 고개를 돌린 뒤 그 방향 기준으로 끄덕인다(옆을 보며 턱을 들 수 있게)
   body.add(headPivot);
   const head = attach(headPivot, headParts(style, soul), colors, outline);
+
+  // 황금왕: 왕관 둘레에서 별빛이 번갈아 반짝인다(tickRig가 깜빡이게 한다)
+  let sparkles: THREE.Sprite[] | undefined;
+  if (extra === "king") {
+    sparkles = [];
+    const spots: V3[] = [[-0.3, 0.52, -0.12], [0.27, 0.6, -0.08], [0.05, 0.7, -0.2], [-0.12, 0.4, -0.3], [0.32, 0.38, 0.1], [-0.22, 0.66, 0.15]];
+    spots.forEach((pos, i) => {
+      const sp = new THREE.Sprite(sparkleMaterial().clone());
+      sp.position.set(...pos);
+      sp.userData.phase = i * 1.7;
+      sp.userData.size = i % 2 ? 0.11 : 0.15;
+      sp.scale.setScalar(0);
+      sp.renderOrder = 6;
+      headPivot.add(sp);
+      sparkles!.push(sp);
+    });
+  }
 
   // 영혼: 머리 위 호롱불(몸 뼈대) + 오른손 호롱불(들여다볼 때만) + 우는 귀신 긴 머리(줄 선 영혼만)
   const extraBones: THREE.Mesh[] = [];
@@ -1360,7 +1519,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   }
 
   // 얼굴
-  const eyes = new THREE.Mesh(FACE.eyes, BASIC_VC);
+  const eyes = new THREE.Mesh(extra === "king" ? FACE.goldEyes : FACE.eyes, BASIC_VC);
   eyes.position.y = EYE_Y;
   const happy = new THREE.Mesh(FACE.happy, BASIC_VC);
   happy.position.y = EYE_Y - 0.01;
@@ -1415,6 +1574,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     detail: [],
     detailOn: true,
     state: { blinkT: 1 + (seed % 37) / 10, blink: 0, expr: "normal", exprT: 0, seed },
+    sparkles,
   };
   root.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -1454,9 +1614,46 @@ export function setExpression(rig: CharacterRig, expr: Expression, sec = 0) {
   f.mouthO.visible = expr === "shock";
 }
 
+let sparkleMat: THREE.SpriteMaterial | null = null;
+/** 네 갈래 별빛(가운데가 밝고 끝이 가늘다). 처음 쓸 때 한 번 그린다 */
+function sparkleMaterial(): THREE.SpriteMaterial {
+  if (sparkleMat) return sparkleMat;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!;
+  const glow = g.createRadialGradient(32, 32, 0, 32, 32, 18);
+  glow.addColorStop(0, "rgba(255,255,240,1)");
+  glow.addColorStop(0.4, "rgba(255,236,150,0.7)");
+  glow.addColorStop(1, "rgba(255,220,100,0)");
+  g.fillStyle = glow;
+  g.fillRect(0, 0, 64, 64);
+  g.fillStyle = "#fffbe6";
+  g.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const r = i % 2 ? 4 : 31;
+    g.lineTo(32 + Math.sin(a) * r, 32 - Math.cos(a) * r);
+  }
+  g.closePath();
+  g.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  sparkleMat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  return sparkleMat;
+}
+
 /** 매 프레임: 눈 깜빡임·표정 복귀 */
 export function tickRig(rig: CharacterRig, dt: number) {
   const st = rig.state;
+  if (rig.sparkles) {
+    // 별빛마다 박자를 엇갈려 잠깐 커졌다 사라진다(빙글 돌며)
+    const t = (rig.sparkT = (rig.sparkT ?? 0) + dt);
+    for (const sp of rig.sparkles) {
+      const k = Math.max(0, Math.sin(t * 2.4 + sp.userData.phase));
+      sp.scale.setScalar(sp.userData.size * k * k * k);
+      sp.material.rotation = t * 1.5 + sp.userData.phase;
+    }
+  }
   if (st.exprT > 0) {
     st.exprT -= dt;
     if (st.exprT <= 0) setExpression(rig, "normal");
@@ -1486,4 +1683,5 @@ export const PLAYER_SKINS: Record<string, PlayerSkin> = {
   // 퍼펙트맨은 헬멧이 얼굴을 덮어 피부가 손에만 보인다: 흰 장갑이 되게 피부색을 흰색으로
   perfect: { id: "perfect", skin: 0xf4f6fa, top: 0xe8323e, bottom: 0xe8323e, hair: 0x151826, shoe: 0xf4f6fa, extra: "perfect" },
   wizard: { id: "wizard", skin: 0xffe4d2, top: 0x6a4be0, bottom: 0x4b33b8, hair: 0x8a5a3c, shoe: 0x3b2a6e, extra: "wizard" },
+  king: { id: "king", skin: 0xffe4d2, top: 0xffc531, bottom: 0xfff3dc, hair: 0x7fd0ff, shoe: 0x8a1f2a, extra: "king" },
 };

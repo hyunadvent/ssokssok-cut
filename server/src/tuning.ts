@@ -37,6 +37,19 @@ export async function latestTuning(env: Env, t: number): Promise<{ v: number; o:
   return { v: latest.v, o: versions.get(latest.v) ?? {} };
 }
 
+/**
+ * 예전 번들(20261217-13 등)이 모르는 항목. 예전 번들은 모르는 항목이 하나라도 있으면 덮어쓰기 전체를 버리고 기본값으로 돌아가므로,
+ * 키 버전(k)을 보내지 않는 요청에는 이 항목을 빼고 내려준다. 새 항목을 tuning.json에 더할 때마다 다음 k로 올리고 여기에 적는다
+ */
+const KEYS_SINCE: Record<string, number> = { retention: 2, goldKing: 2 };
+
+export function forClient(t: { v: number; o: TuningOverrides }, k: string | null): { v: number; o: TuningOverrides } {
+  const kv = Number(k) || 1;
+  const o: TuningOverrides = {};
+  for (const [key, val] of Object.entries(t.o)) if ((KEYS_SINCE[key] ?? 1) <= kv) o[key] = val;
+  return { v: t.v, o };
+}
+
 /** 새 버전을 쓴 뒤 다음 요청이 바로 보도록 */
 export function forgetLatest() {
   latest = null;

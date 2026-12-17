@@ -3,7 +3,7 @@ import { handleAdmin } from "./admin";
 import type { Env } from "./env";
 import { authUser, handleAuth, handleMigrate, handlePlayAuth, handleProfile, handleSync } from "./game";
 import { adminJson, json, preflight } from "./http";
-import { latestTuning } from "./tuning";
+import { forClient, latestTuning } from "./tuning";
 import { now } from "./env";
 
 export default {
@@ -23,7 +23,7 @@ export default {
       if (path === "/v1/auth" && req.method === "POST") return await handleAuth(req, env);
       if (path === "/v1/auth/play" && req.method === "POST") return await handlePlayAuth(req, env);
       // 원격 설정(난이도): 로그인 없이 받는다(사용자 정보가 없는 공통 값)
-      if (path === "/v1/tuning" && req.method === "GET") return json(req, env, await latestTuning(env, now()));
+      if (path === "/v1/tuning" && req.method === "GET") return json(req, env, forClient(await latestTuning(env, now()), url.searchParams.get("k")));
 
       if (path.startsWith("/v1/")) {
         const u = await authUser(req, env);

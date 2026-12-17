@@ -15,6 +15,8 @@ import { type PerkId, perkDef, perkLevel, perkMax } from "../game/perks";
 import { titleFor, underworldTitleFor } from "../state/titles";
 import { STAGES, type StageId } from "../game/stages";
 import { isTutorialOff } from "../state/tutorial";
+import { ALL_CLEAR, bestTargetFor, dayDiff, emptyGoals, freezeReady, goalCoins, goalDone, goalProgress, goalTarget, goalText, goalsFor } from "../state/retention";
+import { todayKst } from "../state/day";
 import stageImgQueue from "../assets/stages/queue.jpg";
 import stageImgUnderworld from "../assets/stages/underworld.jpg";
 
@@ -22,7 +24,26 @@ import stageImgUnderworld from "../assets/stages/underworld.jpg";
 const STAGE_IMG: Record<StageId, string> = { queue: stageImgQueue, underworld: stageImgUnderworld };
 import type { Grant } from "../platform/iap";
 
+/** 지금 보이는 불꽃 숫자: 마지막 출석이 어제·오늘이면 그대로, 하루 빠졌어도 쉬어 가기권이 있으면 그대로, 아니면 0 */
+function liveStreak(): number {
+  const s = profile.streak;
+  if (!s.last) return 0;
+  const d = dayDiff(s.last, todayKst());
+  if (d <= 1) return s.count;
+  if (d === 2 && freezeReady(s, todayKst())) return s.count;
+  return 0;
+}
+
+/** 황금왕 기준 연속 일수(하루라도 빠지면 0) */
+function liveStrict(): number {
+  const s = profile.streak;
+  if (!s.last) return 0;
+  return dayDiff(s.last, todayKst()) <= 1 ? s.strict : 0;
+}
+
 export interface TitleOptions {
+  /** 오늘의 목표 시트를 열 때(분석 로그) */
+  onGoalsOpen?: () => void;
   muted: boolean;
   onToggleMute: () => boolean;
   onStart: () => void;
@@ -718,6 +739,10 @@ export class Ui {
         <div class="top-bar"><button class="icon-btn light" data-mute></button><span class="chip" data-coins></span></div>
         <div class="logo">쏙쏙 새치기</div>
         <div class="tagline">틈을 노려 쏙! 들키면 끝!</div>
+        <div class="ret-row">
+          <button class="ret-chip" type="button" data-streak></button>
+          <button class="ret-chip" type="button" data-goals></button>
+        </div>
         <div class="spacer"></div>
         <div class="card title-card">
           <div class="chars">
@@ -729,6 +754,7 @@ export class Ui {
             <button class="btn gold" data-char-buy></button>
             <button class="btn secondary" data-char-iap></button>
           </div>
+          <button class="streak-lock" type="button" data-char-streak hidden></button>
           <!-- 줄 선택: 모바일에서 카드가 캐릭터를 가려 잠시 숨긴다(저장된 줄로 시작). 다시 쓰려면 style을 지운다 -->
           <div data-theme-picker style="display:none">
           <div class="chars">
@@ -765,7 +791,12 @@ export class Ui {
       const owned = profile.unlocked.includes(c.id);
       $("[data-name]").textContent = c.name;
       $("[data-desc]").textContent = c.ability;
-      $("[data-char-lock]").style.display = owned ? "none" : "";
+      // 출석으로만 여는 캐릭터(황금왕): 사는 버튼 대신 연속 출석 진행을 보여 준다
+      const byStreak = c.unlockBy === "streak";
+      $("[data-char-lock]").style.display = owned || byStreak ? "none" : "";
+      const sl = $<HTMLButtonElement>("[data-char-streak]");
+      sl.hidden = owned || !byStreak;
+      if (byStreak && !owned) sl.innerHTML = `<span class="tf">🔥</span><span>하루도 빠지지 않고 ${TUNING.goldKing.unlockDays}일 출석하면 열려요 · 지금 ${Math.min(liveStrict(), TUNING.goldKing.unlockDays)}일</span>`;
       const cb = $<HTMLButtonElement>("[data-char-buy]");
       cb.textContent = `${fmt(c.price)}코인 해금`;
       cb.disabled = profile.coins < c.price;
@@ -798,6 +829,13 @@ export class Ui {
 
       start.style.display = owned && tOwned ? "" : "none";
       $("[data-coins]").textContent = `${fmt(profile.coins)}코인`;
+      const today = todayKst();
+      const sc = liveStreak();
+      $("[data-streak]").innerHTML = `<span class="tf">🔥</span><span>${sc > 0 ? `${sc}일` : "출석 불꽃"}</span>${profile.streak.last === today ? `<span class="ret-done">오늘 출석</span>` : ""}`;
+      const gIds = goalsFor(today);
+      const gDay = profile.goals.date === today ? profile.goals : null;
+      const gDone = gDay ? gIds.filter((id) => goalDone(id, gDay)).length : 0;
+      $("[data-goals]").innerHTML = `<span class="tf">🎯</span><span>오늘의 목표 ${gDone}/${gIds.length}</span>${chevronRight}`;
       const ttl = titleFor(profile.bestCount).name;
       const uwt = underworldTitleFor(profile.stageBest.underworld ?? 0);
       $("[data-best]").textContent = profile.bestScore > 0 ? `${ttl}${uwt ? ` · ${uwt.name}` : ""} · 최고 ${fmt(profile.bestScore)}점 · ${fmt(profile.bestCount)}명` : "첫 새치기에 도전해 보세요";
@@ -864,6 +902,13 @@ export class Ui {
       this.stageSheet(opts.onSelectStage, render);
     });
     $("[data-rank]").addEventListener("click", opts.onRank);
+    const openGoals = () => {
+      opts.onGoalsOpen?.();
+      this.goalsSheet(render);
+    };
+    $("[data-goals]").addEventListener("click", openGoals);
+    $("[data-streak]").addEventListener("click", openGoals);
+    $("[data-char-streak]").addEventListener("click", openGoals);
     const mute = $<HTMLButtonElement>("[data-mute]");
     const drawMute = (m: boolean) => {
       mute.innerHTML = m ? SPEAKER_OFF : SPEAKER_ON;
@@ -872,6 +917,68 @@ export class Ui {
     drawMute(opts.muted);
     mute.addEventListener("click", () => drawMute(opts.onToggleMute()));
     render();
+  }
+
+  /** 오늘의 목표·출석 불꽃 시트. 보상은 판이 끝날 때 바로 들어온다(받기 버튼 없음) */
+  goalsSheet(onClose: () => void) {
+    const today = todayKst();
+    const g = profile.goals.date === today ? profile.goals : { ...emptyGoals(), date: today, bestTarget: bestTargetFor(profile.bestCount) };
+    const ids = goalsFor(today);
+    const tiers = ["쉬움", "보통", "어려움"];
+    const rows = ids
+      .map((id, i) => {
+        const t = goalTarget(id, g);
+        const p = Math.min(goalProgress(id, g), t);
+        const done = goalDone(id, g);
+        const got = g.claimed.includes(i);
+        return `<li class="goal-item${done ? " done" : ""}">
+          <div class="goal-top"><span class="goal-tier">${tiers[i]}</span><b>${goalText(id, t)}</b><span class="goal-coin">${got ? "받음" : `+${fmt(goalCoins(i))}`}</span></div>
+          <div class="goal-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${t}" aria-valuenow="${p}"><div style="width:${Math.round((p / t) * 100)}%"></div></div>
+          <span class="goal-num">${fmt(p)} / ${fmt(t)}</span>
+        </li>`;
+      })
+      .join("");
+    const all = g.claimed.includes(ALL_CLEAR);
+    const s = profile.streak;
+    const live = liveStreak();
+    const checked = s.last === today;
+    // 출석 보상표(주기): 이번 주기에 받은 날은 채우고, 다음에 받을 날은 테두리
+    const cycle = TUNING.retention.streakCoins.length;
+    const doneN = checked ? ((s.count - 1) % cycle) + 1 : live % cycle;
+    const nextN = doneN < cycle ? doneN + 1 : 0;
+    const dots = TUNING.retention.streakCoins
+      .map((c, i) => {
+        const n = i + 1;
+        const cls = n <= doneN ? "on" : n === nextN ? "next" : "";
+        return `<li class="streak-day ${cls}"><span>${n}일</span><b>${fmt(c)}</b></li>`;
+      })
+      .join("");
+    const kingDays = TUNING.goldKing.unlockDays;
+    const kingOwned = profile.unlocked.includes("king");
+    const strict = liveStrict();
+    const freezeNote = s.last ? (freezeReady(s, today) ? "쉬어 가기권이 있어요. 하루 빠져도 불꽃이 이어져요." : `쉬어 가기권은 ${TUNING.retention.freezeEveryDays - dayDiff(s.freezeAt, today)}일 뒤에 다시 생겨요.`) : "하루 빠져도 불꽃이 이어지는 쉬어 가기권이 있어요.";
+    const el = h(`
+      <div class="sheet-wrap">
+        <div class="sheet rules goals-sheet" role="dialog" aria-labelledby="goals-title">
+          <h2 class="rules-title" id="goals-title">오늘의 목표</h2>
+          <ul class="goal-list">${rows}</ul>
+          <p class="goal-all${all ? " done" : ""}">${all ? "셋 다 해서 보너스를 받았어요" : `셋 다 하면 보너스 <b>+${fmt(goalCoins(ALL_CLEAR))}</b>`}</p>
+          <h2 class="rules-title streak-title"><span class="tf">🔥</span> 출석 불꽃 ${live > 0 ? `${live}일` : ""}</h2>
+          <p class="streak-desc">${checked ? "오늘 출석했어요. 내일 한 판 하면 이어져요." : "오늘 한 판 하면 출석이에요."}</p>
+          <ol class="streak-days">${dots}</ol>
+          <p class="streak-desc">${freezeNote}</p>
+          <div class="king-card${kingOwned ? " owned" : ""}">
+            <b>황금왕</b>
+            <span>${kingOwned ? "얻었어요! 처음 화면에서 캐릭터를 골라 보세요." : `하루도 빠지지 않고 ${kingDays}일 출석하면 열려요 · ${Math.min(strict, kingDays)}/${kingDays}일`}</span>
+          </div>
+          <button class="btn" data-close>닫기</button>
+        </div>
+      </div>`);
+    el.querySelector("[data-close]")!.addEventListener("click", () => {
+      el.remove();
+      onClose();
+    });
+    this.root.append(el);
   }
 
   /** 스테이지 선택 화면: 해금한 스테이지 카드(그림·이름·최고 기록). 고르면 바로 그 세계가 되고, '처음으로'로 처음 메뉴에 돌아간다 */
@@ -951,6 +1058,10 @@ export class Ui {
     onDouble: () => Promise<boolean>;
     /** 칭호 효과로 더 받은 코인(꿈나무면 null) */
     titleBonus: { name: string; pct: number; coins: number } | null;
+    /** 이번 판으로 받은 출석·목표 보상 */
+    rewards: { label: string; coins: number; kind: "streak" | "goal" | "king" }[];
+    /** 오늘의 목표 진행 한 줄(없으면 빈 문자열) */
+    goalLine: string;
     summary: string;
     perfects: number;
     title: string;
@@ -979,6 +1090,8 @@ export class Ui {
             <div class="stat"><b data-coins></b><span>받은 코인</span>${opts.titleBonus && opts.titleBonus.coins > 0 ? `<em class="stat-bonus">칭호 보너스 +${fmt(opts.titleBonus.coins)}</em>` : ""}${opts.stolen > 0 ? `<em class="stat-bonus stolen">소매치기 -${fmt(opts.stolen)}</em>` : ""}</div>
           </div>
           ${opts.titleBonus ? '<div class="title-bonus" data-tb></div>' : ""}
+          ${opts.rewards.length ? '<ul class="reward-list" data-rw></ul>' : ""}
+          ${opts.goalLine ? '<p class="goal-line" data-gl></p>' : ""}
           <div class="summary" data-sum></div>
           ${opts.canDouble ? '<button class="btn gold" data-double>광고 보고 코인 2배 받기</button><div class="ad-note" data-double-note></div>' : ""}
           <button class="btn ${opts.canDouble ? "secondary" : ""}" data-retry>다시 하기</button>
@@ -1011,6 +1124,17 @@ export class Ui {
       tb.querySelector("b")!.textContent = b.name;
     }
     el.querySelector("[data-sum]")!.textContent = opts.summary;
+    const rw = el.querySelector("[data-rw]");
+    if (rw)
+      for (const r of opts.rewards) {
+        const li = document.createElement("li");
+        li.className = `reward ${r.kind}`;
+        li.innerHTML = `<span class="tf">${r.kind === "streak" ? "🔥" : r.kind === "king" ? "👑" : "🎯"}</span><span class="reward-t"></span>${r.coins > 0 ? `<b>+${fmt(r.coins)}</b>` : ""}`;
+        li.querySelector(".reward-t")!.textContent = r.label;
+        rw.append(li);
+      }
+    const gl = el.querySelector("[data-gl]");
+    if (gl) gl.textContent = opts.goalLine;
     const dbl = el.querySelector<HTMLButtonElement>("[data-double]");
     if (dbl) {
       const note = el.querySelector("[data-double-note]")!;

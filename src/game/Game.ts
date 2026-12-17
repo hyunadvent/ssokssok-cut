@@ -148,6 +148,10 @@ export interface GameOptions {
   bossShove?: boolean;
   /** 퍼펙트맨: Perfect perfectManStreak(4, 콤보 달인 특전이면 3)번 연속마다 perfectManRushSec(2)초 황금 질주 */
   perfectRush?: boolean;
+  /** 점수 배율(황금왕: 1.2). 판정·인원에는 영향 없음 */
+  scoreMult?: number;
+  /** 황금 티켓 질주·콤보 질주에 더하는 초(황금왕) */
+  kingRushSec?: number;
   /** 시작 스테이지(기본 queue) */
   stage?: StageId;
   /** 튜토리얼이 켜진 스테이지(저승: 처음 tutorialCuts번의 틈을 보통·귀신 번갈아 낸다) */
@@ -295,6 +299,8 @@ export class Game {
       skill: opts.skill ?? null,
       bossShove: opts.bossShove ?? false,
       perfectRush: opts.perfectRush ?? false,
+      scoreMult: opts.scoreMult ?? 1,
+      kingRushSec: opts.kingRushSec ?? 0,
       stage: opts.stage ?? "queue",
       tutorialStages: opts.tutorialStages ?? [],
     };
@@ -678,7 +684,7 @@ export class Game {
       this.maxStreak = Math.max(this.maxStreak, this.perfectStreak);
       this.mult = comboMultiplier(this.perfectStreak);
     }
-    const gained = n * this.mult;
+    const gained = n * this.mult * this.opts.scoreMult;
     this.score += gained;
     this.count += n;
     this.stageCount += n;
@@ -725,7 +731,7 @@ export class Game {
     this.perfects++;
     this.maxStreak = Math.max(this.maxStreak, this.perfectStreak);
     this.mult = comboMultiplier(this.perfectStreak);
-    const gained = n * this.mult;
+    const gained = n * this.mult * this.opts.scoreMult;
     this.score += gained;
     this.count += n;
     this.stageCount += n;
@@ -835,7 +841,7 @@ export class Game {
     // 아슬아슬: 고개 돌리는 중에 들어갔거나 눈치 바가 거의 찬 채로 성공
     const nearMiss = !pardon && (turning || (this.nunchiActive && this.nunchi >= TUNING.nearMissNunchi));
     if (nearMiss) this.nearMisses++;
-    const gained = n * this.mult + (nearMiss ? TUNING.nearMissBonus : 0);
+    const gained = (n * this.mult + (nearMiss ? TUNING.nearMissBonus : 0)) * this.opts.scoreMult;
     this.score += gained;
     this.count += n;
     this.stageCount += n;
@@ -941,7 +947,8 @@ export class Game {
 
   /** base: 질주 기본 시간(초). 근육맨 등 질주 보너스 비율은 여기서 한 번에 붙인다 */
   private startRush(base: number = TUNING.ticketRushSec, kind: RushKind = "golden") {
-    this.beginRush(Math.round((base + this.perkValue("stamina")) * (1 + this.opts.rushBonusRatio) * 100) / 100, kind);
+    const king = kind === "golden" || kind === "combo" ? this.opts.kingRushSec : 0;
+    this.beginRush(Math.round((base + this.perkValue("stamina") + king) * (1 + this.opts.rushBonusRatio) * 100) / 100, kind);
   }
 
   /** 정해진 길이로 질주를 시작한다(보너스를 더 붙이지 않는다) */
@@ -969,7 +976,7 @@ export class Game {
     this.stageCount += 1;
     this.lineCount += 1;
     this.rushCount += 1;
-    this.score += this.rushPoints;
+    this.score += this.rushPoints * this.opts.scoreMult;
     this.fillAhead();
     this.emit({ type: "rushBlast", person: per, side, fromSlot: p, toSlot: q });
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme(); // 질주는 끊지 않고 이어 간다
@@ -1204,7 +1211,7 @@ export class Game {
   isScorePlausible(): boolean {
     const normal = this.count - this.rushCount;
     if (this.playTime < 1) return this.count <= 3;
-    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= rushAllowance(this.linesCleared, this.perfects, this.rainbowRushes, this.perks, this.opts.perfectRush);
+    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= rushAllowance(this.linesCleared, this.perfects, this.rainbowRushes, this.perks, this.opts.perfectRush, this.opts.kingRushSec);
   }
 
   // ───────────────────────── 매 프레임 ─────────────────────────

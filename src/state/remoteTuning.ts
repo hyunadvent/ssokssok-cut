@@ -10,6 +10,8 @@ import { loadJSON, saveJSON } from "../platform/sdk";
 const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) ?? "").replace(/\/$/, "");
 const KEY = "ssokssok.tuning.v1";
 const TIMEOUT_MS = 4000;
+/** 이 번들이 아는 튜닝 항목 판(서버 tuning.ts의 KEYS_SINCE). 2: retention·goldKing */
+const TUNING_KEYS = 2;
 
 interface Remote {
   v: number;
@@ -33,7 +35,7 @@ export async function fetchRemoteTuning() {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${API_BASE}/v1/tuning`, { signal: ctl.signal });
+    const res = await fetch(`${API_BASE}/v1/tuning?k=${TUNING_KEYS}`, { signal: ctl.signal });
     if (!res.ok) return;
     const data: unknown = await res.json();
     if (!isRemote(data)) return;
