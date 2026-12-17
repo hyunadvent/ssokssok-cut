@@ -944,10 +944,9 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
       case "king": {
         // 황금왕: 빨간 벨벳 위 금관(두꺼운 띠 + 위아래 진주 줄 + 다섯 끝 진주 + 앞 빨간 보석·옆 파랑/초록 보석) + 짧은 앞머리 + 망토 깃 위에서 끝나는 뒷머리
         p.add("hair", G.hairTop);
-        // 뒷머리는 망토 깃 위에서 끝낸다(망토를 가리지 않게). 귀 뒤 옆머리만 조금 길게
+        // 뒷머리는 망토 깃 위에서 끝낸다(망토를 가리지 않게). 양옆으로 튀어나온 머리 없이 둥글게
         p.add("hair", hairBack(Math.PI * 0.68));
         bangs(p, 3);
-        for (const sd of [-1, 1]) p.add("hair", G.ball, [sd * 0.28, -0.14, 0.1], [0, 0, sd * 0.1], [0.08, 0.15, 0.11], 1.12);
         p.add("acc2", G.smoothBall, [0, 0.33, 0], [0, 0, 0], [0.24, 0.16, 0.24], 1.04);
         p.add("acc", G.crownBand, [0, 0, 0], [0, 0, 0], 1, 1.06);
         for (let i = 0; i < 5; i++) {
