@@ -19,7 +19,7 @@
 | D1·D7 | `dashboard_retention` |
 | 출석 참여율 | `streak_checkin` 사용자 수 ÷ DAU, `streak` 분포 |
 | 목표 참여율 | `goal_complete` 사용자 수 ÷ DAU, `goal`·`tier`별 달성률, `goal_all_clear` 비율 |
-| 목표 시트를 보는지 | `goal_sheet_open` |
+| 목표·출석 시트를 보는지 | `goal_sheet_open`, `streak_sheet_open` |
 | 황금왕 해금 | `character_unlock`(`via: "streak"`) |
 
 ## 분석 이벤트 (`track`, 토스 분석 로그)
@@ -32,7 +32,8 @@
 | `goal_complete` | 목표 하나를 달성해 보상을 받았을 때 | `goal`(`runs`·`cuts`·`perfects`·`rush`·`best`·`rainbow`·`lines`), `tier`(0 쉬움·1 보통·2 어려움), `target`, `coins` |
 | `goal_all_clear` | 셋 다 해 보너스를 받았을 때 | `coins` |
 | `reward_claim` | 출석·목표 보상이 들어올 때마다 | `kind`(`streak`·`goal`·`allClear`), `goal`(목표일 때), `coins` |
-| `goal_sheet_open` | 처음 화면에서 목표·출석 시트를 열 때 | `streak` |
+| `goal_sheet_open` | 처음 화면에서 오늘의 목표 시트를 열 때 | `streak` |
+| `streak_sheet_open` | 처음 화면의 출석 칩이나 황금왕 잠금 버튼으로 출석 시트를 열 때 | `streak` |
 | `character_unlock` | 캐릭터 해금(기존 이벤트) | `id`, `via`(`coin`·`streak`) |
 
 - 보상 수령은 기기에서 바로 남긴다. 서버가 날짜 문제 등으로 거절하면 콘솔 숫자가 실제 지급보다 조금 많을 수 있다. 실제 지급은 서버 코인 장부(사유 `checkin`·`goalClaim`)에 있다.

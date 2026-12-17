@@ -556,7 +556,7 @@ function showTitle() {
   ui.hideBanner();
   preloadAd(AD_IDS.rewardedItem);
   ui.title({
-    onGoalsOpen: () => track("goal_sheet_open", { streak: profile.streak.count }),
+    onGoalsOpen: (view) => track(view === "streak" ? "streak_sheet_open" : "goal_sheet_open", { streak: profile.streak.count }),
     muted: isMuted(),
     onToggleMute: () => {
       setMuted(!isMuted());

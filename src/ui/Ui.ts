@@ -49,7 +49,7 @@ function liveStrict(): number {
 
 export interface TitleOptions {
   /** 오늘의 목표 시트를 열 때(분석 로그) */
-  onGoalsOpen?: () => void;
+  onGoalsOpen?: (view: "goals" | "streak") => void;
   muted: boolean;
   onToggleMute: () => boolean;
   onStart: () => void;
@@ -906,13 +906,13 @@ export class Ui {
       this.stageSheet(opts.onSelectStage, render);
     });
     $("[data-rank]").addEventListener("click", opts.onRank);
-    const openGoals = () => {
-      opts.onGoalsOpen?.();
-      this.goalsSheet(render);
+    const openSheet = (view: "goals" | "streak") => () => {
+      opts.onGoalsOpen?.(view);
+      this.goalsSheet(render, view);
     };
-    $("[data-goals]").addEventListener("click", openGoals);
-    $("[data-streak]").addEventListener("click", openGoals);
-    $("[data-char-streak]").addEventListener("click", openGoals);
+    $("[data-goals]").addEventListener("click", openSheet("goals"));
+    $("[data-streak]").addEventListener("click", openSheet("streak"));
+    $("[data-char-streak]").addEventListener("click", openSheet("streak"));
     const mute = $<HTMLButtonElement>("[data-mute]");
     const drawMute = (m: boolean) => {
       mute.innerHTML = m ? SPEAKER_OFF : SPEAKER_ON;
@@ -923,8 +923,8 @@ export class Ui {
     render();
   }
 
-  /** 오늘의 목표·출석 불꽃 시트. 보상은 판이 끝날 때 바로 들어온다(받기 버튼 없음) */
-  goalsSheet(onClose: () => void) {
+  /** 오늘의 목표 시트(view="goals") 또는 출석 불꽃 시트(view="streak"). 보상은 판이 끝날 때 바로 들어온다(받기 버튼 없음) */
+  goalsSheet(onClose: () => void, view: "goals" | "streak" = "goals") {
     const today = todayKst();
     const g = profile.goals.date === today ? profile.goals : { ...emptyGoals(), date: today, bestTarget: bestTargetFor(profile.bestCount) };
     const ids = goalsFor(today);
@@ -969,6 +969,7 @@ export class Ui {
     const el = h(`
       <div class="sheet-wrap">
         <div class="sheet rules goals-sheet" role="dialog" aria-labelledby="goals-title">
+${view === "goals" ? `
           <div class="gs-head">
             <span class="gs-badge tf" aria-hidden="true">🎯</span>
             <h2 class="gs-title" id="goals-title">오늘의 목표</h2>
@@ -976,13 +977,16 @@ export class Ui {
           </div>
           <ul class="goal-list">${rows}</ul>
           <p class="goal-all${all ? " done" : ""}"><span class="tf" aria-hidden="true">🎁</span>${all ? "셋 다 해서 보너스를 받았어요" : `<span>셋 다 하면 보너스</span><span class="goal-coin"><i class="coin-dot"></i>+${fmt(goalCoins(ALL_CLEAR))}</span>`}</p>
+` : `
+          <div class="gs-head">
+            <span class="gs-badge tf" aria-hidden="true">🔥</span>
+            <h2 class="gs-title" id="goals-title">출석 불꽃</h2>
+            ${live > 0 ? `<span class="gs-count">${live}일</span>` : ""}
+          </div>
           <section class="streak-card">
             <div class="streak-head">
               <span class="streak-flame tf" aria-hidden="true">🔥</span>
-              <div>
-                <h2 class="streak-title">출석 불꽃${live > 0 ? ` <em>${live}일</em>` : ""}</h2>
-                <p class="streak-desc">${checked ? "오늘 출석했어요. 내일 한 판 하면 이어져요." : "오늘 한 판 하면 출석이에요."}</p>
-              </div>
+              <p class="streak-desc">${checked ? "오늘 출석했어요. 내일 한 판 하면 이어져요." : "오늘 한 판 하면 출석이에요."}</p>
             </div>
             <ol class="streak-days">${dots}</ol>
             <p class="streak-freeze"><span class="tf" aria-hidden="true">🧊</span><span>${freezeNote}</span></p>
@@ -995,6 +999,7 @@ export class Ui {
               ${kingOwned ? "" : `<span class="king-pips" aria-label="${Math.min(strict, kingDays)}/${kingDays}일">${Array.from({ length: kingDays }, (_, i) => `<i class="${i < Math.min(strict, kingDays) ? "on" : ""}"></i>`).join("")}<em>${Math.min(strict, kingDays)}/${kingDays}일</em></span>`}
             </div>
           </div>
+`}
           <button class="btn" data-close>닫기</button>
         </div>
       </div>`);
