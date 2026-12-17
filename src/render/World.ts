@@ -2484,7 +2484,7 @@ export class World {
     while (this.crowd.length < want) {
       const i = this.crowd.length;
       const look = {
-        hair: (i * 5) % 12,
+        hair: (i * 5) % 10,
         top: (i * 3) % 10,
         bottom: i % 4,
         skin: (i * 2) % 5,

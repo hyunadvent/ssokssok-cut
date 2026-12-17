@@ -510,15 +510,6 @@ function cached(key: string, make: (p: Parts) => void): Map<Slot, THREE.BufferGe
   return built;
 }
 
-const tmpQ = new THREE.Quaternion();
-const tmpE = new THREE.Euler();
-const UP = new THREE.Vector3(0, 1, 0);
-/** +y가 n 방향을 보게 하는 회전(오일러) */
-function alignY(n: THREE.Vector3): V3 {
-  tmpE.setFromQuaternion(tmpQ.setFromUnitVectors(UP, n.clone().normalize()));
-  return [tmpE.x, tmpE.y, tmpE.z];
-}
-
 /** 머리 표면 위 한 점(yaw: 정면 0, +면 +x쪽). 표면에 붙이는 파츠 배치용 */
 function onHead(yaw: number, y: number, r = HEAD_R): { pos: V3; rotY: number } {
   const h = Math.sqrt(Math.max(0, r * r - y * y));
@@ -864,7 +855,7 @@ function shineArc(r: number, y: number): THREE.BufferGeometry {
 }
 
 /** 영혼 머리띠·삼각건을 두를 수 있는 머리 모양(모자·후드·헬멧은 빼고) */
-const SOUL_BAND = new Set(["bob", "long", "short", "bun", "twin", "pony", "spiky", "curly", "side", "buzz", "muscle", "thug"]);
+const SOUL_BAND = new Set(["bob", "long", "short", "bun", "twin", "pony", "side", "buzz", "muscle", "thug"]);
 
 /** 머리 파츠(모양 키별 캐시). soul이면 흰 머리띠와 이마 삼각건을 두른다 */
 function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry> {
@@ -940,34 +931,6 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
         p.add("hair", G.ball, [0, 0.02, 0.425], [0.4, 0, 0], [0.105, 0.19, 0.1], 1);
         p.add("hair", G.ball, [0, -0.17, 0.45], [0.15, 0, 0], [0.075, 0.13, 0.075], 1);
         break;
-      case "spiky": {
-        // 삐죽 머리: 정수리와 뒤통수에서 바깥으로 뻗은 뾰족한 머리 뭉치
-        p.add("hair", G.hairTop, [0, 0, 0], [0, 0, 0], 1, 1);
-        p.add("hair", hairBack(Math.PI * 0.6), [0, 0, 0], [0, 0, 0], 1, 1);
-        bangs(p, 4);
-        // 위·뒤에서 내려다보는 카메라에 뾰족하게 읽히도록 정수리와 뒤통수 쪽에 더 많이, 더 길게 세운다
-        for (const [yaw, el, sc] of [
-          [0, 1.2, 1.1], [-0.8, 1.0, 1.05], [0.8, 1.0, 1.05], [-1.7, 0.95, 1.1], [1.7, 0.95, 1.1], [-2.5, 0.85, 1.1], [2.5, 0.85, 1.1], [3.14, 0.95, 1.15],
-          [3.14, 0.45, 1.0], [-2.2, 0.4, 0.95], [2.2, 0.4, 0.95], [-0.35, 0.72, 0.85], [0.35, 0.72, 0.85],
-        ] as const) {
-          const n = new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), -Math.cos(yaw) * Math.cos(el));
-          p.add("hair", G.cone, [n.x * 0.37, n.y * 0.37, n.z * 0.37], alignY(n), [1.05 * sc, 1.35 * sc, 0.9 * sc], 1);
-        }
-        break;
-      }
-      case "curly": {
-        // 뽀글 파마: 머리 위를 작은 곱슬 뭉치가 빙 둘러 덮는다
-        p.add("hair", G.hairTop, [0, 0.01, 0], [0, 0, 0], 1.02, 1);
-        p.add("hair", hairBack(Math.PI * 0.66), [0, 0, 0], [0, 0, 0], 1.02, 1);
-        for (const [yaw, el, r] of [
-          [0, 1.4, 0.11], [-0.6, 1.0, 0.1], [0.6, 1.0, 0.1], [-1.5, 0.95, 0.1], [1.5, 0.95, 0.1], [-2.3, 0.85, 0.1], [2.3, 0.85, 0.1], [3.14, 0.9, 0.11],
-          [-2.7, 0.35, 0.1], [2.7, 0.35, 0.1], [3.14, 0.2, 0.1], [-1.9, 0.3, 0.095], [1.9, 0.3, 0.095], [-0.45, 0.55, 0.085], [0.45, 0.55, 0.085], [0, 0.62, 0.08],
-        ] as const) {
-          const n = new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), -Math.cos(yaw) * Math.cos(el));
-          p.add("hair", G.ball, [n.x * 0.34, n.y * 0.34, n.z * 0.34], [0, 0, 0], r, 1);
-        }
-        break;
-      }
       case "side": {
         // 옆가르마: 한쪽으로 크게 쓸어넘긴 앞머리 + 짧은 옆머리
         p.add("hair", G.hairTop, [0, 0, 0], [0, 0, 0], 1, 1);
@@ -1482,8 +1445,8 @@ const FACE = (() => {
   };
 })();
 
-/** 줄 선 사람 머리 모양 12가지 */
-const HAIR_STYLES = ["bob", "long", "short", "cap", "bun", "twin", "pony", "spiky", "curly", "side", "beanie", "buzz"];
+/** 줄 선 사람 머리 모양 10가지 */
+const HAIR_STYLES = ["bob", "long", "short", "cap", "bun", "twin", "pony", "side", "beanie", "buzz"];
 
 export interface BuildOpts {
   angry?: boolean;

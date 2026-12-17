@@ -28,7 +28,7 @@ export type GapKind = "normal" | "ghost" | "dokkaebi";
 export type CenterResult = "ignored" | "buffered" | "rush" | "slide" | "shove" | "caught";
 
 export interface Look {
-  hair: number; // 0..11
+  hair: number; // 0..9
   top: number; // 0..9
   bottom: number; // 0..3
   skin: number; // 0..4
@@ -405,7 +405,7 @@ export class Game {
     // 조합 규칙: 바로 옆 사람과 머리모양·상의색이 둘 다 같지 않게
     do {
       look = {
-        hair: r.int(0, 11),
+        hair: r.int(0, 9),
         top: r.int(0, 9),
         bottom: r.int(0, 3),
         skin: r.int(0, 4),
