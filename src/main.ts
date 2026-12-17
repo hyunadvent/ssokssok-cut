@@ -874,7 +874,7 @@ ${path}` : summaryText();
     summary,
     perfects: game.perfects,
     title: ttl,
-    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 최고 기록 ${nt.left}명 남았어요` : "최고 칭호를 얻었어요",
+    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 ${nt.left}명` : "최고 칭호를 얻었어요",
     onRetry: async () => {
       if (!profile.adFree && profile.runs % INTERSTITIAL_EVERY === 0 && isAdReady(AD_IDS.interstitial)) {
         pauseForAd(true);
