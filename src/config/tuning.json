@@ -83,7 +83,7 @@
   "perfectManRushSec": 2.0,
   "perfectManMaxBlast": 80,
   "ticketFirst": 40,
-  "ticketGap": [70, 80],
+  "ticketGap": [100, 110],
   "ticketRushSec": 5.0,
   "$rainbow": "무지개 티켓: 판정자가 폰을 보는 초록 틈이 생길 때 rainbowTicketChance 확률로 왼쪽·오른쪽 중 한쪽에 놓인다. 그쪽으로 들어가면 1장. rainbowTicketNeed장을 모으면 rainbowRushSec초 무지개 질주(황금 질주와 같고, 1명당 점수 rainbowRushPointMult배). rainbowRushMaxBlast는 서버 검증에서 무지개 질주 1번에 인정하는 최대 인원",
   "rainbowTicketChance": 0.15,
