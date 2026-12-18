@@ -441,6 +441,17 @@ body {
   line-height: 1.5;
 }
 
+/* 염라대왕 말풍선(.bubble.me 모양에 붉은 색) */
+.bubble.me.king {
+  border-color: #c8322a;
+}
+.bubble.me.king::after {
+  border-top-color: #c8322a;
+}
+.bubble.me.king .who {
+  background: #c8322a;
+}
+
 .bubble::after {
   content: "";
   position: absolute;
@@ -1624,6 +1635,21 @@ body {
   box-shadow: 0 4px 0 #0d2a33, 0 0 34px rgba(150, 255, 225, 1);
   animation: skillBtnIn 0.25s ease-out, skillBtnPulse 0.6s ease-in-out infinite;
 }
+/* 지구 탈출: 끼어든 새치기 NPC 날리기 버튼(주황으로 빛난다) */
+.skill-btn.center.fling.hot {
+  border-color: #ffb43c;
+  background: radial-gradient(circle at 50% 32%, #ffffff, #ffd08a 55%, #ff7a3d);
+  color: #3a1a0a;
+  box-shadow: 0 4px 0 #3a1a0a, 0 0 34px rgba(255, 150, 60, 1);
+}
+/* 지구 탈출 안내 카드: 경보 주황 테두리 */
+/* 새치기꾼 멈춤: 가운데 '날리기' 버튼 위로 카드를 올린다 */
+.tutorial.uw.esc.cut {
+  bottom: calc(max(var(--sa-bottom), 34px) + 128px);
+}
+.tutorial.uw.esc {
+  background: rgba(255, 244, 232, 0.95);
+}
 .center-cue {
   position: absolute;
   left: 50%;
@@ -2279,6 +2305,10 @@ body {
   word-break: keep-all;
   pointer-events: none;
   animation: stageTitle 4s ease-out forwards;
+}
+/* 지구 탈출 첫 장면: 위쪽 우주선을 가리지 않게 아래쪽에 */
+.stage-title.low {
+  top: 66%;
 }
 .stage-title b {
   font-size: 24px;
@@ -3046,4 +3076,24 @@ body {
 .result-card .result-body {
   flex: 1 1 auto;
   min-height: 120px;
+}
+
+/* 아직 안 연 스테이지: 보이지만 고를 수 없다(흐리게 + 자물쇠) */
+.stage-card.locked {
+  cursor: not-allowed;
+  filter: grayscale(0.9);
+  opacity: 0.55;
+}
+.stage-card .stage-lock {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
 }

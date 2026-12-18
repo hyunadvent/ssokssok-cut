@@ -29,7 +29,16 @@ export function unlockAudio() {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     if (wantTitle) bgm.playTitle(); // 처음 화면에서 첫 터치로 오디오가 열렸다
   }
-  if (ctx.state === "suspended" && !document.hidden) void ctx.resume();
+  if (ctx.state !== "running" && !document.hidden) {
+    // iOS 웹뷰는 손을 뗄 때(touchend·click)의 resume만 받아 준다: 무음 한 조각을 같이 재생해 확실히 연다
+    const s = ctx.createBufferSource();
+    s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    s.connect(ctx.destination);
+    s.start(0);
+    void ctx.resume().then(() => {
+      if (wantTitle && !titleSong) bgm.playTitle();
+    });
+  }
 }
 
 export function setAudioPaused(paused: boolean) {
@@ -167,6 +176,8 @@ interface Song {
   lead: OscillatorType;
   leadVol: number;
   rush: boolean;
+  /** 리듬 모양: 기본(우드블록 걸음) · 저승(목탁·풍경) · 탈출(쿵쿵 달리는 북) */
+  drums?: "main" | "temple" | "drive";
 }
 
 const C = [48, 52, 55], Am = [45, 48, 52], F = [41, 45, 48], G = [43, 47, 50], Dm = [38, 41, 45], Em = [40, 43, 47];
@@ -220,6 +231,54 @@ const RUSH: Song = {
   bass: [[0, 0], [2, 12], [4, 0], [6, 12], [8, 0], [10, 12], [12, 0], [14, 12]],
 };
 
+/** 저승 줄: 가단조로 살금살금 걷는 으스스·귀여운 곡. 목탁과 풍경 소리 */
+const Am_ = [45, 48, 52], E_ = [40, 44, 47], F_ = [41, 45, 48], G_ = [43, 47, 50], Dm_ = [38, 41, 45];
+const UNDERWORLD: Song = {
+  bpm: 112,
+  lead: "sine",
+  leadVol: 0.24,
+  rush: false,
+  drums: "temple",
+  chords: [[Am_], [F_], [G_], [E_], [Am_], [Dm_], [F_, G_], [E_, Am_]],
+  melody: [
+    [[0, 76], [2, 74], [4, 72], [6, 74], [8, 76, 4], [12, 81, 4]],
+    [[0, 79], [2, 77], [4, 76, 4], [8, 72, 4], [12, 74, 4]],
+    [[0, 74], [2, 76], [4, 79, 4], [8, 76], [10, 74], [12, 71, 4]],
+    [[0, 76, 6], [8, 80], [10, 76], [12, 71, 4]],
+    [[0, 81], [2, 79], [4, 76], [6, 79], [8, 81, 4], [12, 84, 4]],
+    [[0, 81], [2, 77], [4, 74], [6, 77], [8, 81, 4], [12, 77, 4]],
+    [[0, 77], [2, 76], [4, 74], [6, 72], [8, 74], [10, 76], [12, 79, 4]],
+    [[0, 80, 4], [4, 76], [6, 71], [8, 69, 8]],
+  ],
+  // 느린 근음-5도: 망자들이 줄지어 둥실둥실 걷는 느낌
+  bass: [[0, 0], [6, 7], [8, 0], [14, 7]],
+};
+
+/** 지구 탈출 줄: 라단조로 쫓기듯 달리는 급박한 곡. 8분 옥타브 베이스와 쿵쿵 북 */
+const Dm2 = [38, 41, 45], Bb2 = [34, 38, 41], C2 = [36, 40, 43], A2 = [33, 37, 40];
+const ESCAPE: Song = {
+  bpm: 136,
+  lead: "square",
+  leadVol: 0.08,
+  rush: false,
+  drums: "drive",
+  chords: [[Dm2], [Bb2], [C2], [A2], [Dm2], [Bb2], [C2], [A2]],
+  melody: [
+    [[0, 74], [2, 77], [4, 81], [6, 77], [8, 74], [10, 77], [12, 81], [14, 86]],
+    [[0, 82, 4], [4, 81], [6, 77], [8, 74, 4], [12, 77, 4]],
+    [[0, 76], [2, 79], [4, 84], [6, 79], [8, 76], [10, 79], [12, 84], [14, 88]],
+    [[0, 85, 4], [4, 81], [6, 76], [8, 73, 4], [12, 76], [14, 81]],
+    [[0, 86, 4], [4, 84], [6, 81], [8, 77], [10, 81], [12, 86, 4]],
+    [[0, 82], [2, 86], [4, 89, 4], [8, 86], [10, 82], [12, 77, 4]],
+    [[0, 84], [2, 79], [4, 76], [6, 79], [8, 84], [10, 88], [12, 91, 4]],
+    [[0, 88, 4], [4, 85], [6, 81], [8, 76], [10, 73], [12, 74, 4]],
+  ],
+  bass: [[0, 0], [2, 12], [4, 0], [6, 12], [8, 0], [10, 12], [12, 0], [14, 12]],
+};
+
+/** 스테이지별 게임 곡 */
+const STAGE_SONGS: Record<string, Song> = { queue: MAIN, underworld: UNDERWORLD, escape: ESCAPE };
+
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 let bgmGain: GainNode | null = null;
@@ -228,6 +287,7 @@ let bgmFading: number | null = null; // 페이드아웃 중인 스케줄러
 let bgmStep = 0;
 let bgmNext = 0;
 let song: Song = MAIN;
+let baseSong: Song = MAIN; // 지금 스테이지의 게임 곡(질주가 끝나면 이 곡으로 돌아간다)
 let mainStep = 0; // 질주가 끝나면 원래 곡의 이 마디로 돌아간다
 let bgmTempo = 1; // 진행할수록 조금씩 빨라진다(1 → 1.12)
 let bgmDuck = 1;
@@ -305,6 +365,21 @@ function scheduleStep(s: Song, t: number, i: number) {
     hat(dest, t, st % 2 === 0 ? 0.05 : 0.03);
     if (st % 4 === 0) kick(dest, t);
     if (st === 4 || st === 12) hat(dest, t, 0.09, 0.09); // 스네어 대신 긴 치익
+  } else if (s.drums === "temple") {
+    // 저승: 목탁(낮은 '똑') 두 번, 마디 첫 박에 풍경, 성긴 찰랑이
+    if (st === 0 || st === 8) voice(dest, 620, t, 0.07, "sine", 0.11, 0.002);
+    if (st === 6 && bar % 2 === 1) voice(dest, 760, t, 0.05, "sine", 0.06, 0.002);
+    if (st === 0 && bar % 2 === 0) {
+      voice(dest, 1568, t, 0.9, "sine", 0.035, 0.004);
+      voice(dest, 2349, t + 0.02, 0.7, "sine", 0.018, 0.004);
+    }
+    if (st === 4 || st === 12) hat(dest, t, 0.03, 0.08);
+  } else if (s.drums === "drive") {
+    // 탈출: 4박 쿵쿵 + 2·4박 스네어 + 16분 하이햇으로 쫓기는 느낌
+    if (st % 4 === 0) kick(dest, t, 0.32);
+    if (st === 4 || st === 12) snr(dest, t, 0.07, 0.1, 2000);
+    hat(dest, t, st % 2 === 0 ? 0.04 : 0.022);
+    if (bar % 4 === 3 && st >= 12) snr(dest, t, 0.04, 0.05, 2600); // 마디 끝 몰아치기
   } else {
     if (st % 2 === 0) hat(dest, t, st % 4 === 2 ? 0.06 : 0.035);
     if (st === 4 || st === 12) voice(dest, 1250, t, 0.05, "sine", 0.07, 0.002); // 우드블록
@@ -485,7 +560,7 @@ export const bgm = {
     wantTitle = false;
     if (fromStart) {
       bgmDuck = 1;
-      song = MAIN;
+      song = baseSong;
     }
     if (titleSong) {
       // 처음 화면 곡이 아직 돌고 있으면(페이드아웃 중 포함) 끊고 게임 곡을 처음부터
@@ -550,9 +625,14 @@ export const bgm = {
       song = RUSH;
       bgmStep = 0;
     } else {
-      song = MAIN;
+      song = baseSong;
       bgmStep = mainStep;
     }
+  },
+  /** 스테이지 곡을 고른다(다음 play부터. 질주 중이 아니면 지금 곡도 바꾼다) */
+  setStage(id: string) {
+    baseSong = STAGE_SONGS[id] ?? MAIN;
+    if (song !== RUSH) song = baseSong;
   },
   /** 누적 새치기 인원에 맞춰 템포를 조금씩 올린다 */
   setProgress(count: number) {

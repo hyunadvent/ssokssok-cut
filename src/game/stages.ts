@@ -5,9 +5,9 @@ import type { PerkId } from "./perks";
  * 스테이지(세계) 정의. 1 줄 기다리기 → 2 저승. 스테이지마다 1000명(stageLength)을 넘기면 클리어하고 다음 세계로 이어 간다.
  * DOM·SDK를 가져오지 않는다(서버가 model.ts를 거쳐 import한다).
  */
-export type StageId = "queue" | "underworld";
-/** 가운데 버튼의 뜻. none이면 가운데 버튼은 스킬 전용 */
-export type CenterAction = "none" | "slide";
+export type StageId = "queue" | "underworld" | "escape";
+/** 가운데 버튼의 뜻. none이면 가운데 버튼은 스킬 전용. fling: 내 앞에 끼어든 새치기 NPC를 날린다(그 밖에는 스킬) */
+export type CenterAction = "none" | "slide" | "fling";
 
 export interface StageDef {
   id: StageId;
@@ -49,6 +49,19 @@ export const STAGES: StageDef[] = [
     perks: [...COMMON, "spare", "mist"],
     playable: true,
     rules: stageRules("underworld"),
+  },
+  {
+    id: "escape",
+    order: 3,
+    name: "지구 탈출",
+    subtitle: "운석을 피해 우주선 타는 줄",
+    // 80명마다 한 줄: 도시 3줄 → 산 3줄 → 비밀 기지 3줄 → 발사장 4줄(약 1,000명)
+    themes: ["city", "city2", "city3", "mountain", "mountain2", "mountain3", "bunker", "bunker2", "bunker3", "launch", "launch2", "launch3", "launch4"],
+    // 가운데 버튼: 내 바로 앞에 끼어든 새치기 NPC를 날린다(없을 때는 스킬)
+    centerAction: "fling",
+    perks: [...COMMON, "phone", "spare"],
+    playable: true,
+    rules: stageRules("escape"),
   },
 ];
 

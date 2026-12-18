@@ -4,6 +4,9 @@ import chevronDown from "../assets/icons/chevron-down.svg?raw";
 import helpIcon from "../assets/icons/help.svg?raw";
 import shoveIcon from "../assets/icons/skill-shove.svg?raw";
 import slideIcon from "../assets/icons/center-slide.svg?raw";
+import flingIcon from "../assets/icons/center-fling.svg?raw";
+/** 잠긴 스테이지 자물쇠(currentColor) */
+const lockIcon = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
 import { type SkillKind, type Game, type Side } from "../game/Game";
 
 /** 버튼으로 쓰는 스킬의 아이콘. 새 스킬 캐릭터는 여기에 아이콘을 넣으면 같은 버튼을 쓴다 */
@@ -19,9 +22,31 @@ import { type GoalId, ALL_CLEAR, bestTargetFor, dayDiff, emptyGoals, freezeReady
 import { todayKst } from "../state/day";
 import stageImgQueue from "../assets/stages/queue.jpg";
 import stageImgUnderworld from "../assets/stages/underworld.jpg";
+import stageImgEscape from "../assets/stages/escape.jpg";
+
+/** 저승·지구 탈출 튜토리얼 단계: 도깨비(요원) 틈 앞 → 들어온 직후 멈춤 → 앞 틈으로 → (지구 탈출) 새치기 NPC 끼어들어 멈춤 */
+type TutDk = "before" | "hold" | "chain" | "normal" | "cutBefore" | "cutHold";
+const TUT_DK: Record<"underworld" | "escape", Record<TutDk, string>> = {
+  underworld: {
+    before: "빨간 <b>도깨비</b>가 옆을 보면 <b>반대편</b>으로 그 앞 틈에 들어가요",
+    hold: "잠깐 멈춤! 도깨비를 새치기하면 눈치 바가 <b>절반</b> 차요.<br><b>바로 앞 틈</b>으로 곧장 옮겨요",
+    chain: "눈치 바가 벌써 절반! <b>바로 앞 틈</b>으로 한 번 더 가요",
+    normal: "옆을 보는 도깨비 앞 틈 바로 앞에는 <b>틈이 하나 더</b> 생겨요",
+    cutBefore: "옆을 보는 도깨비 앞 틈 바로 앞에는 <b>틈이 하나 더</b> 생겨요",
+    cutHold: "",
+  },
+  escape: {
+    before: "검은 정장 <b>요원</b>이 옆을 보면 <b>반대편</b>으로 그 앞 틈에 들어가요",
+    hold: "잠깐 멈춤! 요원을 새치기하면 눈치 바가 <b>절반</b> 차요.<br><b>바로 앞 틈</b>으로 곧장 옮겨요",
+    chain: "눈치 바가 벌써 절반! <b>바로 앞 틈</b>으로 한 번 더 가요",
+    normal: "옆을 보는 요원 앞 틈 바로 앞에는 <b>틈이 하나 더</b> 생겨요",
+    cutBefore: "다음 틈으로 가요. 그런데 누가 끼어들지도 몰라요…",
+    cutHold: "누가 내 앞에 <b>끼어들었어요!</b><br><b>가운데 버튼</b>으로 날려야 다음 틈으로 갈 수 있어요",
+  },
+};
 
 /** 스테이지 선택 카드 그림(게임 화면에서 찍은 장면) */
-const STAGE_IMG: Record<StageId, string> = { queue: stageImgQueue, underworld: stageImgUnderworld };
+const STAGE_IMG: Partial<Record<StageId, string>> = { queue: stageImgQueue, underworld: stageImgUnderworld, escape: stageImgEscape };
 import type { Grant } from "../platform/iap";
 
 /** 완료 표시용 체크(텍스트 글리프 대신 SVG) */
@@ -217,7 +242,9 @@ export class Ui {
     const picking = !!g.perkOffer;
     const slide = g.stage.centerAction === "slide";
     if (slide) return this.updateCenter(g, ready && skill === "shove", picking);
-    this.skillBtn.classList.remove("center", "armed", "hot");
+    // 지구 탈출: 내 앞에 새치기 NPC가 끼어들면 가운데 버튼(날리기)이 빛나며 뜬다
+    if (g.stage.centerAction === "fling" && g.cutter && (g.phase === "playing" || g.phase === "rush") && !picking) return this.updateFling(g);
+    this.skillBtn.classList.remove("center", "armed", "hot", "fling");
     const key = skill ? `${skill}:${g.skillCharge}:${ready}:${g.phase}:${hasGap}:${picking}` : "";
     if (key === this.skillKey) return;
     this.skillKey = key;
@@ -278,6 +305,22 @@ export class Ui {
     this.skillBtn.classList.remove("wait");
     this.skillBtn.classList.toggle("armed", armed);
     this.skillBtn.classList.toggle("hot", hot);
+  }
+
+  /** 지구 탈출: 새치기 NPC 날리기 버튼(끼어든 동안만 뜬다) */
+  private updateFling(g: Game) {
+    const key = `f:${g.cutHold}`;
+    if (key === this.skillKey) return;
+    this.skillKey = key;
+    this.skillPrompt.hidden = true;
+    this.skillBtn.hidden = false;
+    if (this.skillBtn.dataset.kind !== "fling") {
+      this.skillBtn.dataset.kind = "fling";
+      this.skillBtn.innerHTML = flingIcon;
+      this.skillBtn.setAttribute("aria-label", "가운데: 끼어든 사람 날리기");
+    }
+    this.skillBtn.classList.add("center", "fling", "hot");
+    this.skillBtn.classList.remove("wait", "armed");
   }
 
   private deadlineEl: HTMLElement | null = null;
@@ -537,6 +580,16 @@ export class Ui {
     return el;
   }
 
+  /** 염라대왕 말풍선: 붉은 테두리와 '염라대왕' 이름표 */
+  sayKing(text: string, x: number, y: number, ms = 1600): HTMLElement {
+    const el = h(`<div class="bubble wrap me king"><span class="who">염라대왕</span><span data-t></span></div>`);
+    el.querySelector("[data-t]")!.textContent = text;
+    Ui.placeBubble(el, x, y);
+    this.root.append(el);
+    setTimeout(() => el.remove(), ms);
+    return el;
+  }
+
   /** 말풍선을 화면 좌표(0..1)로 옮긴다(따라다니는 말풍선용) */
   static placeBubble(el: HTMLElement, x: number, y: number) {
     el.style.left = `${Math.min(0.8, Math.max(0.2, x)) * 100}%`;
@@ -578,7 +631,7 @@ export class Ui {
   private tutStepN = 0;
   private tutStage = "queue";
   private tutTextEl: HTMLElement | null = null;
-  private tutDk: "before" | "hold" | "chain" | "normal" | null = null;
+  private tutDk: TutDk | null = null;
   private centerCue: HTMLElement | null = null;
 
   showTutorial(on: boolean, stage = "queue") {
@@ -591,12 +644,13 @@ export class Ui {
     this.tutStage = stage;
     this.showCenterCue(false);
     if (!on) return;
-    const uw = stage === "underworld";
+    const esc = stage === "escape";
+    const uw = stage === "underworld" || esc;
     this.tutorial = h(`
-      <div class="tutorial${uw ? " uw" : ""}">
-        <p class="tut-text" data-tt>${uw ? "빨간 <b>도깨비</b>가 옆을 보면 <b>반대편</b>으로 그 앞 틈에 들어가요" : "틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요"}</p>
+      <div class="tutorial${uw ? " uw" : ""}${esc ? " esc" : ""}">
+        <p class="tut-text" data-tt>${uw ? TUT_DK[esc ? "escape" : "underworld"].before : "틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요"}</p>
         <div class="tut-row">
-          <span class="tut-step">${uw ? "저승 안내" : "처음 3명 안내 · <b data-ts>1</b>/3"}</span>
+          <span class="tut-step">${esc ? "지구 탈출 안내" : uw ? "저승 안내" : "처음 3명 안내 · <b data-ts>1</b>/3"}</span>
           <label class="tut-off"><input type="checkbox" data-to /><span>튜토리얼 끄기</span></label>
         </div>
       </div>`);
@@ -631,26 +685,21 @@ export class Ui {
   }
 
   /** 새 세계 이름 카드(1초 남짓) */
-  stageCard(name: string, sub: string) {
-    const el = h(`<div class="stage-title" role="status"><b>${name}</b><span>${sub}</span></div>`);
+  stageCard(name: string, sub: string, low = false) {
+    const el = h(`<div class="stage-title${low ? " low" : ""}" role="status"><b>${name}</b><span>${sub}</span></div>`);
     this.root.append(el);
     setTimeout(() => el.remove(), 4000);
   }
 
   /** 저승 튜토리얼: 도깨비 틈 앞 → 들어온 직후 멈춤(눈치 바 절반·곧장 앞 틈으로) → 그 뒤 */
-  tutorialDokkaebi(state: "before" | "hold" | "chain" | "normal") {
-    if (!this.tutorial || this.tutStage !== "underworld" || state === this.tutDk) return;
+  tutorialDokkaebi(state: TutDk) {
+    const st = this.tutStage === "escape" ? "escape" : this.tutStage === "underworld" ? "underworld" : null;
+    if (!this.tutorial || !st || state === this.tutDk) return;
     this.tutDk = state;
-    this.tutorial.classList.toggle("hold", state === "hold");
-    if (this.tutTextEl)
-      this.tutTextEl.innerHTML =
-        state === "hold"
-          ? "잠깐 멈춤! 도깨비를 새치기하면 눈치 바가 <b>절반</b> 차요.<br><b>바로 앞 틈</b>으로 곧장 옮겨요"
-          : state === "chain"
-          ? "눈치 바가 벌써 절반! <b>바로 앞 틈</b>으로 한 번 더 가요"
-          : state === "before"
-            ? "빨간 <b>도깨비</b>가 옆을 보면 <b>반대편</b>으로 그 앞 틈에 들어가요"
-            : "옆을 보는 도깨비 앞 틈 바로 앞에는 <b>틈이 하나 더</b> 생겨요";
+    this.tutorial.classList.toggle("hold", state === "hold" || state === "cutHold");
+    // 새치기꾼 멈춤: 눌러야 할 가운데 버튼을 가리지 않게 카드를 그 위로 올린다
+    this.tutorial.classList.toggle("cut", state === "cutHold");
+    if (this.tutTextEl) this.tutTextEl.innerHTML = TUT_DK[st][state];
   }
 
   private showCenterCue(on: boolean) {
@@ -1022,19 +1071,24 @@ ${view === "goals" ? `
       </div>`);
     const list = el.querySelector("[data-list]") as HTMLElement;
     const draw = () => {
-      const open = STAGES.filter((s) => s.playable && profile.unlockedStages.includes(s.id));
-      list.innerHTML = open
-        .map((s) => {
-          const on = s.id === profile.selectedStage;
+      // 열린 스테이지는 고를 수 있고, 아직 안 연 스테이지도 자물쇠와 함께 보여 준다(고를 수는 없다)
+      const all = STAGES.filter((s) => s.playable);
+      list.innerHTML = all
+        .map((s, i) => {
+          const locked = !profile.unlockedStages.includes(s.id);
+          const on = !locked && s.id === profile.selectedStage;
           const best = profile.stageBest[s.id] ?? 0;
-          return `<button class="stage-card${on ? " on" : ""}${s.id === "underworld" ? " uw" : ""}" data-stage="${s.id}" aria-pressed="${on}">
-            <img src="${STAGE_IMG[s.id]}" alt="" />
-            <span class="stage-card-txt"><b>스테이지${s.order} · ${s.name}</b><span>${s.subtitle}</span><small>${best > 0 ? `최고 ${fmt(best)}명` : "아직 기록 없음"}</small></span>
+          const prev = all[i - 1];
+          const how = prev ? `스테이지${prev.order}에서 ${fmt(TUNING.stageLength)}명을 넘기면 열려요` : "";
+          return `<button class="stage-card${on ? " on" : ""}${s.id === "underworld" ? " uw" : ""}${locked ? " locked" : ""}" data-stage="${s.id}" aria-pressed="${on}"${locked ? ' disabled aria-disabled="true"' : ""}>
+            ${STAGE_IMG[s.id] ? `<img src="${STAGE_IMG[s.id]}" alt="" />` : ""}
+            <span class="stage-card-txt"><b>스테이지${s.order} · ${s.name}</b><span>${s.subtitle}</span><small>${locked ? how : best > 0 ? `최고 ${fmt(best)}명` : "아직 기록 없음"}</small></span>
             ${on ? `<em class="stage-on">선택됨</em>` : ""}
+            ${locked ? `<em class="stage-lock" aria-label="잠김">${lockIcon}</em>` : ""}
           </button>`;
         })
         .join("");
-      list.querySelectorAll<HTMLButtonElement>("[data-stage]").forEach((b) =>
+      list.querySelectorAll<HTMLButtonElement>("[data-stage]:not([disabled])").forEach((b) =>
         b.addEventListener("click", () => {
           onSelect(b.dataset.stage as StageId);
           draw();

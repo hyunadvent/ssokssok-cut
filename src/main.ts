@@ -1,5 +1,6 @@
 import "./styles/base.css";
 import "./style.css";
+import { REBIRTH_TALK_SEC } from "./render/World";
 import { Game, type GameEvent, type Side } from "./game/Game";
 import { TUNING } from "./config/tuning";
 import { World } from "./render/World";
@@ -80,7 +81,7 @@ function newGame() {
   stx = null;
   stageWait = false;
   ui.stageGo(null);
-  const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0, tutorialStages: isTutorialOff("underworld") ? [] : (["underworld"] as const).slice() };
+  const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0, tutorialStages: (["underworld", "escape"] as const).filter((st) => !isTutorialOff(st)) };
   game = new Game({ ...base, themeOrder: themeOrder(), stage: profile.selectedStage });
   world.setPlayerSkin(profile.selected);
   world.attach(game);
@@ -101,6 +102,7 @@ let goals: { count: number; label: string; kind: "best" | "title"; done: boolean
 
 function setupGoals() {
   if (game.stage.id === "underworld") return setupStageGoals();
+  if (game.stage.id === "escape") return setupEscapeGoals();
   const best = profile.bestCount;
   goals = [];
   // 첫 판(기록 0)에는 '최고 기록' 깃발을 꽂지 않는다
@@ -121,12 +123,23 @@ function setupStageGoals() {
   world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
 }
 
+/** 지구 탈출: 칭호는 아직 없어 이 스테이지 최고 기록 깃발만 꽂는다 */
+function setupEscapeGoals() {
+  const base = game.count - game.stageCount;
+  const best = profile.stageBest.escape ?? 0;
+  goals = best > 0 ? [{ count: base + best + 1, label: "탈출 최고", kind: "best", done: false }] : [];
+  world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
+}
+
 /** 목표 인원을 넘었는지 본다(새치기·질주·어깨빵 뒤) */
 function checkGoals() {
   // 700명을 넘기면 한 번: 1000명에서 다음 세계가 열린다는 힌트(이미 다음 세계를 연 사람에게는 띄우지 않는다)
-  if (!stageHintShown && game.stage.id === "queue" && game.stageCount >= TUNING.stageHintCount && !profile.unlockedStages.includes("underworld")) {
+  const nextId = game.stage.id === "queue" ? "underworld" : game.stage.id === "underworld" ? "escape" : null;
+  if (!stageHintShown && nextId && game.stageCount >= TUNING.stageHintCount && !profile.unlockedStages.includes(nextId)) {
     stageHintShown = true;
-    ui.flashBanner(`${fmt(TUNING.stageUnlockCount)}명을 넘기면 새로운 세계가 열려요`, 2600, `앞으로 ${fmt(TUNING.stageUnlockCount - game.stageCount)}명!`);
+    const left = `앞으로 ${fmt(TUNING.stageUnlockCount - game.stageCount)}명!`;
+    if (nextId === "escape") ui.flashBanner("저 멀리 염라대왕이 기다려요", 2600, `${fmt(TUNING.stageUnlockCount)}명을 넘기면 환생해요. ${left}`);
+    else ui.flashBanner(`${fmt(TUNING.stageUnlockCount)}명을 넘기면 새로운 세계가 열려요`, 2600, left);
   }
   for (const g of goals) {
     if (g.done || game.count < g.count) continue;
@@ -188,7 +201,8 @@ function onGameEvent(e: GameEvent) {
       break;
     case "stageStart": {
       ui.updatePerks(game.perks, game.spentPerks);
-      if (e.movedPerks > 0) setTimeout(() => ui.toast("📱 → 🌫️ 폰 대신 저승 안개가 짙어졌어요", 2600), 1400);
+      if (e.movedPerks > 0)
+        setTimeout(() => ui.toast(e.stage.id === "underworld" ? "📱 → 🌫️ 폰 대신 저승 안개가 짙어졌어요" : "🌫️ → 📱 저승 안개 대신 폰 삼매경이 돌아왔어요", 2600), 1400);
       setupGoals();
       break;
     }
@@ -229,6 +243,31 @@ function onGameEvent(e: GameEvent) {
       ui.hideBanner();
       ui.speedLines(false);
       break;
+    case "cutterIn": {
+      haptic("tickWeak");
+      sfx.ignored();
+      const p = world.project(e.person.slot, 2.0);
+      ui.floatText("새치기!", p.x, p.y, "broken");
+      break;
+    }
+    case "cutterFling": {
+      if (game.phase === "over") break;
+      haptic("basicMedium");
+      sfx.nearMiss();
+      const ps2 = world.playerScreen();
+      ui.floatText("저리 가요!", ps2.x, ps2.y - 0.1, "near");
+      break;
+    }
+    case "cutterCaught": {
+      haptic("error");
+      bgm.gameOver();
+      sfx.caught();
+      slowT = 0.7;
+      const p = world.project(e.by.slot, 2.0);
+      followBubble = { el: ui.bubble(e.line, p.x, p.y, 2300), slot: e.by.slot };
+      setTimeout(() => showGameOver(), 1800);
+      break;
+    }
     case "caught": {
       haptic("error");
       bgm.gameOver();
@@ -362,9 +401,13 @@ function stale(ts: number): boolean {
 function tap(side: Side) {
   if (stx) {
     // 전환 연출: 이미 연 세계면 부딪힌 뒤 눌러 검은 화면으로 건너뛴다
-    if (stx.skippable && stx.t > STX.hit && stx.t < STX.dark) stx.t = STX.dark;
+    if (stx.skippable && stx.t > STX.hit + stx.d && stx.t < STX.dark + stx.d) stx.t = STX.dark + stx.d;
+    // 이미 지구 탈출을 연 사람은 염라대왕 대사도 눌러 건너뛴다
+    else if (stx.skippable && stx.d > 0 && stx.t < STX.dark + stx.d) stx.t = STX.dark + stx.d;
     return;
   }
+  // 지구 탈출 첫 장면(우주선 → 줄)은 누르면 건너뛴다
+  if (stageWait && world.flying) world.skipFly();
   if (screen !== "play" || paused || countT > 0 || rulesOpen || stageWait) return; // 카운트다운·안내·시작 대기 중 입력은 무시
   ui.flashHint(side);
   game.tap(side);
@@ -379,6 +422,8 @@ window.addEventListener(
   },
   { capture: true },
 );
+// iOS 계열 웹뷰는 누르는 순간(pointerdown)을 오디오 허용 동작으로 치지 않는다: 손을 뗄 때·클릭·키 입력에서도 연다
+for (const type of ["touchend", "click", "keydown"] as const) window.addEventListener(type, () => unlockAudio(), { capture: true, passive: true });
 
 /**
  * 가운데 버튼: 1스테이지는 스킬(건달 '어깨빵') 전용, 저승은 슬라이딩(우는 귀신 틈)·어깨빵.
@@ -386,6 +431,11 @@ window.addEventListener(
  */
 function useSkill() {
   if (screen !== "play" || paused || countT > 0 || rulesOpen || stx || stageWait) return;
+  // 지구 탈출: 내 앞에 끼어든 새치기 NPC가 있으면 가운데 버튼은 그 NPC를 날린다(없으면 스킬)
+  if (game.stage.centerAction === "fling" && game.cutter) {
+    game.tapCenter();
+    return;
+  }
   if (game.stage.centerAction === "slide") {
     if (game.phase !== "playing" && game.phase !== "rush") return;
     haptic("tickWeak");
@@ -411,7 +461,7 @@ ui.onTutorialToggle = (off, stage) => {
 // ───────── 스테이지 클리어 → 다음 세계(유모차 연출) ─────────
 
 /** 전환 연출 진행: t초, swapped: 새 세계 줄로 바꿨는지 */
-let stx: { t: number; swapped: boolean; to: StageDef; skippable: boolean } | null = null;
+let stx: { t: number; swapped: boolean; to: StageDef; skippable: boolean; d: number; stopTalk: () => void } | null = null;
 /** 전환 시각(초): 부딪힘 → 검은 화면 → 새 줄로 교체 → 밝아짐 → 이름 카드 끝 */
 const STX = { hit: 1.2, dark: 2.0, swap: 2.2, light: 2.4 } as const;
 /** 세계 이름 카드가 떠 있는 시간(Ui.stageCard·CSS stageTitle과 같게) */
@@ -432,52 +482,122 @@ function onStageClear(from: StageDef, to: StageDef | null) {
   ui.speedLines(false);
   ui.showTutorial(false);
   ui.perkPick(null);
-  ui.flashBanner(`${fmt(TUNING.stageLength)}명 돌파!`, 1500, profile.unlockedStages.includes(to.id) ? "" : "…어? 저쪽에서 뭔가 와요");
+  const first = !profile.unlockedStages.includes(to.id);
+  ui.flashBanner(`${fmt(TUNING.stageLength)}명 돌파!`, 1500, !first ? "" : to.id === "escape" ? "드디어 염라대왕 앞이에요" : "…어? 저쪽에서 뭔가 와요");
   // 이미 저승을 연 사람은 부딪힌 뒤 화면을 누르면 건너뛸 수 있다
-  stx = { t: 0, swapped: false, to, skippable: profile.unlockedStages.includes(to.id) };
+  // 저승 → 지구 탈출: 염라대왕과 대사를 주고받는 동안 부딪힘(환생 빛)·검은 화면을 늦춘다
+  const d = to.id === "escape" ? REBIRTH_TALK_SEC : 0;
+  stx = { t: 0, swapped: false, to, skippable: profile.unlockedStages.includes(to.id), d, stopTalk: to.id === "escape" ? yeomraTalk() : () => {} };
 }
 
 function updateStageTransition(dt: number) {
   if (!stx) return;
-  const prev = stx.t;
+  const prev = stx.t - stx.d;
   stx.t += dt;
-  const t = stx.t;
+  const t = stx.t - stx.d;
   if (prev < STX.hit && t >= STX.hit) {
     haptic("error");
     sfx.caught();
     ui.flash();
   }
-  if (prev < STX.dark && t >= STX.dark) ui.fade(true);
+  if (prev < STX.dark && t >= STX.dark) {
+    ui.fade(true);
+    stx.stopTalk();
+  }
   if (!stx.swapped && t >= STX.swap) {
     stx.swapped = true;
     game.enterNextStage();
   }
   if (prev < STX.light && t >= STX.light) {
     ui.fade(false);
-    ui.stageCard(`스테이지${stx.to.order} : ${stx.to.name}`, stx.to.subtitle);
+    // 지구 탈출: 첫 장면 화면 위쪽에 우주선이 보이므로 이름 카드는 아래쪽(길 위)에 띄운다
+    ui.stageCard(`스테이지${stx.to.order} : ${stx.to.name}`, stx.to.subtitle, stx.to.id === "escape");
   }
   if (t >= TUNING.stageTransitionSec) {
+    stx.stopTalk();
     const to = stx.to;
     const firstTime = !stx.skippable;
     stx = null;
     // 새 세계: 튜토리얼 안내 → 짧은 카운트다운(2초) 뒤 시작. 그 사이 플레이어가 억울해하는 혼잣말을 한다
     const tut = stageTutorial(to.id);
     world.setHints(tut);
-    ui.showTutorial(tut && game.inTutorial, to.id);
+    // 지구 탈출: 속보 전광판과 하늘의 운석을 가리지 않게 안내 카드는 '시작하기'를 누른 뒤에 띄운다
+    const news = to.id === "escape";
+    ui.showTutorial(tut && game.inTutorial && !news, to.id);
     // 바로 3·2·1을 세지 않는다: 안내·대사를 다 읽고 '시작하기'를 누르면 센다
     stageWait = true;
-    const stopLines = to.id === "underworld" ? arrivalLines() : () => {};
-    ui.stageGo(() => {
+    // 지구 탈출은 첫 장면(우주선 → 줄)이 끝난 뒤에 속보 대사를 시작한다
+    let stopLines = to.id === "underworld" ? arrivalLines() : () => {};
+    const go = () => {
       if (!stageWait) return;
       stageWait = false;
       stopLines();
+      world.watchNews(false);
+      if (news) ui.showTutorial(tut && game.inTutorial, to.id);
       ui.stageGo(null);
       startCountdown();
-    });
+    };
+    if (news) {
+      // 지구 탈출: 카메라가 줄 끝 멀리 우주선에서 줄을 따라 시작 자리로 흘러온다 → 속보 전광판을 올려다보며 혼잣말 → '시작하기'.
+      // 시작하기를 누르면 전광판이 하늘로 올라가 사라진다
+      world.flyIn(() => {
+        if (!stageWait || game.stage.id !== "escape") return;
+        world.watchNews(true);
+        stopLines = newsLines();
+        setTimeout(() => {
+          if (stageWait) ui.stageGo(go);
+        }, NEWS_GO_MS);
+      });
+    } else {
+      ui.stageGo(go);
+    }
     // 처음 저승에 온 판: 다음 판부터 처음 화면에서 세계를 고를 수 있다고 알린다(세계 이름 카드가 사라진 뒤에 띄워 겹치지 않게)
     const cardLeftMs = Math.max(0, (STX.light + STAGE_CARD_SEC - TUNING.stageTransitionSec) * 1000);
     if (firstTime) setTimeout(() => ui.flashBanner("스테이지 선택이 열렸어요", 3600, "다음 판부터 처음 화면에서 세계를 골라 시작할 수 있어요", "under-tut"), cardLeftMs + 200);
   }
+}
+
+/** 염라대왕 앞: 천 명을 새치기한 망자와 염라대왕이 대사를 주고받다가 환생시켜 준다(REBIRTH_TALK_SEC 안에 끝난다) */
+const YEOMRA_TALKS: ["king" | "me", string][][] = [
+  [
+    ["king", "멈춰라! 저승 줄에서까지 천 명을 새치기했느냐?"],
+    ["me", "그, 그게… 빨리 환생하고 싶어서요 ㅠㅠ"],
+    ["king", "허허, 괘씸하지만 그 배짱은 마음에 드는구나"],
+    ["king", "소원대로 당장 환생시켜 주마! 지구로 가거라!"],
+    ["me", "정말요?! 감사합니다!"],
+  ],
+  [
+    ["king", "네 이놈! 줄을 이렇게 거슬러 온 망자는 처음이다"],
+    ["me", "유모차에 치여서 억울하게 왔다고요!"],
+    ["king", "흠… 명부를 보니 아직 갈 때가 아니로구나"],
+    ["king", "좋다, 다시 태어나게 해 주마. 이번엔 줄 잘 서거라!"],
+    ["me", "네! (아마도요…)"],
+  ],
+];
+/** 대사 시각(초)과 말풍선 시간(ms) */
+const TALK_AT = [0.5, 1.5, 2.5, 3.4, 4.3];
+function yeomraTalk(): () => void {
+  const lines = YEOMRA_TALKS[Math.floor(Math.random() * YEOMRA_TALKS.length)];
+  const els: HTMLElement[] = [];
+  const timers = lines.map(([who, text], i) =>
+    setTimeout(() => {
+      if (screen !== "play") return;
+      for (const e of els.splice(0)) e.remove();
+      const ms = i === lines.length - 1 ? 1800 : (TALK_AT[i + 1] - TALK_AT[i]) * 1000 + 80;
+      if (who === "me") {
+        const p = world.headScreen(1.7);
+        els.push(ui.sayMe(text, p.x, p.y, ms));
+      } else {
+        const p = world.yeomraScreen() ?? { x: 0.5, y: 0.22 };
+        els.push(ui.sayKing(text, p.x, p.y, ms));
+      }
+      if (who === "king") haptic("tickWeak");
+    }, TALK_AT[i] * 1000),
+  );
+  return () => {
+    for (const t of timers) clearTimeout(t);
+    for (const e of els.splice(0)) e.remove();
+  };
 }
 
 /** 저승에 떨어진 플레이어의 혼잣말: 유모차에 치여 왔다는 걸 깨닫고 억울해한다(두 마디) */
@@ -502,6 +622,33 @@ function arrivalLines(): () => void {
   const t = setTimeout(() => say(b, 600000), 1900);
   return () => {
     clearTimeout(t);
+    el?.remove();
+  };
+}
+
+/** 환생해 지구로 돌아온 플레이어: TV 속보로 운석 소식을 보고 놀란다(두 마디) */
+const NEWS_LINES: [string, string][] = [
+  ["환생했더니… 지구 멸망이라고요?!", "우주선 타는 줄이라도 서야겠어요!"],
+  ["속보…? 운석이 지구로 온다고요?", "겨우 살아 돌아왔는데 이건 아니잖아요 ㅠㅠ"],
+  ["저 하늘에 저게… 운석이에요?!", "탈출 우주선 줄, 이번에도 새치기다!"],
+];
+/** 시작 자리에 와서 속보를 본 뒤 '시작하기'가 뜨기까지(ms): 혼잣말 두 마디가 나온 뒤 */
+const NEWS_GO_MS = 4300; // 둘째 대사(3.2초)를 읽을 틈을 두고 시작하기를 띄운다
+function newsLines(): () => void {
+  const [a, b] = NEWS_LINES[Math.floor(Math.random() * NEWS_LINES.length)];
+  let el: HTMLElement | null = null;
+  const say = (text: string, ms: number) => {
+    if (screen !== "play" || game.stage.id !== "escape") return;
+    el?.remove();
+    const head = world.restScreen(1.55);
+    el = ui.sayMe(text, head.x, head.y, ms);
+  };
+  // 속보를 잠깐 본 뒤에 말한다
+  const t1 = setTimeout(() => say(a, 2200), 900);
+  const t2 = setTimeout(() => say(b, 600000), 3200);
+  return () => {
+    clearTimeout(t1);
+    clearTimeout(t2);
     el?.remove();
   };
 }
@@ -650,8 +797,8 @@ function startPlay() {
   const jump = import.meta.env.DEV && devJump;
   if (jump) {
     // 개발 모드 시험: 1스테이지 999명을 새치기한 상태로 시작한다. 틈 하나만 지나면 유모차 전환 → 저승
+    game.count = game.stageCount = typeof devJump === "number" ? devJump : TUNING.stageLength - 1;
     devJump = false;
-    game.count = game.stageCount = TUNING.stageLength - 1;
     for (const g of goals) g.done = g.count <= game.count;
   }
   world.showcase(null);
@@ -712,6 +859,7 @@ function updateCountdown(dt: number) {
       game.start(0.4);
       bgm.setRush(false);
       bgm.setProgress(0);
+      bgm.setStage(game.stage.id);
       bgm.play();
     }
   } else if (now !== before) {
@@ -732,7 +880,9 @@ function showGameOver() {
         ? "우는 귀신에게 들켰어요!"
         : game.overReason === "slideCaught"
           ? "발목을 잡혔어요!"
-          : game.overReason === "caught"
+          : game.overReason === "cutter"
+            ? "새치기를 못 막았어요!"
+            : game.overReason === "caught"
             ? "들켰어요!"
             : game.overReason === "closed"
               ? "줄이 마감됐어요!"
@@ -743,6 +893,8 @@ function showGameOver() {
         ? "우는 귀신 뒤 틈은 가운데 버튼으로 미끄러져 지나가요."
         : game.overReason === "slideCaught"
           ? "가운데 버튼은 우는 귀신 뒤 틈에서만 써요. 보통 틈은 보는 쪽 반대편으로!"
+          : game.overReason === "cutter"
+          ? "누가 내 앞에 끼어들면 먼저 가운데 버튼으로 날린 뒤 다음 틈으로 가요."
           : game.overReason === "caught" && !game.opts.phonePardon
         ? `💕 애교부리기가 있으면 들켜도 한 번 넘어가요. 처음 화면에서 ${PHONE_ITEM_PRICE}코인으로 준비할 수 있어요.`
         : undefined,
@@ -755,6 +907,7 @@ function showGameOver() {
         track("continue_ad", { count: game.count });
         ui.closeScreen();
         screen = "play";
+        bgm.setStage(game.stage.id);
         bgm.play(false);
         ui.flashBanner("다시 시작!", TUNING.reviveNoGapSec * 1000); // 틈·눈치 바가 멈춘 1초 동안만 보인다
       } else {
@@ -778,6 +931,7 @@ function summaryText(): string {
   const n = fmt(game.count);
   if (game.overReason === "ghost") return `${theme} 줄에서 ${n}명 새치기, 우는 귀신에게 들킴`;
   if (game.overReason === "slideCaught") return `${theme} 줄에서 ${n}명 새치기, 미끄러지다 발목 잡힘`;
+  if (game.overReason === "cutter") return `${theme} 줄에서 ${n}명 새치기, 끼어든 새치기꾼을 못 막고 붙잡힘`;
   if (game.overReason === "caught" && game.overBy) {
     if (game.stage.id === "underworld") return `${theme} 줄에서 ${n}명 새치기, ${game.overBy.waitedMin}년 기다린 망자에게 들킴`;
     return `${theme} 줄에서 ${n}명 새치기, ${game.overBy.waitedMin}분 기다린 ${game.overBy.persona}에게 들킴`;
@@ -1071,14 +1225,19 @@ function frame(now: number) {
     ui.tapGuide(screen === "play" && countT <= 0 ? world.tapGuide() : null);
     ui.guidePath(screen === "play" && countT <= 0 && !isTutorialOff() ? world.guidePaths() : []);
     if (ui.tutorialShown && screen === "play" && !stx) {
-      if (game.stage.id === "underworld") {
-        // 저승 튜토리얼: 첫 틈은 늘 옆을 보는 도깨비 틈 → 들어가면 눈치 바 절반 찬 채 멈춰 안내 → 앞 틈으로 옮기면 끝
+      if (game.stage.id === "underworld" || game.stage.id === "escape") {
+        // 저승·지구 탈출 튜토리얼: 첫 틈은 늘 옆을 보는 도깨비(요원) 틈 → 들어가면 눈치 바 절반 찬 채 멈춰 안내 → 앞 틈으로 옮기면
+        // (지구 탈출은 이어서 새치기 NPC가 끼어들어 멈추고, 가운데 버튼으로 날리면) 끝
+        const esc = game.stage.id === "escape";
         if (!game.inTutorial && game.phase !== "ready") {
           ui.showTutorial(false);
-          if (game.dkLessonDone && game.phase === "playing") ui.flashBanner("이제 진짜 시작!", 1600, "도깨비가 옆을 볼 때 앞 틈 바로 앞에 틈이 하나 더 생겨요");
+          if (game.dkLessonDone && game.phase === "playing")
+            ui.flashBanner("이제 진짜 시작!", 1800, esc ? "누가 끼어들면 가운데 버튼으로 날리고 다음 틈으로!" : "도깨비가 옆을 볼 때 앞 틈 바로 앞에 틈이 하나 더 생겨요");
         } else {
           const near = game.gaps.filter((x) => x.slot > game.playerSlot).sort((a, b) => a.slot - b.slot)[0];
-          ui.tutorialDokkaebi(game.dkHold ? "hold" : game.dokkaebiChain ? "chain" : near?.kind === "dokkaebi" || !game.dokkaebiTaught ? "before" : "normal");
+          ui.tutorialDokkaebi(
+            game.cutHold ? "cutHold" : game.dkHold ? "hold" : game.dkLessonDone ? "cutBefore" : game.dokkaebiChain ? "chain" : near?.kind === "dokkaebi" || !game.dokkaebiTaught ? "before" : "normal",
+          );
         }
       } else {
         const st = world.tutorialStep();
@@ -1129,7 +1288,7 @@ if (import.meta.env.DEV) {
 }
 
 /** 개발 모드 전용: 다음 판을 1스테이지 999명에서 시작한다(출시 빌드에서는 이 코드가 빠진다) */
-let devJump = false;
+let devJump: boolean | number = false;
 if (import.meta.env.DEV) {
   const btn = document.createElement("button");
   btn.type = "button";
@@ -1150,13 +1309,36 @@ if (import.meta.env.DEV) {
   unlockBtn.style.cssText = btn.style.cssText.replace("124px", "176px");
   unlockBtn.addEventListener("click", async () => {
     if (screen !== "title") return;
-    if (!profile.unlockedStages.includes("underworld")) profile.unlockedStages.push("underworld");
+    for (const st of ["underworld", "escape"] as const) if (!profile.unlockedStages.includes(st)) profile.unlockedStages.push(st);
     await (await import("./state/profile")).saveProfile();
     location.reload();
   });
   document.body.append(unlockBtn);
+  const uwBtn = document.createElement("button");
+  uwBtn.type = "button";
+  uwBtn.textContent = "테스트: 저승 950명";
+  uwBtn.style.cssText = btn.style.cssText.replace("124px", "228px");
+  uwBtn.addEventListener("click", () => {
+    if (screen !== "title" || !profile.unlockedStages.includes("underworld")) return;
+    act({ t: "select", stage: "underworld" });
+    devJump = 950;
+    startPlay();
+  });
+  document.body.append(uwBtn);
+  // 개발 모드 시험: 저승 998명에서 시작해 염라대왕 바로 앞에 선다(틈 두 개만 지나면 환생 → 지구 탈출)
+  const yeomraBtn = document.createElement("button");
+  yeomraBtn.type = "button";
+  yeomraBtn.textContent = "테스트: 염라대왕 앞(998명)";
+  yeomraBtn.style.cssText = btn.style.cssText.replace("124px", "280px");
+  yeomraBtn.addEventListener("click", () => {
+    if (screen !== "title" || !profile.unlockedStages.includes("underworld")) return;
+    act({ t: "select", stage: "underworld" });
+    devJump = 998;
+    startPlay();
+  });
+  document.body.append(yeomraBtn);
   const sync = () => {
-    btn.hidden = unlockBtn.hidden = screen !== "title" || !!document.querySelector(".sheet-wrap");
+    btn.hidden = unlockBtn.hidden = uwBtn.hidden = yeomraBtn.hidden = screen !== "title" || !!document.querySelector(".sheet-wrap");
     requestAnimationFrame(sync);
   };
   sync();

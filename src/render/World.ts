@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import type { Game, GameEvent, Person, Side, TimeOfDay } from "../game/Game";
-import { isUnderworldTheme, type Theme } from "../game/themes";
+import { isEscapeTheme, isUnderworldTheme, type Theme } from "../game/themes";
 import { TUNING } from "../config/tuning";
 import { ARM_REST, LAMP_CENTER, PLAYER_SKINS, buildCharacter, disposeRig, setDetail, setExpression, tickRig, toon, type CharacterRig } from "./characters";
+import { buildMeteor, buildNewsTV, buildYeomra } from "./escapeProps";
 import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, sceneryJob, sceneryKey, setAnisotropy, trimSceneryCache, type SceneLight, type Scenery } from "./scenery";
 
 /** 슬롯 한 칸의 월드 간격. 줄은 -z(화면 위쪽)로 이어진다. */
@@ -13,6 +14,115 @@ const slotZ = (s: number) => -s * SP;
 const DETAIL_SLOTS = 6; // 외곽선·그림자를 그리는 앞쪽 칸 수(틈·판정자는 앞 2~8칸 안에 생긴다)
 /** 이보다 앞은 안개에 완전히 묻혀 그리지 않는다 */
 const FAR_SLOTS = 11; // 이보다 먼 사람은 안개 속이라 그리지 않는다
+/** 저승에서 남은 인원이 이만큼 이하면 염라대왕이 보이기 시작한다 */
+const YEOMRA_FROM = 80;
+/** 염라대왕이 이보다 멀면 이 거리(안개 끝자락)에서 기다린다 */
+// 가장 먼 틈(gapMaxAhead칸)의 앞사람까지 책상 앞에 보이게 한다(틈이 염라대왕 뒤에 숨지 않게)
+const YEOMRA_FAR = (TUNING.gapMaxAhead + 1) * SP + 3.0;
+/** 환생 전 염라대왕과 대사를 주고받는 시간(초). main의 전환 시각도 이만큼 늦춘다 */
+export const REBIRTH_TALK_SEC = 4.4;
+/** 속보 전광판이 하늘로 올라가 사라지는 시간(초) */
+const NEWS_HIDE_SEC = 1.1;
+/** 속보 전광판이 땅에서 솟아오르는 시간(초) */
+const NEWS_SHOW_SEC = 0.7;
+/** 지구 탈출 첫 장면: 안개 너머로 이어 세우는 사람 수, 우주선 앞에 머무는 시간, 흘러 내려오는 시간(초) */
+const FLY_LINE = 34;
+const FLY_HOLD = 1.2;
+const FLY_SEC = 4.2;
+/** 첫 장면 시작 때 카메라를 이만큼 높이 들고, 시선을 이만큼 들어 지평선(산·발사장)을 본다 */
+const FLY_CAM_UP = 1.2;
+const FLY_LOOK_UP = 5;
+/** 첫 장면에서 바라보는 곳을 이만큼 더 멀리(우주선 쪽) 둔다: 내려다보지 않고 지평선을 본다 */
+const FLY_LOOK_FAR = 30;
+/** 산 능선·발사장이 서 있는 거리(줄 끝에서 더 앞) */
+const FLY_HORIZON = 50; // 카메라가 그리는 거리(far 80) 안에 들어오게
+
+/** 줄 끝 지평선: 겹겹의 산 능선과 그 너머 발사장(불 켜진 발사탑 사이 우주선). 안개를 받지 않아 아주 멀리서도 보인다 */
+function buildHorizon(): THREE.Group {
+  const g = new THREE.Group();
+  const layers: [number, number, number][] = [
+    [0x4a3c62, 0, 1],
+    [0x30284a, 7, 1.25],
+  ];
+  for (const [color, dz, hs] of layers) {
+    const mat = new THREE.MeshBasicMaterial({ color, fog: false });
+    for (let i = -6; i <= 6; i++) {
+      if (i === 0) continue; // 가운데는 고개(발사장이 보이는 골짜기)
+      const h = (Math.abs(i) === 1 ? 9 : 16 + Math.abs(Math.sin(i * 2.3 + dz)) * 22) * hs;
+      const r = 14 + Math.abs(Math.cos(i * 1.7)) * 10;
+      const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), mat);
+      m.position.set(i * 17 + Math.sin(i) * 5, h / 2 - 4, -dz - Math.abs(Math.sin(i * 3.1)) * 4);
+      m.rotation.y = i;
+      g.add(m);
+    }
+  }
+  // 산 사이 고개 너머 발사장: 가운데 골짜기 뒤에 우주선과 발사탑, 탐조등 빛
+  const rocket = buildRocket();
+  rocket.scale.setScalar(1.1); // 멀리 있는 느낌이 나게 작게
+  rocket.position.set(0, 5, -12);
+  g.add(rocket);
+  const beam = new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  for (const [x, rz] of [[-9, 0.35], [9, -0.35], [-4, 0.12]] as const) {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 3.2, 40, 12, 1, true), beam);
+    b.position.set(x, 24, -12);
+    b.rotation.z = rz;
+    g.add(b);
+  }
+  const lamp = new THREE.MeshBasicMaterial({ color: 0xffd27a, fog: false });
+  for (let i = 0; i < 9; i++) {
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6), lamp);
+    l.position.set(-12 + i * 3, 6 + (i % 3) * 0.6, -10);
+    g.add(l);
+  }
+  return g;
+}
+
+/** 탈출 우주선(방주 1호): 발사대 위 흰 몸통·붉은 머리·날개, 옆 정비탑. 원점 = 발사대 바닥 가운데 */
+function buildRocket(): THREE.Group {
+  const g = new THREE.Group();
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, ry = 0, rx = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.rotation.set(rx, ry, 0);
+    g.add(m);
+    return m;
+  };
+  const white = toon(0xf2f4f8);
+  const red = toon(0xe8483c);
+  const steel = toon(0x7a8090);
+  const dark = toon(0x3a3e4a);
+  add(new THREE.CylinderGeometry(5, 5.6, 1.2, 28), steel.clone(), 0, 0.6, 0);
+  add(new THREE.CylinderGeometry(1.7, 1.9, 9.5, 24), white, 0, 6.2, 0);
+  add(new THREE.CylinderGeometry(1.72, 1.72, 0.7, 24), red.clone(), 0, 8.6, 0);
+  add(new THREE.ConeGeometry(1.7, 3.6, 24), red.clone(), 0, 12.75, 0);
+  add(new THREE.CylinderGeometry(1.1, 1.6, 1.2, 20), dark, 0, 1.6, 0);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    add(new THREE.BoxGeometry(0.24, 3, 1.7), red.clone(), Math.sin(a) * 2, 3, Math.cos(a) * 2, a);
+  }
+  // 둥근 창(줄 쪽 +z를 본다) — 불 켜진 하늘색
+  const glass = new THREE.MeshBasicMaterial({ color: 0x8fe0ff });
+  for (const y of [9.9, 7.2]) add(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 18), glass.clone(), 0, y, 1.76, 0, Math.PI / 2);
+  // 정비탑과 탑승 다리
+  const tower = toon(0xffc23a);
+  add(new THREE.BoxGeometry(0.9, 15, 0.9), tower, 4.3, 7.5, -0.6);
+  add(new THREE.BoxGeometry(2.6, 0.3, 0.8), tower.clone(), 2.9, 7.2, -0.2);
+  // 줄이 올라가는 탑승 경사로(우주선 발치에서 줄 쪽으로)
+  add(new THREE.BoxGeometry(1.4, 0.2, 5), steel.clone(), 0, 0.9, 5.2, 0, 0.12);
+  // 엔진 아래 은은한 불빛
+  const glow = new THREE.MeshBasicMaterial({ color: 0xffb35a, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending });
+  add(new THREE.SphereGeometry(1.3, 16, 10), glow, 0, 1.0, 0);
+  // 멀리서도 또렷하게: 안개를 받지 않는다
+  g.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) (m.material as THREE.MeshToonMaterial).fog = false;
+  });
+  return g;
+}
+
+/** 하늘 거대 운석 높이(카메라를 올려다볼수록 이만큼씩 더 높인다) */
+const SKY_METEOR_Y = 2.1;
+const SKY_METEOR_LIFT = 3;
 /** 타이틀·결과 쇼케이스 카메라 시야각 */
 const SHOW_FOV = 38;
 /** 쇼케이스에서 줄은 오른쪽으로, 플레이어는 왼쪽으로 비켜 선다 */
@@ -209,6 +319,63 @@ const THIEF_WARN_MAT = (() => {
   });
   return new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true });
 })();
+
+/** 새치기 진상 머리 위 표지: 빨간 말풍선에 '새치기!'와 핏대. 한눈에 '걷어찰 사람'으로 보이게 */
+const CUTTER_TAG_MAT = (() => {
+  const t = canvasTex(320, 200, (x) => {
+    x.lineJoin = "round";
+    x.fillStyle = "#e5283d";
+    x.strokeStyle = "#2a1c20";
+    x.lineWidth = 12;
+    x.beginPath();
+    x.roundRect(14, 14, 292, 124, 40);
+    x.moveTo(140, 136);
+    x.lineTo(160, 186);
+    x.lineTo(184, 136);
+    x.fill();
+    x.stroke();
+    x.fillStyle = "#e5283d";
+    x.fillRect(146, 126, 34, 16); // 꼬리 이음새의 선을 지운다
+    x.fillStyle = "#ffffff";
+    x.font = "700 68px sans-serif";
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.fillText("새치기!", 160, 78);
+  });
+  return new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true });
+})();
+/** 새치기 진상 발밑 경고 고리(빨갛게 깜빡인다) */
+const CUTTER_RING_GEO = new THREE.RingGeometry(0.42, 0.62, 32);
+/** 걷어찰 때 '뻥!' 만화 효과(노란 별 터짐) */
+const KICK_POW_MAT = (() => {
+  const t = canvasTex(256, 256, (x) => {
+    x.translate(128, 128);
+    x.beginPath();
+    for (let i = 0; i < 24; i++) {
+      const r = i % 2 ? 72 : 124;
+      const a = (i / 24) * Math.PI * 2;
+      x.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    x.closePath();
+    x.fillStyle = "#ffd23f";
+    x.strokeStyle = "#2a1c20";
+    x.lineWidth = 10;
+    x.lineJoin = "round";
+    x.fill();
+    x.stroke();
+    x.fillStyle = "#e5283d";
+    x.font = "700 78px sans-serif";
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.strokeStyle = "#ffffff";
+    x.lineWidth = 10;
+    x.strokeText("뻥!", 0, 4);
+    x.fillText("뻥!", 0, 4);
+  });
+  return new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true });
+})();
+/** 새치기 진상 옷: 형광 분홍·호피 노랑·형광 초록처럼 줄 선 사람들과 확 다른 튀는 색 */
+const CUTTER_TOPS = [0xff2fa8, 0x39ff6a, 0xb04bff];
 
 /** 소매치기 생김새: 검은 후드티·검은 모자(기존 캐릭터 빌더로 만든다) */
 const THIEF_LOOK = { hair: 3, top: 0, bottom: 0, skin: 2, hairColor: 0, topColor: 0, bottomColor: 1, height: 1.02 };
@@ -484,6 +651,8 @@ export class World {
   private caughtZ = 0;
   private caughtFromZ = 0;
   private caughtFromX = 0;
+  /** 새치기 진상이 붙잡기 시작한 시각(벌린 팔을 오므리는 연출) */
+  private caughtAt = 0;
   private caughtMoveT = 1;
   private exclaim: THREE.Sprite;
   /** 처음 세 틈: 틈 뒷사람(판정자) 머리 위에 보는 쪽을 알려 주는 표시 */
@@ -540,6 +709,10 @@ export class World {
   // ───── 저승 ─────
   /** 지금 줄이 저승인지(사람을 영혼으로 그린다) */
   private uw = false;
+  /** 지구 탈출 줄(특별 판정자를 검은 정장 요원으로 그린다) */
+  private esc = false;
+  /** 새치기 NPC가 옆에서 뛰어드는 연출(사람 id → 튀어나온 쪽·경과) */
+  private cutIn = new Map<number, { side: "left" | "right"; t: number }>();
   /** 호롱불·귀신불 빛(줄 전체를 점 하나로) */
   private lampGlow: THREE.Points;
   private ghostFx = new Map<number, { tears: THREE.Sprite[]; sob: THREE.Sprite }>();
@@ -554,6 +727,35 @@ export class World {
   /** 1000명 돌파 → 유모차 전환 연출 */
   private stroller: { root: THREE.Group; wheels: THREE.Object3D[]; t: number; hit: boolean; fly: THREE.Vector3; flyV: THREE.Vector3; spin: number } | null = null;
   private stxPull = 0;
+  private yPull = 0;
+  /** 저승 끝: 줄 끝에 앉은 염라대왕(남은 인원이 적어지면 안개 속에서 떠오른다) */
+  private yeomra: { root: THREE.Group; update(dt: number, mode: "idle" | "judge" | "rebirth"): void; dispose(): void; z: number; rise: number } | null = null;
+  /** 이 칸보다 앞사람은 염라대왕 너머라 그리지 않는다 */
+  private yeomraCut = Infinity;
+  /** 첫 장면 동안 안개를 걷어 두었는지 */
+  private flyFog = false;
+  /** 환생 연출 진행(초). main의 STX 시각과 맞춘다: 1.2초 빛, 2.0초 검은 화면 */
+  private rebirthT = -1;
+  /** 다음 세계 시작에 뉴스 장면을 깐다(환생 직후) */
+  private newsPending = false;
+  /** 지구 탈출: 속보 전광판, 하늘의 거대 운석, 줄 옆에 떨어지는 작은 운석 */
+  private newsTV: { root: THREE.Group; update(dt: number): void; dispose(): void } | null = null;
+  private skyMeteor: { root: THREE.Group; update(dt: number): void; dispose(): void } | null = null;
+  private meteors: { m: { root: THREE.Group; update(dt: number): void; dispose(): void }; v: THREE.Vector3 }[] = [];
+  private meteorT = 3;
+  /** '시작하기'를 기다리며 속보를 올려다본다 */
+  private newsWatch = false;
+  /** 새치기 진상 걷어차기(초). -1이면 안 찬다 */
+  private kickT = -1;
+  private kickSide: "left" | "right" = "left";
+  private pows: { s: THREE.Sprite; t: number }[] = [];
+  /** 지구 탈출 첫 장면(우주선 → 줄 → 시작 자리) */
+  private fly: { t: number; startZ: number; ship: THREE.Group; rigs: CharacterRig[]; done: (() => void) | null } | null = null;
+  /** 속보 전광판이 내려가는 중(초). -1이면 그대로 서 있다 */
+  private newsHideT = -1;
+  private newsBaseY = 0;
+  /** 속보 전광판이 땅에서 솟아오른 지 몇 초(-1이면 아직 숨김: 첫 장면 동안 카메라가 지나가며 가리지 않게) */
+  private newsShowT = -1;
   private ghostDimApplied = false;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -1008,6 +1210,12 @@ export class World {
     this.glowCount = 0;
     this.clearGhostFx();
     this.endStroller();
+    // 지난 판의 염라대왕·속보·운석을 걷는다(남아 있으면 새 판 줄 앞사람이 염라대왕 너머로 숨는다)
+    this.endYeomra();
+    this.clearEscapeFx();
+    this.endFly();
+    this.rebirthT = -1;
+    this.newsPending = false;
     this.soulFall = 1;
     this.moveSlide = false;
     this.ghostDim = 0;
@@ -1015,6 +1223,9 @@ export class World {
 
     this.game = game;
     this.uw = isUnderworldTheme(game.theme);
+    this.esc = isEscapeTheme(game.theme);
+    if (this.esc) this.setupEscapeFx(false);
+    this.cutIn.clear();
     if (this.player) this.release(this.player);
     this.player = this.makePlayer();
     this.scene.add(this.player.root);
@@ -1055,6 +1266,57 @@ export class World {
         this.punch = e.perfect ? 1 : 0.5;
         break;
       }
+      case "cutterIn":
+        // 새치기 NPC: 튀어나온 쪽 옆에서 폴짝 뛰어 내 바로 앞에 선다
+        this.cutIn.set(e.person.id, { side: e.side, t: 0 });
+        this.shake = Math.max(this.shake, 0.04);
+        break;
+      case "cutterFling": {
+        // 가운데 버튼: 끼어든 사람을 그가 들어온 쪽으로 날려 버린다
+        this.cutIn.delete(e.person.id);
+        const v = this.views.get(e.person.id);
+        if (v) {
+          this.views.delete(e.person.id);
+          const dir = e.side === "left" ? -1 : 1;
+          setExpression(v.rig, "shock");
+          this.flyers.push({
+            rig: v.rig,
+            v: new THREE.Vector3(dir * (7 + Math.random() * 2), 3.4 + Math.random(), -1.5 - Math.random()),
+            spin: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
+            t: 0,
+          });
+        }
+        this.shake = 0.12;
+        this.punch = 0.8;
+        this.burst(0xff9a3c, false);
+        // 플레이어가 그쪽으로 발을 뻗어 걷어차고, 맞은 자리에 '뻥!'이 터진다
+        this.kickT = 0;
+        this.kickSide = e.side;
+        const pow = new THREE.Sprite(KICK_POW_MAT);
+        pow.position.set((e.side === "left" ? -0.35 : 0.35) + this.px, 1.0, this.pz - SP * 0.75);
+        pow.renderOrder = 9;
+        pow.scale.setScalar(0.01);
+        this.scene.add(pow);
+        this.pows.push({ s: pow, t: 0 });
+        break;
+      }
+      case "cutterCaught":
+        // 끼어든 새치기 NPC를 두고 옮기려다 붙잡힘: 그 NPC가 돌아서서 옆으로 빠지는 플레이어를 붙잡는다
+        this.cutIn.delete(e.by.id);
+        this.caughtById = e.by.id;
+        this.caughtSide = e.side;
+        this.caughtHow = "side";
+        this.caughtAt = this.time;
+        this.caughtFromZ = this.pz;
+        this.caughtFromX = this.px;
+        this.caughtZ = slotZ(e.by.slot) + SP * 0.4;
+        this.moveSlide = false;
+        this.caughtMoveT = 0;
+        this.moveT = 1;
+        this.caughtT = 0;
+        this.shake = 0.15;
+        setExpression(this.player, "shock");
+        break;
       case "rushBlast": {
         this.startMove(e.side, e.toSlot, 0.09);
         const v = this.views.get(e.person.id);
@@ -1169,7 +1431,8 @@ export class World {
         this.exclaim.visible = false;
         break;
       case "stageClear":
-        if (e.to) this.startStroller();
+        if (e.to?.id === "escape") this.startRebirth();
+        else if (e.to) this.startStroller();
         break;
       case "stageStart":
         this.enterStage(e.theme);
@@ -1212,6 +1475,7 @@ export class World {
     const sc = sceneryCached(theme, time) ?? buildScenery(theme, time);
     this.themeKey = sceneryKey(theme, time);
     this.uw = isUnderworldTheme(theme);
+    this.esc = isEscapeTheme(theme);
     const L = sc.light;
     this.baseLight = L;
     this.bg.setHex(L.fog);
@@ -1410,12 +1674,39 @@ export class World {
   private obtain(per: Person): CharacterRig {
     // 지오메트리·재질은 공유하므로 인물 하나는 가벼운 Object3D 묶음이다.
     // 화면 밖(뒤로 지나간) 인물은 release로 장면에서 빼서 개수를 일정하게 유지한다.
-    const rig = buildCharacter(per.look, this.theme.topColors, undefined, { soul: this.uw, dokkaebi: this.uw && per.dokkaebi });
+    const cutter = !!per.cutter;
+    const rig = buildCharacter(per.look, cutter ? [CUTTER_TOPS[per.id % CUTTER_TOPS.length]] : this.theme.topColors, undefined, {
+      soul: this.uw,
+      dokkaebi: this.uw && per.dokkaebi,
+      agent: this.esc && per.dokkaebi,
+      angry: cutter,
+    });
+    if (cutter) this.dressCutter(rig, per.cutter === "left" ? -1 : 1);
     this.scene.add(rig.root);
     return rig;
   }
+  /** 새치기 진상 꾸미기: 머리 위 '새치기!' 표지, 발밑 빨간 고리, 늘 화난 얼굴과 허리에 손 올린 거만한 자세 */
+  private dressCutter(rig: CharacterRig, side: number) {
+    const tag = new THREE.Sprite(CUTTER_TAG_MAT);
+    tag.scale.set(0.8, 0.5, 1);
+    // 머리 위에 두면 바로 앞사람(다음 틈의 판정자) 얼굴을 가린다: 들어온 쪽 어깨 옆에 낮게 띄운다
+    // 진상도 다른 사람처럼 앞(우주선 쪽)을 보고 서 있다: 뒷모습 + 벌린 팔로 막는다
+    tag.position.set(side * 0.85, 1.15, 0.3);
+    tag.renderOrder = 8;
+    tag.name = "cutterTag";
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xff2a3a, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(CUTTER_RING_GEO, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03;
+    ring.name = "cutterRing";
+    rig.root.add(tag, ring);
+    rig.root.userData.cutter = { tag, ring, ringMat };
+    setExpression(rig, "angry", 9999);
+  }
+
   /** 장면에서 빼고 인물별로 구운 지오메트리를 해제한다 */
   private release(rig: CharacterRig) {
+    (rig.root.userData.cutter as { ringMat: THREE.Material } | undefined)?.ringMat.dispose();
     this.scene.remove(rig.root);
     disposeRig(rig);
   }
@@ -1680,6 +1971,8 @@ export class World {
     }
 
     this.updateStroller(dt);
+    this.updateStory(dt);
+    this.updateKick(dt);
     if (this.soulFall < 1) {
       // 새 세계: 영혼이 된 플레이어가 위에서 빙글빙글 천천히 내려와 줄 끝에 선다
       this.soulFall = Math.min(1, this.soulFall + dt / 1.0);
@@ -1694,11 +1987,28 @@ export class World {
 
     // 카메라: 줄 뒤쪽 위에서 앞을 내려다본다. 플레이어가 화면 높이 약 75% 지점에 오도록.
     this.camZ += (this.pz - this.camZ) * Math.min(1, dt * 12);
+    // 지구 탈출 첫 장면: 줄 끝 우주선에서 출발해 줄을 따라 시작 자리로 흘러 내려온다(1이면 우주선 앞, 0이면 제자리)
+    const flyF = this.updateFly(dt);
+    if (flyF > 0) this.camZ = this.pz + (this.fly!.startZ - this.pz) * flyF;
     // 유모차 연출: 옆길이 보이게 카메라를 살짝 뒤로 당긴다
     this.stxPull += ((this.stroller && this.stroller.t < 2 ? 1 : 0) - this.stxPull) * Math.min(1, dt * 3);
-    const camY = this.cam.y + this.stxPull * 1.1;
+    // 염라대왕 앞·속보 장면: 카메라를 뒤로 빼고 위를 올려다봐 큰 모습이 화면에 들어오게 한다
+    const yTarget = this.rebirthT >= 0 ? 1 : this.yeomra && g.stage.id === "underworld" ? 0.85 * this.yeomra.rise + 0.15 * Math.max(0, 1 - (TUNING.stageLength - g.stageCount) / 6) : this.newsWatch ? 0.95 : 0;
+    this.yPull += (yTarget - this.yPull) * Math.min(1, dt * 2.5);
+    const camY = this.cam.y + this.stxPull * 1.1 + this.yPull * 0.6 + flyF * FLY_CAM_UP;
     const lookAhead = this.cam.ahead;
-    const lookY = this.cam.lookY;
+    const lookY = this.cam.lookY + this.yPull * 2.6 + flyF * FLY_LOOK_UP;
+    // 첫 장면 동안에는 멀리(우주선 쪽) 바라보고, 안개도 걷어 길게 선 줄이 보이게 한다
+    const lookFar = flyF * FLY_LOOK_FAR;
+    if (flyF > 0 && this.baseLight) {
+      this.fogObj.near = this.baseLight.fogNear + flyF * 14;
+      this.fogObj.far = this.baseLight.fogFar + flyF * 34;
+      this.flyFog = true;
+    } else if (this.flyFog && this.baseLight) {
+      this.fogObj.near = this.baseLight.fogNear;
+      this.fogObj.far = this.baseLight.fogFar;
+      this.flyFog = false;
+    }
     this.shake *= Math.pow(0.001, dt);
     const sx = (Math.random() - 0.5) * this.shake;
     const sy = (Math.random() - 0.5) * this.shake;
@@ -1709,7 +2019,11 @@ export class World {
     this.sc += ((this.showcaseKind ? 1 : 0) - this.sc) * Math.min(1, dt * 5);
     const k = this.sc * this.sc * (3 - 2 * this.sc);
     const fov = (baseFov - this.punch * 2.2 + this.rushFov * 9 - (this.caughtT >= 0 ? Math.min(1, this.caughtT * 3) * 6 : 0)) * (1 - k) + SHOW_FOV * k;
-    if (Math.abs(this.camera.fov - fov) > 0.01) {
+    // 첫 장면: 줄 뒤 멀리서 우주선까지 보므로 그리는 거리를 잠시 늘린다
+    // 멀어지는 동안 우주선이 툭 잘려 사라지지 않게 첫 장면 내내 넉넉히 그린다(우주선은 안개를 받지 않는다)
+    const far = this.fly ? 170 : 80;
+    if (Math.abs(this.camera.fov - fov) > 0.01 || this.camera.far !== far) {
+      this.camera.far = far;
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
@@ -1717,8 +2031,8 @@ export class World {
     const sh = this.show;
     const showLook = sh.y - sh.d * Math.tan(sh.pitch);
     const cx = SHOW_PLAYER_X * k * k * (3 - 2 * k);
-    this.camera.position.set(sx * (1 - k) + cx, (camY + sy) * (1 - k) + sh.y * k, this.camZ + (this.cam.back + this.stxPull * 2.2) * (1 - k) + sh.d * k);
-    this.camera.lookAt(cx, lookY * (1 - k) + showLook * k, this.camZ - lookAhead * (1 - k));
+    this.camera.position.set(sx * (1 - k) + cx + Math.sin(flyF * Math.PI) * 1.8, (camY + sy) * (1 - k) + sh.y * k, this.camZ + (this.cam.back + this.stxPull * 2.2 + this.yPull * 2.4) * (1 - k) + sh.d * k);
+    this.camera.lookAt(cx, lookY * (1 - k) + showLook * k, this.camZ - (lookAhead + lookFar) * (1 - k));
 
     // 바닥·배경 블록 재배치(무한 스크롤). 바닥은 무늬 한 장 길이 단위로 맞춰 움직여 무늬가 미끄러지지 않는다
     if (this.ground) {
@@ -1820,7 +2134,7 @@ export class World {
       let v = this.views.get(per.id);
       const tz = slotZ(per.slot) + (spread.get(per.slot) ?? 0);
       // 튜토리얼 첫 틈처럼 줄 선 사람이 도깨비로 바뀌면 그 자리에서 새로 만든다
-      if (v && !!v.dk !== (this.uw && per.dokkaebi)) {
+      if (v && !!v.dk !== ((this.uw || this.esc) && per.dokkaebi)) {
         this.dropView(per.id);
         v = undefined;
       }
@@ -1830,14 +2144,14 @@ export class World {
         if (relNew > FAR_SLOTS || (made >= MAKE_PER_FRAME && relNew > 4)) continue;
         made++;
         const rig = this.obtain(per);
-        v = { rig, z: tz, bob: Math.random() * 10, dk: this.uw && per.dokkaebi };
+        v = { rig, z: tz, bob: Math.random() * 10, dk: (this.uw || this.esc) && per.dokkaebi };
         this.views.set(per.id, v);
       }
       seen.add(per.id);
       // 거리별 상세도: 가까운 줄(틈·판정자가 생기는 범위)은 전부, 그 너머는 외곽선·그림자 없이, 안개 너머는 그리지 않는다
       const rel = per.slot - g.playerSlot;
       // 타이틀·결과에서는 바로 뒷사람 머리가 플레이어 머리에 겹쳐 모자처럼 보이므로 잠깐 비켜 둔다
-      v.rig.root.visible = rel <= FAR_SLOTS && !(this.sc > 0.5 && rel <= 1);
+      v.rig.root.visible = rel <= FAR_SLOTS && !(this.sc > 0.5 && rel <= 1) && per.slot <= this.yeomraCut;
       setDetail(v.rig, rel <= DETAIL_SLOTS);
       // 걸어가기(틈 생성·메우기)
       const walking = Math.abs(tz - v.z) > 0.04;
@@ -1845,12 +2159,39 @@ export class World {
       // 쇼케이스에서는 줄이 오른쪽으로 비켜 서고 플레이어는 왼쪽으로 나와, 머리가 겹치지 않는다
       const ks = this.sc * this.sc * (3 - 2 * this.sc);
       v.rig.root.position.set(Math.sin(per.id * 12.9898) * 0.06 + SHOW_LINE_X * ks, 0, v.z);
+      const ci = this.cutIn.get(per.id);
+      if (ci) {
+        // 새치기 NPC 뛰어들기: 옆(±1.7)에서 줄 가운데로 폴짝
+        ci.t += dt;
+        const k = Math.min(1, ci.t / 0.28);
+        const e = 1 - (1 - k) * (1 - k);
+        v.rig.root.position.x += (ci.side === "left" ? -1.7 : 1.7) * (1 - e);
+        v.rig.root.position.y = Math.sin(k * Math.PI) * 0.4;
+        if (k >= 1) this.cutIn.delete(per.id);
+      }
+      const cu = v.rig.root.userData.cutter as { tag: THREE.Sprite; ring: THREE.Mesh; ringMat: THREE.MeshBasicMaterial } | undefined;
+      if (cu) {
+        // 진상: 앞을 본 채(뒷모습) 양팔을 쫙 벌리고 뒷사람을 막아선다(옆으로 빠지면 이 팔에 붙잡힌다). 표지는 통통, 발밑 고리는 깜빡
+        const b = Math.abs(Math.sin(this.time * 7));
+        cu.tag.position.y = 1.15 + b * 0.08;
+        cu.ringMat.opacity = 0.45 + b * 0.5;
+        cu.ring.scale.setScalar(1 + b * 0.15);
+      }
       // 저승: 영혼은 바닥에서 살짝 떠서 저마다 다른 박자로 둥실거린다
       if (v.rig.soul && !v.rig.dokkaebi) floatRig(v.rig, SOUL_FLOAT + Math.sin(this.time * 2.1 + per.id * 1.7) * 0.045);
       this.animateWalk(v.rig, walking, 1);
       this.poseHead(v, per, dt, judges.has(per.slot), walking);
       this.syncSoul(v, per, dt);
       tickRig(v.rig, dt);
+      if (cu && this.caughtById !== per.id) {
+        // 진상 자세는 고개·표정 처리 뒤에 덮어쓴다(붙잡는 연출 중에는 그쪽 동작을 그대로 둔다)
+        v.rig.root.rotation.y = 0;
+        const wave = Math.sin(this.time * 9) * 0.12;
+        v.rig.armL.rotation.set(0, 0, -1.5 - wave);
+        v.rig.armR.rotation.set(0, 0, 1.5 + wave);
+        v.rig.body.rotation.z = Math.sin(this.time * 9) * 0.06;
+        if (v.rig.state.expr !== "angry") setExpression(v.rig, "angry", 9999);
+      }
       if (per.id === this.caughtById) {
         // 들킨 상대가 끼어드는 플레이어 쪽(옆 뒤)으로 몸을 돌려 붙잡는다. 가운데로 미끄러지다 들키면 뒤돌아 허리를 숙여 발목을 잡는다
         const r = v.rig.root.rotation;
@@ -1872,6 +2213,15 @@ export class World {
           v.rig.armL.rotation.set(1.05, 0, -0.18);
           v.rig.armR.rotation.set(1.05, 0, 0.18);
           if (v.rig.state.expr !== "angry") setExpression(v.rig, "angry");
+        } else if (v.rig.root.userData.cutter) {
+          // 새치기 진상: 벌리고 있던 두 팔을 플레이어 쪽으로 확 오므려 끌어안듯 붙잡는다
+          const k = Math.min(1, (this.time - this.caughtAt) / 0.22);
+          const e2 = 1 - (1 - k) * (1 - k);
+          v.rig.armL.rotation.set(1.3 * e2, 0, -1.5 + 1.35 * e2);
+          v.rig.armR.rotation.set(1.3 * e2, 0, 1.5 - 1.35 * e2);
+          v.rig.body.rotation.z = 0;
+          v.rig.body.rotation.x = -0.12 * e2;
+          if (v.rig.state.expr !== "angry") setExpression(v.rig, "angry", 9999);
         } else {
           v.rig.armL.rotation.set(1.45, 0, -0.25); // 두 팔을 앞으로 뻗어 붙잡는다
           v.rig.armR.rotation.set(1.45, 0, 0.25);
@@ -2279,6 +2629,11 @@ export class World {
     this.crowdNear = 0;
     this.crowdDist = 2.6;
     this.soulFall = this.uw ? 0 : 1;
+    this.endYeomra();
+    this.clearEscapeFx();
+    if (this.esc) this.setupEscapeFx(this.newsPending);
+    this.newsPending = false;
+    this.rebirthT = -1;
   }
 
   // ───────── 1000명 돌파: 유모차 전환 연출(main의 STX 시각과 맞춘다: 1.2초 부딪힘, 2.0초 검은 화면) ─────────
@@ -2400,6 +2755,341 @@ export class World {
     for (const m of s.root.userData.mats as THREE.Material[]) m.dispose();
     this.stroller = null;
     if (this.player) this.player.root.rotation.set(0, 0, 0);
+  }
+
+  // ───────── 저승 끝(염라대왕·환생) → 지구 탈출(속보·운석) ─────────
+
+  /** 남은 인원이 적어지면 줄 끝에 염라대왕을 앉히고, 환생·속보·운석을 움직인다 */
+  private updateStory(dt: number) {
+    const g = this.game;
+    const left = TUNING.stageLength - g.stageCount;
+    if (g.stage.id === "underworld" && left <= YEOMRA_FROM && !this.showcaseKind) {
+      if (!this.yeomra) {
+        const y = buildYeomra();
+        this.yeomra = { ...y, z: 0, rise: 0 };
+        this.scene.add(y.root);
+      }
+      const ym = this.yeomra;
+      // 줄 끝(이번 세계 마지막 사람 바로 너머)에 앉는다. 너무 멀면 안개 끝자락에서 기다린다
+      // 남은 인원의 마지막 사람 자리는 틈만큼 뒤로 밀려 있으니 실제 사람 위치로 센다
+      const last = this.lastPersonSlot(Math.max(0, left));
+      const end = this.rebirthT >= 0 ? slotZ(g.playerSlot + 1) - 2.3 : Math.max(slotZ(last + 1) - 2.3, this.pz - YEOMRA_FAR);
+      // 다가올 때는 부드럽게, 물러나야 할 때(플레이어가 앞으로 감)는 바로 물러난다: 늦게 물러나면 먼 틈의 앞사람이 책상에 가려진다
+      ym.z = ym.rise === 0 ? end : Math.min(end, ym.z + (end - ym.z) * Math.min(1, dt * 4));
+      ym.rise = Math.min(1, ym.rise + dt / 2.2);
+      const e = 1 - (1 - ym.rise) * (1 - ym.rise);
+      ym.root.position.set(0, (e - 1) * 7, ym.z);
+      // 안개 끝자락에서 기다리는 동안에는 단 앞까지만 줄을 그린다(사람이 책상 속에 서 있지 않게)
+      this.yeomraCut = this.rebirthT >= 0 ? g.playerSlot : Math.min(last, Math.floor(-(ym.z + 2.6) / SP));
+      ym.update(dt, this.rebirthT >= REBIRTH_TALK_SEC + 0.7 ? "rebirth" : this.rebirthT >= 0 || left <= 8 ? "judge" : "idle");
+    } else if (this.yeomra && this.rebirthT < 0) {
+      // 저승 끝자락이 아닌데 남아 있으면(새 판·처음 화면) 걷는다
+      this.endYeomra();
+    }
+    if (this.rebirthT >= 0) this.updateRebirth(dt);
+    if (this.newsTV) {
+      this.newsTV.update(dt);
+      if (this.newsShowT >= 0 && this.newsHideT < 0 && this.newsShowT < NEWS_SHOW_SEC) {
+        // 속보: 전광판이 땅에서 쑥 솟아오른다(살짝 튀었다가 자리 잡음)
+        this.newsShowT += dt;
+        const k = Math.min(1, this.newsShowT / NEWS_SHOW_SEC);
+        const c = 1.7;
+        const e = 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2);
+        this.newsTV.root.position.y = this.newsBaseY - 6 * (1 - e);
+        this.newsTV.root.visible = true;
+      }
+      if (this.newsHideT >= 0) {
+        // 시작하면 전광판이 하늘로 쑥 올라가며 사라진다(줄 앞을 가리지 않게)
+        this.newsHideT += dt;
+        const k = Math.min(1, this.newsHideT / NEWS_HIDE_SEC);
+        this.newsTV.root.position.y = this.newsBaseY + k * k * 9;
+        if (k >= 1) {
+          this.newsTV.dispose();
+          this.newsTV = null;
+          this.newsHideT = -1;
+        }
+      }
+    }
+    if (this.skyMeteor) {
+      // 거대 운석: 하늘 멀리 늘 같은 자리에 떠 있고, 탈출이 가까워질수록 조금씩 커지며 내려온다
+      const k = Math.min(1, g.stageCount / TUNING.stageLength);
+      // 카메라가 줄을 내려다봐 하늘이 거의 안 보이므로, 화면 위쪽 끝(먼 안개 너머)에 걸리게 카메라 기울기를 따라 높이를 맞춘다
+      // 첫 장면(우주선 쪽을 볼 때)에는 지평선을 가리지 않게 왼쪽 위로 비켜 둔다
+      const ff = this.fly ? 1 - Math.min(1, Math.max(0, (this.fly.t - FLY_HOLD) / FLY_SEC)) : 0;
+      this.skyMeteor.root.position.set(-2.4 + k * 1.2 - ff * 9, SKY_METEOR_Y + this.yPull * SKY_METEOR_LIFT - k * 0.6 + ff * 9, this.camZ - 34);
+      this.skyMeteor.root.scale.setScalar(1 + k * 0.6);
+      this.skyMeteor.update(dt);
+    }
+    if (this.esc) this.updateMeteors(dt);
+    if (this.newsWatch && this.player && this.soulFall >= 1) {
+      // 속보 전광판을 올려다본다
+      const hp = this.player.headPivot;
+      hp.rotation.x += (-0.42 - hp.rotation.x) * Math.min(1, dt * 5);
+      hp.rotation.y += (0 - hp.rotation.y) * Math.min(1, dt * 5);
+      if (this.player.state.expr !== "shock") setExpression(this.player, "shock");
+    }
+  }
+
+  /** 플레이어 앞 n번째 사람의 슬롯(틈은 건너뛴다). 아직 만들어지지 않은 사람은 한 칸씩 이어 있다고 본다 */
+  private lastPersonSlot(n: number): number {
+    const p = this.game.playerSlot;
+    if (n <= 0) return p;
+    const ahead: number[] = [];
+    for (const per of this.game.persons.values()) if (per.slot > p) ahead.push(per.slot);
+    ahead.sort((a, b) => a - b);
+    if (ahead.length >= n) return ahead[n - 1];
+    return (ahead.length ? ahead[ahead.length - 1] : p) + (n - ahead.length);
+  }
+
+  private startRebirth() {
+    this.endStroller();
+    if (!this.yeomra) {
+      // 질주 등으로 한꺼번에 넘어 아직 안 앉았으면 바로 앞에 앉힌다
+      const y = buildYeomra();
+      this.yeomra = { ...y, z: slotZ(this.game.playerSlot + 1) - 2.3, rise: 1 };
+      this.scene.add(y.root);
+    } else {
+      this.yeomra.rise = 1;
+    }
+    this.rebirthT = 0;
+    this.newsPending = true;
+    for (const v of this.views.values()) setExpression(v.rig, "shock", 1.6);
+  }
+
+  /** 염라대왕이 내려다보며 판결(0~0.7초) → 금빛 환생 빛(0.7초~): 플레이어가 빛이 되어 떠오른다 */
+  private updateRebirth(dt: number) {
+    this.rebirthT += dt;
+    const t = this.rebirthT;
+    const p = this.player;
+    if (!p) return;
+    if (t < REBIRTH_TALK_SEC + 0.7) {
+      p.headPivot.rotation.x += (-0.5 - p.headPivot.rotation.x) * Math.min(1, dt * 8);
+      if (p.state.expr !== "shock") setExpression(p, "shock");
+      return;
+    }
+    const k = Math.min(1, (t - REBIRTH_TALK_SEC - 0.7) / 1.3);
+    const e = k * k;
+    p.root.position.y = e * 2.6;
+    p.root.rotation.y = e * Math.PI * 4;
+    p.armL.rotation.set(0, 0, -2.4);
+    p.armR.rotation.set(0, 0, 2.4);
+    if (p.state.expr !== "happy") setExpression(p, "happy");
+    this.glow.visible = true;
+    this.glow.position.set(this.px, 0.6 + e * 2.6, this.pz);
+    const gm = this.glow.material as THREE.MeshBasicMaterial;
+    gm.color.setHex(0xfff2b0);
+    gm.opacity = 0.35 + k * 0.5;
+    if (t - dt < REBIRTH_TALK_SEC + 1.2 && t >= REBIRTH_TALK_SEC + 1.2) {
+      this.burst(0xfff2b0);
+      this.shake = 0.12;
+      this.punch = 1;
+    }
+  }
+
+  private endYeomra() {
+    if (this.yeomra) {
+      this.yeomra.dispose();
+      this.yeomra = null;
+    }
+    this.yeomraCut = Infinity;
+    if (this.player) this.player.root.rotation.set(0, 0, 0);
+  }
+
+  /** 지구 탈출 세계: 하늘의 거대 운석(늘), 처음 내려올 때만 줄 앞 속보 전광판 */
+  private setupEscapeFx(news: boolean) {
+    this.skyMeteor = buildMeteor(3.2);
+    this.scene.add(this.skyMeteor.root);
+    if (news) {
+      this.newsTV = buildNewsTV();
+      // 줄 앞 거리 전광판: 위쪽 하늘에 거대 운석이 함께 보이게 조금 작게, 오른쪽으로 비켜 세운다
+      this.newsTV.root.position.set(0.6, 0.2, this.pz - 8.5);
+      this.newsBaseY = 0.2;
+      this.newsHideT = -1;
+      this.newsShowT = -1;
+      this.newsTV.root.visible = false;
+      this.newsTV.root.scale.setScalar(0.8);
+      this.newsTV.root.rotation.y = -0.12;
+      this.scene.add(this.newsTV.root);
+    }
+    this.meteorT = 3 + Math.random() * 3;
+  }
+
+  private clearEscapeFx() {
+    this.newsTV?.dispose();
+    this.newsTV = null;
+    this.newsHideT = -1;
+    this.skyMeteor?.dispose();
+    this.skyMeteor = null;
+    for (const m of this.meteors) m.m.dispose();
+    this.meteors = [];
+    this.newsWatch = false;
+  }
+
+  /**
+   * 지구 탈출 첫 장면: 아주 멀리 줄 끝에 우주선이 서 있고, 카메라가 우주선 앞에서 줄을 따라 흘러 내려와 시작 자리에 선다.
+   * 줄은 실제 앞사람(안개 안쪽) 너머로 이 장면에서만 보이는 사람들을 이어 세운다. 끝나면 done을 부른다
+   */
+  flyIn(done: () => void) {
+    this.endFly();
+    const g = this.game;
+    const looks = [...g.persons.values()].map((p) => p.look);
+    const rigs: CharacterRig[] = [];
+    if (looks.length) {
+      for (let i = 0; i < FLY_LINE; i++) {
+        const slot = g.playerSlot + FAR_SLOTS + 1 + i;
+        const rig = buildCharacter(looks[i % looks.length], this.theme.topColors);
+        setDetail(rig, false);
+        rig.root.position.set(Math.sin(slot * 12.9898) * 0.06, 0, slotZ(slot));
+        rig.root.rotation.y = Math.PI;
+        this.scene.add(rig.root);
+        rigs.push(rig);
+      }
+    }
+    // 우주선은 도시가 아니라 저 멀리 산 너머 발사장에 있다: 줄 끝 지평선 위로 산 능선과 발사대 불빛만 보인다
+    const lineEnd = slotZ(g.playerSlot + FAR_SLOTS + FLY_LINE);
+    const ship = buildHorizon();
+    ship.position.set(0, 0, lineEnd - FLY_HORIZON);
+    this.scene.add(ship);
+    // 카메라는 줄 끝 몇 명 뒤에서 출발한다: 화면 아래쪽엔 줄 끝 사람들이, 그 너머로 우주선이 보인다
+    this.fly = { t: 0, startZ: lineEnd + 26, ship, rigs, done };
+  }
+
+  /** 걷어차기: 0.4초 동안 한 발을 앞으로 높이 차올리며 몸을 뒤로 젖힌다. '뻥!'은 크게 튀어나왔다가 사라진다 */
+  private updateKick(dt: number) {
+    for (let i = this.pows.length - 1; i >= 0; i--) {
+      const p = this.pows[i];
+      p.t += dt;
+      const k = p.t / 0.5;
+      p.s.scale.setScalar((k < 0.25 ? (k / 0.25) * 1.25 : 1.25 - (k - 0.25) * 0.4) * 1.1);
+      p.s.material.rotation = Math.sin(p.t * 30) * 0.08;
+      p.s.position.y += dt * 0.6;
+      if (k >= 1) {
+        p.s.removeFromParent();
+        this.pows.splice(i, 1);
+      }
+    }
+    if (this.kickT < 0 || !this.player) return;
+    this.kickT += dt;
+    const p = this.player;
+    const k = Math.min(1, this.kickT / 0.4);
+    const up = Math.sin(Math.min(1, k * 1.6) * Math.PI * 0.5) * (1 - Math.max(0, (k - 0.6) / 0.4));
+    const leg = this.kickSide === "left" ? p.legL : p.legR;
+    leg.rotation.x = 1.5 * up;
+    leg.rotation.z = (this.kickSide === "left" ? -0.5 : 0.5) * up;
+    p.body.rotation.x = -0.25 * up;
+    p.armL.rotation.set(0, 0, -1.2 * up - 0.1);
+    p.armR.rotation.set(0, 0, 1.2 * up + 0.1);
+    if (k >= 1) {
+      this.kickT = -1;
+      leg.rotation.set(0, 0, 0);
+      p.body.rotation.x = 0;
+    }
+  }
+
+  /** 첫 장면을 건너뛴다(화면을 누르면) */
+  skipFly() {
+    if (this.fly && this.fly.t < FLY_HOLD + FLY_SEC - 0.4) this.fly.t = FLY_HOLD + FLY_SEC - 0.4;
+  }
+
+  get flying(): boolean {
+    return !!this.fly;
+  }
+
+  /** 첫 장면 진행: 카메라가 우주선 앞에 머물렀다가(FLY_HOLD) 부드럽게 시작 자리로 온다(FLY_SEC). 우주선 쪽 비율을 돌려준다 */
+  private updateFly(dt: number): number {
+    const f = this.fly;
+    if (!f) return 0;
+    f.t += dt;
+    const k = Math.min(1, Math.max(0, (f.t - FLY_HOLD) / FLY_SEC));
+    const e = k * k * (3 - 2 * k);
+    for (const r of f.rigs) tickRig(r, dt);
+    if (k >= 1) {
+      const done = f.done;
+      this.endFly();
+      done?.();
+      return 0;
+    }
+    return 1 - e;
+  }
+
+  private endFly() {
+    const f = this.fly;
+    if (!f) return;
+    for (const r of f.rigs) {
+      r.root.removeFromParent();
+      disposeRig(r);
+    }
+    f.ship.removeFromParent();
+    f.ship.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      }
+    });
+    this.fly = null;
+  }
+
+  /** 염라대왕 머리 위 화면 좌표(0..1). 없으면 null(대사 말풍선 위치) */
+  yeomraScreen(): { x: number; y: number } | null {
+    if (!this.yeomra) return null;
+    const v = this.yeomra.root.position.clone();
+    v.y += 5.4;
+    v.z -= 0.75;
+    v.project(this.camera);
+    return { x: (v.x + 1) / 2, y: Math.max(0.1, (1 - v.y) / 2) };
+  }
+
+  /** 플레이어 머리 위 화면 좌표(0..1, 지금 카메라 기준) */
+  headScreen(y = 1.6): { x: number; y: number } {
+    const v = new THREE.Vector3(this.px, y, this.pz).project(this.camera);
+    return { x: (v.x + 1) / 2, y: (1 - v.y) / 2 };
+  }
+
+  /** main: 시작하기를 누를 때까지 속보를 올려다본다 */
+  watchNews(on: boolean) {
+    this.newsWatch = on && this.esc;
+    if (on && this.newsTV && this.newsShowT < 0) {
+      this.newsShowT = 0;
+      this.shake = Math.max(this.shake, 0.06);
+    }
+    if (!on && this.newsTV && this.newsHideT < 0) this.newsHideT = 0;
+    if (!on && this.player) {
+      this.player.headPivot.rotation.x = 0;
+      setExpression(this.player, "normal");
+    }
+  }
+
+  /** 줄 양옆으로 가끔 작은 운석이 비스듬히 떨어져 흙먼지를 일으킨다(규칙과 상관없는 볼거리) */
+  private updateMeteors(dt: number) {
+    const g = this.game;
+    const live = (g.phase === "playing" || g.phase === "rush" || g.phase === "ready") && !this.showcaseKind;
+    this.meteorT -= dt;
+    if (live && this.meteorT <= 0 && this.meteors.length < 3) {
+      this.meteorT = 2.5 + Math.random() * 4.5;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const m = buildMeteor(0.32 + Math.random() * 0.18);
+      // 운석은 -x로 떨어지게 만들어져 있다: 왼쪽에 떨어질 것은 좌우를 뒤집어 +x로 떨어뜨린다
+      m.root.scale.x = side < 0 ? -1 : 1;
+      const landX = side * (1.3 + Math.random() * 0.9); // 줄 옆 인도(건물 벽 안쪽)
+      // 카메라가 줄을 내려다봐 높은 하늘은 안 보인다: 화면 위 끝 바로 위에서 떨어뜨려 떨어지는 모습이 0.7초쯤 보이게
+      const sx = landX + side * 1.4;
+      m.root.position.set(sx, 5.5, this.pz - 2 - Math.random() * 7);
+      this.scene.add(m.root);
+      this.meteors.push({ m, v: new THREE.Vector3(-side * 1.4, -5.5, 0) });
+    }
+    for (let i = this.meteors.length - 1; i >= 0; i--) {
+      const it = this.meteors[i];
+      it.m.root.position.addScaledVector(it.v, dt);
+      it.m.update(dt);
+      if (it.m.root.position.y <= 0.1) {
+        const q = it.m.root.position;
+        for (let j = 0; j < 7; j++) this.spawnPuff(q.x, 0.15, q.z, (Math.random() - 0.5) * 2.4, 0.8 + Math.random() * 1.4, (Math.random() - 0.5) * 2.4, j % 2 ? 0xffa24a : 0x8a7a6a);
+        if (Math.abs(q.z - this.pz) < 10) this.shake = Math.max(this.shake, 0.07);
+        it.m.dispose();
+        this.meteors.splice(i, 1);
+      }
+    }
   }
 
   /** 발밑 안개·흙먼지 한 덩이(어깨빵 흙먼지와 같은 묶음을 돌려 쓴다) */

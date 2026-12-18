@@ -1,8 +1,8 @@
 import { TUNING, diff, nunchiFillSec, comboMultiplier, gapLifeSec, stageDiffCount, stageDiff, ghostChanceAt, type StageRules, type StageDiffKey } from "../config/tuning";
 import { Rng } from "./rng";
-import { THEMES, PERSONAS, GHOST_LINES, SLIDE_LINES, themeById, type Theme } from "./themes";
+import { THEMES, PERSONAS, GHOST_LINES, SLIDE_LINES, CUTTER_LINES, themeById, type Theme } from "./themes";
 import { type StageDef, type StageId, stageDef, nextStage } from "./stages";
-import { type PerkId, perkLevel, rollPerkOffer, rushAllowance } from "./perks";
+import { type PerkId, perkLevel, perkMax, rollPerkOffer, rushAllowance } from "./perks";
 
 /**
  * 쏙쏙 새치기 게임 규칙(렌더링과 분리된 순수 로직).
@@ -21,11 +21,11 @@ const TIMES: TimeOfDay[] = ["day", "dusk", "night"];
 /** stageClear: 스테이지를 깨고 다음 세계로 넘어가는 연출 중(규칙이 멈춘다) */
 export type Phase = "ready" | "playing" | "rush" | "stageClear" | "over";
 /** ghost: 우는 귀신 틈에 좌우로 들어가다 들킴, slideCaught: 보통 틈에 가운데로 미끄러지다 들킴(저승) */
-export type OverReason = "caught" | "nunchi" | "closed" | "ghost" | "slideCaught";
+export type OverReason = "caught" | "nunchi" | "closed" | "ghost" | "slideCaught" | "cutter";
 /** 판정 종류. normal: 판정자 시선으로 좌우 판정, ghost: 우는 귀신(가운데 슬라이딩만 통과) */
 export type GapKind = "normal" | "ghost" | "dokkaebi";
 /** 가운데 버튼 결과 */
-export type CenterResult = "ignored" | "buffered" | "rush" | "slide" | "shove" | "caught";
+export type CenterResult = "ignored" | "buffered" | "rush" | "slide" | "shove" | "caught" | "fling";
 
 export interface Look {
   hair: number; // 0..9
@@ -56,8 +56,10 @@ export interface Person {
   phone: boolean;
   /** 우는 귀신(저승): 고개를 돌리지 않고 위를 보며 운다. 그 뒤 틈은 가운데로만 지나간다 */
   ghost: boolean;
-  /** 빨간 도깨비(저승): 방망이를 든 도깨비. 이 사람 앞 틈에 들어가면 눈치 바가 절반 찬 채로 시작한다 */
+  /** 빨간 도깨비(저승)·검은 정장 요원(지구 탈출). 이 사람 앞 틈에 들어가면 눈치 바가 절반 찬 채로 시작한다 */
   dokkaebi: boolean;
+  /** 새치기 NPC(지구 탈출): 내 바로 앞에 끼어든 사람과 그가 튀어나온 쪽. 가운데 버튼으로 그쪽으로 날린다 */
+  cutter: Side | null;
   look: Look;
   persona: string;
   waitedMin: number;
@@ -91,6 +93,12 @@ export type GameEvent =
   | { type: "tapIgnored"; side: Side | "center" }
   /** how: side(보는 쪽으로 들어감) / ghost(우는 귀신 틈에 좌우로) / slide(보통 틈에 가운데로) */
   | { type: "caught"; side: Side | "center"; by: Person; line: string; how: "side" | "ghost" | "slide" }
+  /** 새치기 NPC(지구 탈출)가 내 바로 앞에 끼어듦(side: 튀어나온 쪽). hold면 튜토리얼로 멈춰 가르친다 */
+  | { type: "cutterIn"; person: Person; side: Side; hold: boolean }
+  /** 가운데 버튼으로 새치기 NPC를 그가 들어온 쪽으로 날림 */
+  | { type: "cutterFling"; person: Person; side: Side }
+  /** 새치기 NPC를 날리지 않고 다음 틈으로 가려다 붙잡힘 */
+  | { type: "cutterCaught"; side: Side; by: Person; line: string }
   /** 스테이지 stageLength명 돌파. to가 null이면 다음 세계가 없어 그대로 이어 간다 */
   | { type: "stageClear"; from: StageDef; to: StageDef | null; stageCount: number }
   /** 다음 세계 줄이 준비됨(enterNextStage). movedPerks: 폰 삼매경에서 저승 안개로 옮긴 단계 */
@@ -351,9 +359,16 @@ export class Game {
     return diff(key, this.diffCount);
   }
 
-  /** 저승 튜토리얼 구간: 도깨비 안내(도깨비 앞 틈 → 곧장 앞 틈)를 마칠 때까지. 늦어도 처음 tutorialCuts명까지 */
+  /** 저승·지구 탈출 튜토리얼 구간: 도깨비(요원) 안내, 지구 탈출은 새치기 NPC 안내까지 마칠 때까지. 늦어도 처음 tutorialCuts명까지 */
   get inTutorial(): boolean {
-    return this.rules.tutorialCuts > 0 && !this.dkLessonDone && this.stageCount < this.rules.tutorialCuts && this.opts.tutorialStages.includes(this.stage.id);
+    const lessons = this.dkLessonDone && (this.rules.cutterChance <= 0 || this.cutLessonDone);
+    return this.rules.tutorialCuts > 0 && !lessons && this.stageCount < this.rules.tutorialCuts && this.opts.tutorialStages.includes(this.stage.id);
+  }
+
+  /** 지금 내 바로 앞에 끼어든 새치기 NPC(없으면 null) */
+  get cutter(): Person | null {
+    const per = this.persons.get(this.playerSlot + 1);
+    return per?.cutter ? per : null;
   }
 
   /** 결과에 보낼 스테이지별 인원(지나온 순서대로, 마지막이 끝난 스테이지) */
@@ -431,6 +446,7 @@ export class Game {
       phone,
       ghost: false,
       dokkaebi: dk,
+      cutter: null,
       look,
       persona: r.pick(PERSONAS),
       waitedMin: r.pick([10, 20, 30, 40, 60, 90, 120]),
@@ -470,11 +486,25 @@ export class Game {
     const near = slots.length ? Math.max(...slots) + 2 : p + lo;
     const far = slots.length ? Math.max(...slots) + 3 : p + hi;
     // 단, 플레이어 앞 gapMaxAhead칸보다 멀리는 만들지 않는다(안개 속 틈 방지). 앞 틈들이 메워지거나 쓰이면 다시 생긴다
-    const last = Math.min(Math.max(p + hi, far), p + TUNING.gapMaxAhead);
+    let last = Math.min(Math.max(p + hi, far), p + TUNING.gapMaxAhead);
+    // 저승 끝자락: 줄 끝(남은 인원의 마지막 사람) 너머 염라대왕 뒤에는 틈을 내지 않는다. 판정자가 마지막 사람까지만
+    if (this.stage.id === "underworld" && !this.clearedThisStage) {
+      const left = TUNING.stageLength - this.stageCount;
+      if (left > 0 && left <= TUNING.gapMaxAhead + 2) {
+        let seen = 0;
+        for (let s = p + 1; s <= p + LINE_AHEAD; s++) {
+          if (this.persons.has(s) && ++seen === left) {
+            last = Math.min(last, s + 1);
+            break;
+          }
+        }
+      }
+    }
     for (let s = Math.max(p + lo, near); s <= last; s++) {
       const here = this.persons.get(s);
       const judge = this.persons.get(s - 1);
       if (!here || !judge) continue;
+      if (judge.cutter) continue; // 끼어든 새치기 NPC 앞에는 틈을 내지 않는다(날려야 할 사람)
       if (judge.walkT > 0 || judge.nextGaze) continue; // 판정자가 걷거나 고개 돌리는 중이면 피함
       if (this.gapAt(s + 1) || this.gapAt(s - 1)) continue;
       candidates.push(s);
@@ -591,6 +621,8 @@ export class Game {
    * 1스테이지는 지금처럼 어깨빵 전용이다(쓸 수 없으면 아무 일도 없다)
    */
   tapCenter(): CenterResult {
+    // 지구 탈출: 끼어든 새치기 NPC가 있으면 이동 중에도 바로 날린다
+    if (this.stage.centerAction === "fling" && this.fling()) return "fling";
     const slideStage = this.stage.centerAction === "slide";
     if (this.phase === "rush") {
       if (!slideStage) return "ignored";
@@ -643,6 +675,46 @@ export class Game {
       return;
     }
     this.passGap(target, "left", pardon, false, true);
+  }
+
+  /**
+   * 새치기 NPC를 내 바로 앞(playerSlot+1)에 끼워 넣는다. 튜토리얼에서는 도깨비(요원) 안내를 마친 뒤 첫 새치기에 꼭 한 번 나와
+   * 멈춰 가르치고(cutHold), 그 밖에는 cutterChance 확률. 튜토리얼 중 다른 때는 나오지 않는다
+   */
+  private maybeCutter() {
+    if (this.cutter) return;
+    const teach = this.inTutorial && this.dkLessonDone && !this.cutLessonDone;
+    if (this.inTutorial && !teach) return;
+    if (!teach && !this.rng.chance(this.rules.cutterChance)) return;
+    const p = this.playerSlot;
+    const side: Side = this.rng.chance(0.5) ? "left" : "right";
+    this.shiftRange(p + 1, Number.POSITIVE_INFINITY, 1);
+    const per = this.makePerson(p + 1);
+    per.dokkaebi = false;
+    per.phone = false;
+    per.gaze = "front";
+    per.cutter = side;
+    per.lockT = 9999; // 끼어든 사람은 고개를 돌리지 않는다(날릴 때까지)
+    this.persons.set(p + 1, per);
+    if (teach) this.cutHold = true;
+    this.emit({ type: "cutterIn", person: per, side, hold: teach });
+  }
+
+  /** 가운데 버튼: 내 앞에 끼어든 새치기 NPC를 그가 들어온 쪽으로 날린다. 날리면 줄이 한 칸 당겨진다 */
+  fling(): boolean {
+    const per = this.cutter;
+    if (!per || (this.phase !== "playing" && this.phase !== "rush")) return false;
+    const p = this.playerSlot;
+    this.persons.delete(p + 1);
+    this.shiftRange(p + 2, Number.POSITIVE_INFINITY, -1);
+    this.cutterFlings++;
+    if (this.cutHold) {
+      this.cutHold = false;
+      this.cutLessonDone = true;
+    }
+    this.fillAhead();
+    this.emit({ type: "cutterFling", person: per, side: per.cutter ?? "left" });
+    return true;
   }
 
   /** 면죄부(판다 → 비상 애교 → 애교부리기)를 하나 쓴다 */
@@ -773,6 +845,17 @@ export class Game {
   }
 
   private doMove(side: Side) {
+    const cut = this.cutter;
+    if (cut) {
+      // 끼어든 새치기 NPC를 날리지 않고 옮기려 함: 튜토리얼 멈춤 중에는 무시, 아니면 붙잡혀 끝
+      if (this.cutHold) {
+        this.emit({ type: "tapIgnored", side });
+        return;
+      }
+      this.gameOver("cutter", cut, this.rng.pick(CUTTER_LINES));
+      this.emit({ type: "cutterCaught", side, by: cut, line: this.overLine });
+      return;
+    }
     const target = this.nearestGap();
     if (!target) {
       // 미결 사항(제안안 채택): 앞에 틈이 없으면 입력 무시
@@ -809,6 +892,12 @@ export class Game {
   dkHold = false;
   /** 저승 튜토리얼: 멈춘 채 앞 틈으로 옮겨 도깨비 안내를 마쳤다(이때부터 튜토리얼이 끝나고 제대로 시작) */
   dkLessonDone = false;
+  /** 지구 탈출 튜토리얼: 첫 새치기 NPC가 끼어들어 멈춘 채 가운데 버튼을 기다리는 중 */
+  cutHold = false;
+  /** 지구 탈출 튜토리얼: 새치기 NPC를 한 번 날려 안내를 마쳤다 */
+  cutLessonDone = false;
+  /** 새치기 NPC를 날린 수(결과·통계용) */
+  cutterFlings = 0;
 
   /** 틈으로 들어가 앞사람들을 제친다(좌우 새치기·가운데 슬라이딩 공통). slide면 side는 의미 없다 */
   private passGap(target: Gap, side: Side, pardon: PardonKind | null, turning: boolean, slide: boolean) {
@@ -890,6 +979,9 @@ export class Game {
       }
       this.emit({ type: "rainbowTicket", side, slot: target.slot, count: rainbowRush ? TUNING.rainbowTicketNeed : this.rainbowTickets });
     }
+
+    // 새치기 NPC(지구 탈출): 내가 틈에 들어간 순간 누군가 내 바로 앞에 끼어든다. 요원 앞 틈 직후·애교 중·황금 틈은 빼고
+    if (!pardon && !slide && !dk && !target.golden && !rainbowRush && this.rules.cutterChance > 0) this.maybeCutter();
 
     if (pardon && judge) {
       // 애교 시간(기본 1초): 남은 틈이 모두 닫히고, 눈치 바는 0에서 오르지 않으며, 입력을 받지 않는다
@@ -1028,6 +1120,10 @@ export class Game {
     this.idleT = 0;
     this.dokkaebiChain = false;
     this.dkHold = false;
+    this.cutHold = false;
+    this.dokkaebiTaught = false;
+    this.dkLessonDone = false;
+    this.cutLessonDone = false;
     this.clearedThisStage = false;
     this.lineCount = 0;
     this.lineThemes = this.stageThemes(next);
@@ -1040,17 +1136,20 @@ export class Game {
     this.nunchiHoldT = 0;
     this.crowd = 0;
     this.ghostRow = 0;
-    // 폰 삼매경은 1스테이지 전용: 그 단계만큼 저승 안개로 옮긴다
+    // 폰 삼매경(1·3스테이지)과 저승 안개(저승)는 서로 짝이다: 새 세계에 없는 쪽은 그 단계만큼 짝으로 옮긴다(짝의 최대 단계까지)
     const moved = this.perks.filter((p) => !next.perks.includes(p));
     let movedPerks = 0;
     if (moved.length) {
+      const pair: Partial<Record<PerkId, PerkId>> = { phone: "mist", mist: "phone" };
+      const kept = this.perks.filter((p) => next.perks.includes(p));
       for (const p of moved) {
-        if (p === "phone") {
-          this.perks.push("mist");
+        const to = pair[p];
+        if (to && next.perks.includes(to) && kept.filter((x) => x === to).length < Math.min(perkMax(to), this.rules.perkLevelCap)) {
+          kept.push(to);
           movedPerks++;
         }
       }
-      this.perks = this.perks.filter((p) => next.perks.includes(p));
+      this.perks = kept;
     }
     this.buildLine();
     this.spawnT = 0.6;
@@ -1186,6 +1285,7 @@ export class Game {
     this.overLine = line;
     this.buffered = null;
     this.dkHold = false;
+    this.cutHold = false;
   }
 
   /** 리워드 광고 이어하기(한 판에 1회) */
@@ -1198,6 +1298,14 @@ export class Game {
       this.overBy.phone = true;
       this.overBy.ghost = false;
       this.overBy.nextGaze = null;
+    }
+    // 새치기 NPC에게 붙잡혔다면 그 NPC는 줄에서 빠진다
+    const cut = this.cutter;
+    if (cut) {
+      this.persons.delete(this.playerSlot + 1);
+      this.shiftRange(this.playerSlot + 2, Number.POSITIVE_INFINITY, -1);
+      if (this.overBy === cut) this.overBy = null;
+      this.emit({ type: "cutterFling", person: cut, side: cut.cutter ?? "left" });
     }
     // 귀신 틈은 보통 틈으로 바꾼다(판정자가 초록이 되어 양쪽 다 안전)
     for (const g of this.gaps) {
@@ -1233,7 +1341,7 @@ export class Game {
     }
     this.playTime += dt;
 
-    this.updatePersons(dt, !!this.perkOffer || this.dkHold); // 특전 고르는 동안·도깨비 안내 멈춤 중에는 고개를 돌리지 않는다
+    this.updatePersons(dt, !!this.perkOffer || this.dkHold || this.cutHold); // 특전 고르는 동안·도깨비 안내 멈춤 중에는 고개를 돌리지 않는다
 
     if (this.phase === "rush") {
       this.rushT -= dt;
@@ -1293,7 +1401,7 @@ export class Game {
       }
     }
     // 도깨비 안내 멈춤: 틈·눈치 바·마감이 멈춘다(앞 틈으로 옮기면 풀린다)
-    if (this.dkHold) return;
+    if (this.dkHold || this.cutHold) return;
 
     // 틈 수명
     const life = this.gapLife;

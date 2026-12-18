@@ -320,6 +320,27 @@ const G = {
   visorRim: new THREE.SphereGeometry(0.372, 28, 6, Math.PI * 1.5 - 1.03, 2.06, Math.PI / 2 - 0.235, 0.42),
   /** 건달 선글라스 알 */
   lens: new THREE.BoxGeometry(0.15, 0.085, 0.03),
+  /** 요원 선글라스 알: 아래가 둥근 각진 알(옆에서 봐도 두께가 보이게 살짝 두껍다) */
+  agentLens: (() => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-0.075, 0.04);
+    sh.lineTo(0.075, 0.04);
+    sh.lineTo(0.07, -0.01);
+    sh.quadraticCurveTo(0.06, -0.05, 0.0, -0.05);
+    sh.quadraticCurveTo(-0.06, -0.05, -0.07, -0.01);
+    sh.closePath();
+    return mergeVertices(new THREE.ExtrudeGeometry(sh, { depth: 0.024, bevelEnabled: false, curveSegments: 4 }).translate(0, 0, -0.012));
+  })(),
+  /** 요원 이어폰 꼬인 줄(귀 뒤에서 목깃 안으로 내려간다. 머리 원점 기준) */
+  agentWire: (() => {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40;
+      const a = t * Math.PI * 2 * 4.5;
+      pts.push(new THREE.Vector3(0.335 - t * 0.07 + Math.cos(a) * 0.014, -0.06 - t * 0.3, 0.07 + t * 0.06 + Math.sin(a) * 0.014));
+    }
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.0075, 4, false);
+  })(),
   /** 고양이 후드 뒤 줄무늬(머리 뒤를 감싸는 짧은 호) */
   stripe: new THREE.TorusGeometry(0.362, 0.022, 4, 10, 0.75),
   /**
@@ -560,6 +581,8 @@ export interface CharacterRig {
   soul?: { lampTop: THREE.Object3D; lampHand: THREE.Object3D; veil: THREE.Object3D | null };
   /** 빨간 도깨비(저승): 영혼처럼 손에 호롱불을 들 수 있지만 떠다니지 않고 머리 위 호롱불도 없다 */
   dokkaebi?: boolean;
+  /** 검은 정장 요원(3스테이지 우주선 줄): 선글라스를 늘 쓰고 있다 */
+  agent?: boolean;
   detailOn: boolean;
   state: { blinkT: number; blink: number; expr: Expression; exprT: number; seed: number; rest: number; eyeY: number };
   /** 황금왕 왕관 별빛(시간: sparkT) */
@@ -1121,6 +1144,39 @@ function headParts(style: string, soul = false): Map<Slot, THREE.BufferGeometry>
         p.add("acc", G.zip, [0, 0.565, 0], [0, 0, Math.PI / 2], [0.7, 0.18, 0.9], 1.12);
         break;
       }
+      case "agent": {
+        // 검은 정장 요원: 짧게 정돈한 옆가르마 머리 + 늘 쓰는 검은 선글라스(다리가 귀까지) + 오른쪽 귀 이어폰과 꼬인 줄
+        p.add("hair", G.hairTop, [0, 0.004, 0], [0, 0, 0], 1.01, 1);
+        p.add("hair", hairBack(Math.PI * 0.58), [0, 0, 0], [0, 0, 0], 1, 1);
+        {
+          // 이마 위로 단정하게 넘긴 앞머리(가르마 쪽이 조금 높다)
+          const f = onHead(0.12, 0.2, 0.335);
+          p.add("hair", G.ball, f.pos, [0.45, f.rotY, -0.12], [0.22, 0.07, 0.06]);
+          const g = onHead(-0.42, 0.22, 0.33);
+          p.add("hair", G.ball, g.pos, [0.4, g.rotY, 0.2], [0.11, 0.06, 0.05]);
+          for (const sd of [-1, 1]) {
+            const t = onHead(sd * 1.25, 0.02, 0.33);
+            p.add("hair", G.ball, t.pos, [0, t.rotY, 0], [0.05, 0.11, 0.05]);
+          }
+        }
+        // 선글라스: 두 알 + 가운데 다리 + 귀로 가는 다리
+        for (const sd of [-1, 1]) {
+          const l = onHead(sd * EYE_YAW_H, -0.008, HEAD_R + 0.03);
+          p.add("dark", G.agentLens, l.pos, [0, l.rotY, 0], 1, 1.15);
+          // 알 위 비스듬한 반사광
+          const hl = onHead(sd * EYE_YAW_H - 0.05, 0.012, HEAD_R + 0.046);
+          p.add("acc2", G.ball, hl.pos, [0, hl.rotY, 0.5], [0.032, 0.008, 0.004]);
+        }
+        {
+          const br = onHead(0, 0.016, HEAD_R + 0.03);
+          p.add("dark", G.zip, br.pos, [0, 0, Math.PI / 2], [1, 0.3, 1]);
+          for (const sd of [-1, 1]) p.add("dark", G.zip, [sd * 0.318, 0.012, -0.12], [0, sd * 1.0, Math.PI / 2], [0.8, 0.62, 0.9]);
+        }
+        // 이어폰(오른쪽 귀) + 꼬인 줄
+        p.add("acc", G.ball, [0.338, -0.04, 0.03], [0, 0, 0], [0.03, 0.036, 0.03], 1.1);
+        p.add("acc", G.agentWire, [0, 0, 0], [0, 0, 0], 1);
+        break;
+      }
       case "muscle":
         p.add("hair", G.hairTop, [0, 0, 0], [0, 0, 0], 1, 1);
         p.add("hair", hairBack(Math.PI * 0.55), [0, 0, 0], [0, 0, 0], 1, 1);
@@ -1140,11 +1196,12 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
   return cached(`body:${top}:${bottom}:${extra}`, (p) => {
     const muscle = extra === "muscle";
     const dkb = extra === "dokkaebi";
+    const agent = extra === "agent";
     const tw = muscle ? 1.28 : dkb ? 1.16 : extra === "panda" ? 1.08 : 1;
     const onesie = extra === "panda" || extra === "cat";
-    if (extra !== "wizard" && extra !== "boss" && !onesie) p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
+    if (extra !== "wizard" && extra !== "boss" && !agent && !onesie) p.add("top", G.torso, [0, 0.15, 0], [0, 0, 0], [tw, 1, 1], 1.075);
     if (onesie) p.add("top", G.onesie, [0, -0.005, 0], [0, 0, 0], [tw, 1, 1], 1.075);
-    else if (extra === "wizard" || extra === "boss") {
+    else if (extra === "wizard" || extra === "boss" || agent) {
       // 로브·재킷이 몸통과 엉덩이를 한 덩어리로 덮는다
     } else if (top === 3) p.add("top", G.skirt, [0, 0.12, 0], [0, 0, 0], [1.05, 1, 1.05], 1.05);
     else if (bottom === 1) p.add("bottom", G.skirt, [0, 0.13, 0], [0, 0, 0], 1, 1.05);
@@ -1212,6 +1269,20 @@ function bodyParts(top: number, bottom: number, extra: string): Map<Slot, THREE.
       p.add("dark", G.necktie, [0, 0.475, -0.224], [0.14, 0, 0], 1, 1.12);
       p.add("acc2", G.ball, [-0.12, 0.415, -0.2], [0, 0.3, 0.4], [0.035, 0.022, 0.016], 1.1);
       p.add("dark", G.ball, [0, 0.2, -0.232], [0, 0, 0], 0.019);
+    }
+    if (agent) {
+      // 검은 정장: 엉덩이까지 오는 재킷(어깨를 조금 넓게) + 흰 셔츠 V + 흰 깃 + 가는 검은 넥타이 + 앞섶 단추 둘. 등 가운데 트임선
+      p.add("top", G.jacket, [0, -0.005, 0], [0, 0, 0], [1.06, 1, 1.03], 1.075);
+      p.add("white", G.ball, [0, 0.47, -0.172], [0.35, 0, 0], [0.095, 0.09, 0.055]);
+      for (const sd of [-1, 1]) {
+        p.add("white", G.ball, [sd * 0.055, 0.525, -0.145], [0, 0, sd * 0.75], [0.07, 0.032, 0.05], 1.12);
+        // 재킷 옷깃(셔츠 V 양옆으로 비스듬히 접힌 띠)
+        p.add("acc2", G.zip, [sd * 0.068, 0.45, -0.214], [0.14, 0, -sd * 0.5], [1.3, 0.62, 1], 1.1);
+      }
+      p.add("dark", G.ball, [0, 0.488, -0.2], [0, 0, 0], [0.028, 0.026, 0.026], 1.12);
+      p.add("dark", G.necktie, [0, 0.475, -0.224], [0.14, 0, 0], [0.68, 1, 1], 1.12);
+      for (const y of [0.25, 0.17]) p.add("acc2", G.ball, [0, y, -0.244], [0, 0, 0], 0.016);
+      p.add("acc2", G.zip, [0, 0.2, 0.243], [-0.05, 0, 0], [0.45, 0.42, 0.6]);
     }
     if (extra === "perfect") {
       // 전대물 슈트: 가슴의 흰 V 무늬 + 금색 엠블럼 + 흰 벨트(금 버클) + 등의 흰 줄
@@ -1454,6 +1525,8 @@ export interface BuildOpts {
   soul?: boolean;
   /** 빨간 도깨비(저승 줄): 붉은 피부·뿔·송곳니·호피 두르개·방망이. 다리로 서 있고 손 호롱불만 든다 */
   dokkaebi?: boolean;
+  /** 검은 정장 요원(3스테이지 우주선 줄): 검은 정장·흰 셔츠·가는 넥타이·검은 선글라스·이어폰. 영혼 모드와 같이 쓰지 않는다 */
+  agent?: boolean;
 }
 
 /** 영혼 꼬리 끝이 바래 가는 색(저승 안개빛) */
@@ -1471,10 +1544,11 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   const botC = player ? player.bottom : BOTTOM[look.bottomColor];
   const hairC = player ? player.hair : HAIR[look.hairColor];
   const dk = !!opts.dokkaebi && !player;
-  const extra = dk ? "dokkaebi" : player?.extra;
+  const ag = !!opts.agent && !player && !dk;
+  const extra = dk ? "dokkaebi" : ag ? "agent" : player?.extra;
   const muscle = extra === "muscle";
-  const topIdx = dk ? 0 : player ? (extra ? 0 : 1) : look.top;
-  const botIdx = dk ? 1 : player ? 0 : look.bottom;
+  const topIdx = dk || ag ? 0 : player ? (extra ? 0 : 1) : look.top;
+  const botIdx = dk ? 1 : ag ? 0 : player ? 0 : look.bottom;
   const bare = topIdx === 3 || botIdx === 1 || botIdx === 2;
   const style = extra ?? (player ? "short" : HAIR_STYLES[look.hair % HAIR_STYLES.length]);
   const blushC = new THREE.Color(skinC).lerp(new THREE.Color(0xff7f93), 0.55).getHex();
@@ -1559,7 +1633,19 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     colors.acc = 0xf6e7bc;
     colors.acc2 = 0x231a16;
   }
-  const soul = !!opts.soul && !dk;
+  if (ag) {
+    // 검은 정장(밤 조명에서도 형태가 읽히게 순검정보다 살짝 밝게), 짙은 머리, 검은 구두, 살색 이어폰
+    const suit = [0x24252d, 0x1f2028, 0x2a2a33][seed % 3];
+    colors.top = colors.bottom = colors.leg = suit;
+    colors.hair = [0x1c1618, 0x2a211c, 0x3b2b25][(seed >> 1) % 3];
+    colors.shine = new THREE.Color(colors.hair).offsetHSL(0, 0.04, 0.12).getHex();
+    colors.shoe = 0x15151a;
+    colors.dark = 0x0f0f14;
+    colors.white = 0xffffff;
+    colors.acc = 0xd6dbe2;
+    colors.acc2 = 0x4a4d5c;
+  }
+  const soul = !!opts.soul && !dk && !ag;
   if (soul) {
     // 핏기 없는 창백한 얼굴, 꼬리는 안개빛으로 바랜다
     colors.skin = new THREE.Color(skinC).lerp(new THREE.Color(0xe6eefa), 0.5).getHex();
@@ -1599,11 +1685,11 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   topMesh.position.y = LIFT;
 
   // 팔(어깨 기준 회전)
-  const armColors = dk ? { ...colors } : { ...colors, top: muscle ? skinC : extra === "panda" ? 0x2b2b35 : topC, skin: extra === "panda" ? 0x2b2b35 : extra === "commando" ? 0xc9a46e : skinC };
+  const armColors = dk || ag ? { ...colors } : { ...colors, top: muscle ? skinC : extra === "panda" ? 0x2b2b35 : topC, skin: extra === "panda" ? 0x2b2b35 : extra === "commando" ? 0xc9a46e : skinC };
   const ap = armParts(muscle || dk);
   const armL = new THREE.Mesh();
   const armR = new THREE.Mesh();
-  const ax = (muscle ? 0.29 : dk ? 0.25 : 0.205) * wide;
+  const ax = (muscle ? 0.29 : dk ? 0.25 : ag ? 0.215 : 0.205) * wide;
   armL.position.set(-ax, 0.5 + LIFT, 0);
   armR.position.set(ax, 0.5 + LIFT, 0);
   armL.rotation.z = -ARM_REST;
@@ -1758,7 +1844,9 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   mouthFlat.visible = false;
   // 얼굴은 묶어 두고, 먼 사람은 통째로 끈다(작아서 안 보이는데 드로우콜만 든다)
   const faceGroup = new THREE.Group();
-  faceGroup.add(eyes, happy, brows, mouth, mouthO, mouthFlat);
+  // 요원은 눈이 선글라스 위아래로 삐져나오지 않게 눈을 장면에 붙이지 않는다(눈썹·입만 보인다)
+  if (ag) faceGroup.add(brows, mouth, mouthO, mouthFlat);
+  else faceGroup.add(eyes, happy, brows, mouth, mouthO, mouthFlat);
   // 퍼펙트맨은 헬멧이 얼굴을 덮으므로 눈·입을 그리지 않는다(표정 전환은 그대로 돌지만 장면에 붙지 않는다)
   // 특전 사도 복면·보안경으로 얼굴을 가린다
   if (extra !== "perfect" && extra !== "commando") headPivot.add(faceGroup);
@@ -1769,9 +1857,9 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
 
   // 플레이어는 카메라에 가까워 크게 보이므로 조금 작게 둔다
   // 크기는 고르게만 바꾼다(가로만 늘리면 머리가 타원으로 눌려 보인다)
-  root.scale.setScalar(player ? 0.94 : look.height * (dk ? 1.1 : 1));
+  root.scale.setScalar(player ? 0.94 : look.height * (dk ? 1.1 : ag ? 1.08 : 1));
 
-  const skinned = skinify(root, [legL, legR, body, armL, armR, headPivot, ...extraBones], [legL, legR, topMesh, armL, armR, head, ...extraBones], outline, `${muscle ? "m" : ""}${soul ? "s" : ""}${dk ? "d" : ""}`);
+  const skinned = skinify(root, [legL, legR, body, armL, armR, headPivot, ...extraBones], [legL, legR, topMesh, armL, armR, head, ...extraBones], outline, `${muscle ? "m" : ""}${soul ? "s" : ""}${dk ? "d" : ""}${ag ? "a" : ""}`);
   // 바인드한 뒤에 숨긴다(크기 0인 뼈대에 묶인 정점은 한 점으로 모여 보이지 않는다)
   if (soulParts) {
     if (dk) soulParts.lampTop.scale.setScalar(0);
@@ -1805,6 +1893,11 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   rig.skinned = skinned;
   rig.soul = soulParts;
   if (dk) rig.dokkaebi = true;
+  if (ag) {
+    rig.agent = true;
+    // 무뚝뚝한 일자 입(눈은 선글라스에 가린다)
+    rig.state.rest = 2;
+  }
   if (opts.angry) setExpression(rig, "angry");
   else if (rig.state.rest) setExpression(rig, "normal");
   return rig;

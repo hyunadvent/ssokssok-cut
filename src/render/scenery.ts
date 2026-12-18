@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { isUnderworldTheme, type Theme } from "../game/themes";
+import { isEscapeTheme, isUnderworldTheme, type Theme } from "../game/themes";
 import type { TimeOfDay } from "../game/Game";
 import { toon } from "./characters";
 import { uwBlockJob, uwGroundTexture, uwLight, uwStyle, uwTextures, type UwKind, type UwTex } from "./underworld";
+import { escBlockJob, escGate, escGroundTexture, escKindOf, escLight, escStyle, escTextures, escVariantOf, type EscKind, type EscTex } from "./escape";
 
 /**
  * 테마별 배경(바닥·차단봉·가게·소품·입구). 길이 BLOCK짜리 블록 N개를 만들어 두고
@@ -293,13 +294,17 @@ export function* mergeStaticJob(block: THREE.Group): Generator<void, THREE.Group
 
 // ───────── 테마 스타일 ─────────
 
-type Ground = "paver" | "carpet" | "park" | "night" | "tile" | "water" | "court" | "hall";
-type Kind = "shops" | "booths" | "restroom" | "uw";
+type Ground = "paver" | "carpet" | "park" | "night" | "tile" | "water" | "court" | "hall" | "esc";
+type Kind = "shops" | "booths" | "restroom" | "uw" | "esc";
 
 export interface Style {
   kind: Kind;
   /** 저승 줄(삼도천·염라 심판정·환생 접수처) */
   uw?: UwKind;
+  /** 지구 탈출 줄(운석 경보 도시·산길 대피로·동굴 비밀 기지·야외 발사장 등) */
+  esc?: EscKind;
+  /** 지구 탈출 줄의 구역 안 변형(0부터. 테마 id 끝 숫자 2→1, 3→2, 4→3) */
+  escV?: number;
   ground: Ground;
   lane: number;
   laneEdge: number;
@@ -314,7 +319,7 @@ export interface Style {
   night: boolean;
   window: "food" | "goods" | "tv" | "none";
   light: SceneLight;
-  particles?: { shape: "petal" | "heart" | "confetti" | "sparkle" | "bubble" | "wisp"; colors: number[]; size: number; fall: number; sway: number };
+  particles?: { shape: "petal" | "heart" | "confetti" | "sparkle" | "bubble" | "wisp" | "dot"; colors: number[]; size: number; fall: number; sway: number };
 }
 
 const DAY: SceneLight = {
@@ -332,6 +337,11 @@ const DAY: SceneLight = {
 
 function styleFor(t: Theme): Style {
   if (t.id === "styx" || t.id === "yeomra" || t.id === "rebirth") return uwStyle(t.id, uwLight(t.id));
+  const ek = escKindOf(t.id);
+  if (ek) {
+    const v = escVariantOf(t.id);
+    return escStyle(ek, escLight(ek, v), v);
+  }
   switch (t.id) {
     case "idol":
       return {
@@ -447,6 +457,7 @@ function styleFor(t: Theme): Style {
 
 function groundTexture(st: Style): THREE.CanvasTexture {
   if (st.uw) return uwGroundTexture(st, GROUND_W, GROUND_TILE);
+  if (st.esc) return escGroundTexture(st, GROUND_W, GROUND_TILE);
   const PX = 64; // 1유닛당 픽셀
   const W = GROUND_W * PX;
   const H = Math.round(GROUND_TILE * PX);
@@ -906,7 +917,17 @@ function particleTexture(shape: NonNullable<Style["particles"]>["shape"]): THREE
   return canvasTex(64, 64, (x) => {
     x.clearRect(0, 0, 64, 64);
     x.fillStyle = "#ffffff";
-    if (shape === "wisp") {
+    if (shape === "dot") {
+      // 불씨·먼지: 가운데가 밝고 가장자리가 흐려지는 작은 점
+      const g = x.createRadialGradient(32, 32, 0, 32, 32, 28);
+      g.addColorStop(0, "rgba(255,255,255,1)");
+      g.addColorStop(0.45, "rgba(255,255,255,0.75)");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      x.fillStyle = g;
+      x.beginPath();
+      x.arc(32, 32, 28, 0, Math.PI * 2);
+      x.fill();
+    } else if (shape === "wisp") {
       // 도깨비불: 밝은 심지 + 둥근 빛 번짐(위로 살짝 뾰족한 불꽃)
       const g = x.createRadialGradient(32, 36, 0, 32, 34, 30);
       g.addColorStop(0, "rgba(255,255,255,1)");
@@ -1291,6 +1312,8 @@ function restroomWall(b: THREE.Group, st: Style, s: number, i: number, tex: Them
 interface ThemeTex {
   /** 저승 줄 전용 텍스처 */
   uw?: UwTex;
+  /** 지구 탈출 줄 전용 텍스처 */
+  esc?: EscTex;
   facades: THREE.CanvasTexture[];
   heights: number[];
   signs: Map<string, THREE.CanvasTexture>;
@@ -1349,6 +1372,10 @@ function* buildTexturesJob(st: Style, t: Theme): Generator<void, ThemeTex> {
     const uw = yield* uwTextures(st.uw);
     return { uw, facades: [], heights, signs: new Map(), blades: new Map(), stripes: new Map(), scallops: new Map() };
   }
+  if (st.esc) {
+    const esc = yield* escTextures(st.esc, st.escV ?? 0);
+    return { esc, facades: [], heights, signs: new Map(), blades: new Map(), stripes: new Map(), scallops: new Map() };
+  }
   const facades: THREE.CanvasTexture[] = [];
   if (st.kind === "restroom") {
     for (const v of [0, 1, 2]) {
@@ -1388,6 +1415,11 @@ function* buildBlockJob(st: Style, i: number, tex: ThemeTex): Generator<void, TH
   const r = rng(i * 7919 + st.lane);
   if (st.uw && tex.uw) {
     yield* uwBlockJob(b, st, i, tex.uw, r);
+    yield;
+    return yield* mergeStaticJob(b);
+  }
+  if (st.esc && tex.esc) {
+    yield* escBlockJob(b, st, i, tex.esc, r);
     yield;
     return yield* mergeStaticJob(b);
   }
@@ -1533,8 +1565,8 @@ const dusky = (c: number, k: number, to = 0x23264a) => mixHex(c, to, k);
 
 function styleAt(t: Theme, time: TimeOfDay): Style {
   const st = styleFor(t);
-  // 저승은 늘 같은 밤(시간대가 없다)
-  if (st.uw) return st;
+  // 저승·지구 탈출은 늘 같은 밤(시간대가 없다)
+  if (st.uw || st.esc) return st;
   const light = timeLight(st.light, time, st.night);
   if (time === "day" || st.night) return { ...st, light };
   if (time === "dusk") {
@@ -1565,8 +1597,10 @@ function styleAt(t: Theme, time: TimeOfDay): Style {
 }
 
 export function sceneryKey(t: Theme, time: TimeOfDay): string {
-  // 저승은 시간대와 관계없이 한 장면을 쓴다(미리 만든 배경을 다시 만들지 않게)
-  return isUnderworldTheme(t) ? `${t.id}:uw` : `${t.id}:${time}`;
+  // 저승·지구 탈출은 시간대와 관계없이 한 장면을 쓴다(미리 만든 배경을 다시 만들지 않게)
+  if (isUnderworldTheme(t)) return `${t.id}:uw`;
+  if (isEscapeTheme(t)) return `${t.id}:esc`;
+  return `${t.id}:${time}`;
 }
 
 export function sceneryCached(t: Theme, time: TimeOfDay): Scenery | null {
@@ -1610,7 +1644,7 @@ export function* sceneryJob(t: Theme, time: TimeOfDay = "day"): Generator<void, 
     ground,
     light: st.light,
     particles: p ? { tex: particleTexture(p.shape), colors: p.colors, size: p.size, fall: p.fall, sway: p.sway } : null,
-    makeGate: () => buildGate(st, t),
+    makeGate: () => (st.esc ? escGate(st, t) : buildGate(st, t)),
   };
   cache.set(key, sc);
   return sc;

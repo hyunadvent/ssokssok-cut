@@ -439,7 +439,7 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   for (const seed of [1, 2]) {
     const run = sim.simulate("basic", seed, 1400, 0.1, 20, "queue");
     const v = sim.serverVerdict(run.stats);
-    check(`자동 플레이 1스테이지→저승 판 인정(seed ${seed})`, v === null && run.stats.stageCounts.length === 2 && run.stats.stageCounts[1] > 0, { v, ...run.stats });
+    check(`자동 플레이 1스테이지→저승 판 인정(seed ${seed})`, v === null && run.stats.stageCounts.length >= 2 && run.stats.stageCounts[1] > 0, { v, ...run.stats });
   }
 }
 
