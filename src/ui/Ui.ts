@@ -1114,20 +1114,28 @@ ${view === "goals" ? `
     this.root.append(el);
   }
 
-  gameOver(opts: { title: string; line: string; tip?: string; canContinue: boolean; onContinue: () => void; onGiveUp: () => void }) {
+  /** gap: 기록까지 남은 인원 한 줄(best면 신기록 색). onRetry: 결과 화면 없이 바로 다시 하기 */
+  gameOver(opts: { title: string; line: string; tip?: string; gap?: { text: string; best: boolean }; canContinue: boolean; onContinue: () => void; onGiveUp: () => void; onRetry: () => void }) {
     const el = this.open(
       h(`
       <div class="screen dim">
         <div class="spacer"></div>
         <div class="card">
           <div class="over-title" data-t></div>
+          ${opts.gap?.text ? `<div class="over-gap${opts.gap.best ? " best" : ""}" data-gap></div>` : ""}
           <p data-l></p>
           ${opts.tip ? '<div class="over-tip" data-tip></div>' : ""}
           ${opts.canContinue ? '<button class="btn gold" data-continue>광고 보고 이어하기</button><div class="ad-note">한 판에 한 번 이어할 수 있어요</div>' : ""}
-          <button class="btn ${opts.canContinue ? "secondary" : ""}" data-g>결과 보기</button>
+          <div class="btn-row">
+            <button class="btn ${opts.canContinue ? "secondary" : ""}" data-again>바로 다시 하기</button>
+            <button class="btn secondary" data-g>결과 보기</button>
+          </div>
         </div>
       </div>`),
     );
+    const gapEl = el.querySelector("[data-gap]");
+    if (gapEl && opts.gap) gapEl.textContent = opts.gap.text;
+    el.querySelector("[data-again]")!.addEventListener("click", opts.onRetry, { once: true });
     el.querySelector("[data-t]")!.textContent = opts.title;
     el.querySelector("[data-l]")!.textContent = `“${opts.line}”`;
     const tip = el.querySelector("[data-tip]");
@@ -1143,6 +1151,10 @@ ${view === "goals" ? `
     best: boolean;
     /** 이번 판 전까지의 최고 점수 */
     prevBest: number;
+    /** 이번 판 전까지의 최고 인원(신기록 비교 기준) */
+    prevBestCount: number;
+    /** 새치기 수첩: 다음 칸까지 남은 인원, 보상 이름, 이번 칸 진행 비율 */
+    ledger: { left: number; label: string; ratio: number };
     coins: number;
     /** 이번 판 소매치기에게 빼앗긴 코인(0이면 표시하지 않음) */
     stolen: number;
@@ -1153,7 +1165,7 @@ ${view === "goals" ? `
     /** 칭호 효과로 더 받은 코인(꿈나무면 null) */
     titleBonus: { name: string; pct: number; coins: number } | null;
     /** 이번 판으로 받은 출석·목표 보상 */
-    rewards: { label: string; coins: number; kind: "streak" | "goal" | "king" }[];
+    rewards: { label: string; coins: number; kind: "streak" | "goal" | "king" | "ledger" }[];
     /** 오늘의 목표 진행 한 줄(없으면 빈 문자열) */
     goalLine: string;
     summary: string;
@@ -1186,6 +1198,7 @@ ${view === "goals" ? `
             </div>
             ${opts.rewards.length ? '<ul class="reward-list" data-rw></ul>' : ""}
             ${opts.goalLine ? '<p class="goal-line" data-gl></p>' : ""}
+            <div class="ledger-line" data-ledger><span class="tf" aria-hidden="true">📒</span><div class="ledger-main"><span data-ledger-t></span><i class="ledger-bar"><i data-ledger-bar></i></i></div></div>
             <p class="summary" data-sum></p>
           </div>
           <div class="result-actions">
@@ -1205,11 +1218,13 @@ ${view === "goals" ? `
     el.querySelector("[data-next]")!.textContent = opts.nextTitle;
     el.querySelector("[data-score]")!.textContent = `${fmt(opts.score)}점`;
     el.querySelector("[data-best]")!.textContent =
-      opts.best && opts.prevBest > 0
-        ? `이전 최고 ${fmt(opts.prevBest)}점보다 ${fmt(opts.score - opts.prevBest)}점 더!`
+      opts.best && opts.prevBestCount > 0
+        ? `이전 최고 ${fmt(opts.prevBestCount)}명보다 ${fmt(opts.count - opts.prevBestCount)}명 더!`
         : opts.best
           ? "첫 기록이에요"
-          : `최고 기록 ${fmt(opts.prevBest)}점`;
+          : `최고 기록 ${fmt(opts.prevBestCount)}명 · ${fmt(Math.max(0, opts.prevBestCount - opts.count))}명 남았어요`;
+    el.querySelector("[data-ledger-t]")!.textContent = `새치기 수첩 · ${opts.ledger.label}까지 ${fmt(opts.ledger.left)}명`;
+    el.querySelector<HTMLElement>("[data-ledger-bar]")!.style.width = `${Math.round(opts.ledger.ratio * 100)}%`;
     el.querySelector("[data-count]")!.textContent = `${fmt(opts.count)}명`;
     el.querySelector("[data-perf]")!.textContent = `${opts.perfects}회`;
     el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins)}`;
@@ -1220,7 +1235,7 @@ ${view === "goals" ? `
         const li = document.createElement("li");
         li.className = `reward ${r.kind}`;
         li.style.animationDelay = `${0.25 + rw.childElementCount * 0.12}s`;
-        li.innerHTML = `<span class="reward-ic tf">${r.kind === "streak" ? "🔥" : r.kind === "king" ? "👑" : "🎯"}</span><span class="reward-t"></span>${r.coins > 0 ? `<b class="goal-coin"><i class="coin-dot"></i>+${fmt(r.coins)}</b>` : ""}`;
+        li.innerHTML = `<span class="reward-ic tf">${r.kind === "streak" ? "🔥" : r.kind === "king" ? "👑" : r.kind === "ledger" ? "📒" : "🎯"}</span><span class="reward-t"></span>${r.coins > 0 ? `<b class="goal-coin"><i class="coin-dot"></i>+${fmt(r.coins)}</b>` : ""}`;
         li.querySelector(".reward-t")!.textContent = r.label;
         rw.append(li);
       }

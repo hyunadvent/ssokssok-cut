@@ -824,6 +824,59 @@ body {
   margin: 0 0 var(--space-2);
 }
 
+/* 게임 오버: 기록까지 남은 인원(아깝다) */
+.over-gap {
+  margin: 0 auto var(--space-2);
+  padding: 6px var(--space-4);
+  width: fit-content;
+  border-radius: 999px;
+  background: #fff1e0;
+  color: #8a3a00;
+  font-size: var(--font-size-subtitle);
+  font-weight: 700;
+  text-align: center;
+  word-break: keep-all;
+}
+.over-gap.best {
+  background: #fff6c2;
+  color: #6b4a00;
+}
+
+/* 결과 화면: 새치기 수첩 진행 */
+.ledger-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: var(--space-2) 0 0;
+  padding: 8px var(--space-3);
+  border-radius: 14px;
+  background: #f6f1ff;
+  color: var(--color-text-strong);
+  font-size: var(--font-size-body-small);
+  font-weight: 600;
+  word-break: keep-all;
+}
+.ledger-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ledger-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: #e3dafc;
+  overflow: hidden;
+}
+.ledger-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #8b6cf0;
+  transition: width 0.6s ease-out 0.3s;
+}
+
 .summary {
   margin-top: var(--space-3);
   padding: var(--space-3);

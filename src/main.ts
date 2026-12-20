@@ -11,7 +11,7 @@ import { applyPendingTuning, fetchRemoteTuning, loadCachedTuning } from "./state
 import { THEMES } from "./game/themes";
 import { nextTitle, nextUnderworldTitle, titleBonusPct, titleFor, underworldTitleFor } from "./state/titles";
 import { stageDef, type StageDef, type StageId } from "./game/stages";
-import { KING_ID, runCoins } from "./state/model";
+import { KING_ID, ledgerStep, runCoins, type LedgerStep } from "./state/model";
 import { syncClock, todayKst } from "./state/day";
 import { ALL_CLEAR, goalDone, goalsFor, goalTarget, goalText, goalProgress } from "./state/retention";
 import { bgm, isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
@@ -94,6 +94,7 @@ function newGame() {
   applyPendingTuning();
   runCharacter = profile.selected;
   runStolen = 0;
+  settled = null;
   stageHintShown = false;
   stx = null;
   stageWait = false;
@@ -934,7 +935,9 @@ function showGameOver() {
           : game.overReason === "caught" && !game.opts.phonePardon
         ? `💕 애교부리기가 있으면 들켜도 한 번 넘어가요. 처음 화면에서 ${PHONE_ITEM_PRICE}코인으로 준비할 수 있어요.`
         : undefined,
+    gap: overGapLine(),
     canContinue,
+    onRetry: quickRetry,
     onContinue: async () => {
       pauseForAd(true);
       const r = await showAd(AD_IDS.rewardedContinue);
@@ -978,12 +981,31 @@ function summaryText(): string {
   return `${theme} 줄에서 ${n}명 새치기, 화난 사람 ${Math.max(1, game.crowd)}명에게 따라잡힘`;
 }
 
-async function showResult() {
-  screen = "result";
-  ui.showHud(false);
-  ui.hideBanner();
+/** 결과 화면·출석·목표·수첩 보상 한 줄 */
+type RewardItem = { label: string; coins: number; kind: "streak" | "goal" | "king" | "ledger" };
+
+/** 판 결과를 한 번만 반영한 값(게임 오버 팝업의 '바로 다시 하기'와 결과 화면이 같이 쓴다) */
+interface Settled {
+  score: number;
+  prevBest: number;
+  prevBestCount: number;
+  best: boolean;
+  coins: number;
+  runId: string;
+  rewards: RewardItem[];
+  titleBonus: { name: string; pct: number; coins: number } | null;
+  ttl: string;
+  nextTitle: string;
+  summary: string;
+}
+let settled: Settled | null = null;
+
+/** 판 결과를 반영한다: 코인·기록(model.ts 규칙, 서버와 같음), 출석·목표·수첩 보상, 리더보드, 분석 이벤트. 같은 판에 두 번 부르면 처음 값을 돌려준다 */
+function settleRun(): Settled {
+  if (settled) return settled;
   const score = Math.floor(game.score);
   const prevBest = profile.bestScore;
+  const prevBestCount = profile.bestCount;
   const prevTitle = titleFor(profile.bestCount).name;
   const prevUw = underworldTitleFor(profile.stageBest.underworld ?? 0)?.name ?? "";
   // 칭호 효과는 판을 시작할 때 가진 칭호로 정한다(model.ts의 titleBonusCoins와 같은 기준)
@@ -1008,7 +1030,8 @@ async function showResult() {
   const coins = run.ok ? run.coins : 0;
   const rewards = run.ok ? claimRetention() : [];
   const titleBonus = run.ok && bonusPct > 0 ? { name: prevTitle, pct: bonusPct, coins: coins - runCoins({ count: game.count }) } : null;
-  const best = run.ok && score > prevBest;
+  // 신기록은 랭킹과 같은 기준(새치기 인원)으로 본다
+  const best = run.ok && game.count > prevBestCount;
 
   const ttl0 = titleFor(profile.bestCount).name;
   const uw = underworldTitleFor(profile.stageBest.underworld ?? 0)?.name ?? "";
@@ -1031,31 +1054,77 @@ async function showResult() {
     character: runCharacter,
     runsToday: profile.goals.date === todayKst() ? profile.goals.runs : 0,
     goalsDone: profile.goals.date === todayKst() ? goalsFor(profile.goals.date).filter((id) => goalDone(id, profile.goals)).length : 0,
+    sec: Math.round(game.playTime),
   });
 
   // 스테이지를 넘은 판이면 '줄 기다리기 1,000명 → 저승 240명'
   const path = game.stageCounts.length ? [...game.stageCounts.map((c, i) => `${i === 0 ? "줄 기다리기" : "저승"} ${fmt(c)}명`), `${game.stage.name} ${fmt(game.stageCount)}명`].join(" → ") : "";
   const summary = path ? `${summaryText()}
 ${path}` : summaryText();
-  world.showcase(best && score > 0 ? "win" : "lose");
+  settled = {
+    score,
+    prevBest,
+    prevBestCount,
+    best,
+    coins,
+    runId: run.id,
+    rewards,
+    titleBonus,
+    ttl,
+    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 ${nt.left}명` : "최고 칭호를 얻었어요",
+    summary,
+  };
+  return settled;
+}
+
+/** 게임 오버 팝업 한 줄: 기록까지 남은 인원(아깝다), 신기록이면 늘어난 인원 */
+function overGapLine(): { text: string; best: boolean } {
+  const n = game.count;
+  const best = profile.bestCount;
+  if (best <= 0) return { text: n > 0 ? `첫 기록 ${fmt(n)}명!` : "", best: n > 0 };
+  if (n > best) return { text: `신기록! 이전보다 +${fmt(n - best)}명`, best: true };
+  if (n === best) return { text: "최고 기록과 같아요! 1명만 더", best: false };
+  return { text: `최고 기록까지 ${fmt(best - n)}명`, best: false };
+}
+
+/** 게임 오버 팝업의 '바로 다시 하기': 결과를 반영하고 결과 화면 없이 바로 시작한다. 받은 보상은 토스트로 알린다 */
+function quickRetry() {
+  const s = settleRun();
+  track("retry_click", { from: "over", count: game.count, gapToBest: Math.max(0, s.prevBestCount - game.count) });
+  const got = s.coins + s.rewards.reduce((a, r) => a + r.coins, 0);
+  const extra = s.rewards.filter((r) => r.kind === "ledger" || r.kind === "king").map((r) => r.label);
+  const msg = [got > 0 ? `+${fmt(got)}코인` : "", ...extra].filter(Boolean).join(" · ");
+  if (msg) setTimeout(() => ui.toast(msg, 2200), 200);
+  startPlay(true);
+}
+
+async function showResult() {
+  screen = "result";
+  ui.showHud(false);
+  ui.hideBanner();
+  const s = settleRun();
+  const { score, coins, rewards, summary, ttl } = s;
+  world.showcase(s.best && score > 0 ? "win" : "lose");
   ui.result({
     themeName: game.stage.id === "queue" ? game.theme.name : `${game.stage.name} · ${game.theme.name}`,
     count: game.count,
     score,
-    best,
-    prevBest,
+    best: s.best,
+    prevBest: s.prevBest,
+    prevBestCount: s.prevBestCount,
     coins,
     stolen: runStolen,
-    titleBonus,
+    titleBonus: s.titleBonus,
     rewards,
     goalLine: goalLine(),
+    ledger: ledgerProgress(),
     canDouble: coins > 0 && isAdReady(AD_IDS.rewardedDouble),
     onDouble: async () => {
       pauseForAd(true);
       const r = await showAd(AD_IDS.rewardedDouble);
       pauseForAd(false);
       if (!r.rewarded) return false;
-      if (!act({ t: "runDouble", runOp: run.id, coins }).ok) return false;
+      if (!act({ t: "runDouble", runOp: s.runId, coins }).ok) return false;
       haptic("success");
       ui.toast(`코인 ${fmt(coins)}개를 더 받았어요`);
       track("double_ad", { coins });
@@ -1064,8 +1133,9 @@ ${path}` : summaryText();
     summary,
     perfects: game.perfects,
     title: ttl,
-    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 ${nt.left}명` : "최고 칭호를 얻었어요",
+    nextTitle: s.nextTitle,
     onRetry: async () => {
+      track("retry_click", { from: "result", count: game.count, gapToBest: Math.max(0, s.prevBestCount - game.count) });
       if (!profile.adFree && profile.runs % INTERSTITIAL_EVERY === 0 && isAdReady(AD_IDS.interstitial)) {
         pauseForAd(true);
         await showAd(AD_IDS.interstitial);
@@ -1081,6 +1151,22 @@ ${path}` : summaryText();
   if (!profile.adFree && (profile.runs + 1) % INTERSTITIAL_EVERY === 0) preloadAd(AD_IDS.interstitial);
 }
 
+/** 새치기 수첩 진행: 다음 칸까지 남은 인원과 보상 이름, 진행 비율 */
+function ledgerProgress(): { left: number; label: string; ratio: number } {
+  const lg = profile.ledger;
+  const st = ledgerStep(lg.claimed);
+  const prevAt = lg.claimed > 0 ? ledgerStep(lg.claimed - 1).at : 0;
+  const span = Math.max(1, st.at - prevAt);
+  return { left: Math.max(0, st.at - lg.total), label: ledgerLabel(st), ratio: Math.min(1, Math.max(0, (lg.total - prevAt) / span)) };
+}
+
+/** 수첩 칸 보상 이름 */
+function ledgerLabel(st: LedgerStep): string {
+  if (st.kind === "item") return `애교부리기 ${st.value}개`;
+  if (st.kind === "character") return `${CHARACTERS.find((c) => c.id === st.id)?.name ?? "캐릭터"} 캐릭터`;
+  return `${fmt(st.value)}코인`;
+}
+
 /** 랭킹을 열고, 열지 못하면 이유를 알려 준다(버튼이 먹통처럼 보이지 않게) */
 async function openRank() {
   if (!(await openLeaderboard())) ui.toast("지금은 랭킹을 열 수 없어요. 잠시 뒤 다시 시도해 주세요");
@@ -1090,8 +1176,8 @@ async function openRank() {
  * 판 결과를 반영한 뒤: 그날 첫 판이면 출석, 끝낸 목표는 보상을 바로 받는다(받기 버튼 없이 결과 화면에 보여 준다).
  * 서버가 같은 규칙(model.ts)으로 다시 확인한다
  */
-function claimRetention(): { label: string; coins: number; kind: "streak" | "goal" | "king" }[] {
-  const out: { label: string; coins: number; kind: "streak" | "goal" | "king" }[] = [];
+function claimRetention(): RewardItem[] {
+  const out: RewardItem[] = [];
   const day = profile.goals.date;
   if (day !== todayKst()) return out;
   if (profile.streak.last !== day) {
@@ -1126,8 +1212,25 @@ function claimRetention(): { label: string; coins: number; kind: "streak" | "goa
       track("reward_claim", { kind: "allClear", coins: r.coins });
     }
   }
+  claimLedger(out);
   if (out.length) haptic("success");
   return out;
+}
+
+/** 새치기 수첩: 누적 인원이 닿은 칸을 순서대로 받는다(서버가 같은 규칙으로 다시 확인한다) */
+function claimLedger(out: RewardItem[]) {
+  for (let guard = 0; guard < 50; guard++) {
+    const idx = profile.ledger.claimed;
+    const st = ledgerStep(idx);
+    if (profile.ledger.total < st.at) break;
+    const had = st.kind === "character" && profile.unlocked.includes(st.id);
+    const r = act({ t: "ledgerClaim", idx });
+    if (!r.ok) break;
+    const label = st.kind === "character" && !had ? `새치기 수첩: ${ledgerLabel(st)}를 얻었어요` : `새치기 수첩 ${fmt(st.at)}명 달성`;
+    out.push({ kind: "ledger", coins: r.coins, label: st.kind === "item" && r.coins === 0 ? `${label} · ${ledgerLabel(st)}` : label });
+    track("ledger_claim", { idx, kind: st.kind, coins: r.coins });
+    if (st.kind === "character" && !had) track("character_unlock", { id: st.id, via: "ledger" });
+  }
 }
 
 /** 결과 화면 한 줄: 오늘의 목표 n/3, 남은 것 중 가장 가까운 목표 */

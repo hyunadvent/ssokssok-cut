@@ -61,6 +61,8 @@ export interface Profile {
   goals: GoalDay;
   /** 출석 불꽃 */
   streak: Streak;
+  /** 새치기 수첩: 서버가 인정한 판의 누적 인원(total)과 받은 칸 수(claimed, 순서대로 받는다) */
+  ledger: { total: number; claimed: number };
 }
 
 export interface CharacterDef {
@@ -141,6 +143,7 @@ export function defaultProfile(): Profile {
     stageBest: {},
     goals: emptyGoals(),
     streak: emptyStreak(),
+    ledger: { total: 0, claimed: 0 },
   };
 }
 
@@ -167,6 +170,8 @@ export function normalizeProfile(p: Profile): Profile {
   p.stageBest = best;
   p.goals = normalizeGoals(p.goals);
   p.streak = normalizeStreak(p.streak);
+  const lg = (p.ledger ?? {}) as Partial<Profile["ledger"]>;
+  p.ledger = { total: isInt(lg.total) ? lg.total : 0, claimed: isInt(lg.claimed) ? lg.claimed : 0 };
   return p;
 }
 
@@ -222,7 +227,24 @@ export type Op =
   /** 출석: 그날 판을 1번 이상 했으면 불꽃 +1과 보상. 연속 출석이 goldKing.unlockDays일이면 황금왕 해금 */
   | { t: "checkin"; day: string }
   /** 오늘의 목표 보상 받기. idx 0~2는 목표, 3(ALL_CLEAR)은 셋 다 한 보너스 */
-  | { t: "goalClaim"; day: string; idx: number };
+  | { t: "goalClaim"; day: string; idx: number }
+  /** 새치기 수첩 칸 받기. idx는 지금 받을 차례(profile.ledger.claimed)와 같아야 하고, 누적 인원이 그 칸에 닿아 있어야 한다 */
+  | { t: "ledgerClaim"; idx: number };
+
+/** 새치기 수첩 idx번째 칸(0부터). 마지막 칸 뒤로는 repeatEvery명마다 repeatCoins코인 */
+export interface LedgerStep {
+  at: number;
+  kind: "coins" | "item" | "character";
+  value: number;
+  id: string;
+}
+export function ledgerStep(idx: number): LedgerStep {
+  const L = TUNING.ledger;
+  const steps = L.steps as LedgerStep[];
+  if (idx < steps.length) return steps[idx];
+  const last = steps.length ? steps[steps.length - 1].at : 0;
+  return { at: last + (idx - steps.length + 1) * Math.max(1, L.repeatEvery), kind: "coins", value: L.repeatCoins, id: "" };
+}
 
 /** 서버로 보내는 작업. id로 중복 반영을 막는다 */
 /** tv: 그 작업을 만들 때 적용 중이던 원격 설정 버전(없으면 0 = 번들 기본값, 예전 클라이언트). 서버는 같은 값으로 검증한다 */
@@ -340,6 +362,8 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
       if (isDay(op.day)) p.goals = recordGoalRun(p.goals, op.day, p.bestCount, op);
       p.bestScore = Math.max(p.bestScore, op.score);
       p.bestCount = Math.max(p.bestCount, op.count);
+      // 새치기 수첩: 인정한 판의 인원만 쌓는다(칸 보상은 ledgerClaim으로 따로 받는다)
+      p.ledger.total += op.count;
       // 스테이지별 최고 인원, 클리어한 스테이지의 다음 세계 해금
       const sc = op.stageCounts ?? [op.count];
       runStages(op).forEach((id, i) => {
@@ -462,6 +486,23 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
       const coins = streakCoins(s.count);
       p.coins += coins;
       if (s.strict >= TUNING.goldKing.unlockDays && !p.unlocked.includes(KING_ID)) p.unlocked.push(KING_ID);
+      return { ok: true, coins };
+    }
+    case "ledgerClaim": {
+      if (!isInt(op.idx) || op.idx !== p.ledger.claimed) return { ok: false, reason: "bad_ledger_idx" };
+      const st = ledgerStep(op.idx);
+      if (p.ledger.total < st.at) return { ok: false, reason: "ledger_not_reached" };
+      p.ledger.claimed += 1;
+      let coins = 0;
+      if (st.kind === "item") {
+        const room = Math.max(0, PHONE_ITEM_MAX - p.phoneItems);
+        const n = Math.max(0, Math.floor(st.value));
+        p.phoneItems += Math.min(room, n);
+        coins = Math.max(0, n - room) * PHONE_ITEM_PRICE;
+      } else if (st.kind === "character" && CHARACTERS.some((c) => c.id === st.id) && !p.unlocked.includes(st.id)) {
+        p.unlocked.push(st.id);
+      } else coins = Math.max(0, Math.floor(st.value));
+      p.coins += coins;
       return { ok: true, coins };
     }
     case "goalClaim": {

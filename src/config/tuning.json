@@ -74,11 +74,11 @@
   "dokkaebiPartnerLifeSec": 1.2,
   "$ghost": "우는 귀신: ghostFromCount명 이후 새 틈의 판정자가 초록(호롱불)이 아니면 ghostChance(stageCount가 ghostKeys 사이면 보간) 확률로 우는 귀신이 된다. 귀신 틈은 가운데(슬라이딩)로만 지나갈 수 있다. 같은 귀신 틈이 ghostMaxInRow번 넘게 연달아 나오지 않는다",
   "ghostMaxInRow": 2,
-  "gapOpenSec": 0.25,
+  "gapOpenSec": 0.15,
   "gapFillSec": 0.35,
-  "gapSpawnDelaySec": [0.35, 0.9],
+  "gapSpawnDelaySec": [0.25, 0.6],
   "$gapEmptySpawn": "앞에 틈이 하나도 없으면 다음 틈 생성까지 이 시간(초)을 넘겨 기다리지 않는다",
-  "gapEmptySpawnSec": 0.4,
+  "gapEmptySpawnSec": 0.15,
   "gapSlotRange": [2, 4],
   "$gapMaxAhead": "앞에 틈이 없으면 gapSlotRange 안 무작위 자리, 있으면 가장 먼 틈의 2~3칸 뒤(가까운 쪽 가중). 플레이어 앞 gapMaxAhead칸보다 멀리는 생기지 않는다",
   "gapMaxAhead": 8,
@@ -161,6 +161,25 @@
   "overSkipSec": 0.8,
   "$event": "이벤트 배너: title이 비어 있지 않고 until(ISO 시각, 예 2026-12-27T23:59:59+09:00. 비우면 끝 없음) 전이면 처음 화면 위쪽에 배너를 띄운다. 값(황금 티켓 간격 등)은 같은 원격 설정 버전에서 함께 바꾼다",
   "event": { "title": "", "sub": "", "until": "" },
+  "$ledger": "새치기 수첩: 서버가 인정한 판마다 제친 인원이 누적(total)되고, steps의 at(누적 인원)에 닿을 때마다 순서대로 보상을 받는다. kind: coins(value코인) / item(애교부리기 value개, 가득 차 못 받는 만큼은 개당 애교부리기 가격 코인) / character(id 캐릭터, 이미 있으면 value코인). 마지막 칸 뒤로는 repeatEvery명마다 repeatCoins코인",
+  "ledger": {
+    "steps": [
+      { "at": 50, "kind": "coins", "value": 100, "id": "" },
+      { "at": 150, "kind": "item", "value": 1, "id": "" },
+      { "at": 300, "kind": "coins", "value": 200, "id": "" },
+      { "at": 500, "kind": "coins", "value": 300, "id": "" },
+      { "at": 800, "kind": "item", "value": 2, "id": "" },
+      { "at": 1200, "kind": "character", "value": 1500, "id": "cat" },
+      { "at": 1700, "kind": "coins", "value": 500, "id": "" },
+      { "at": 2400, "kind": "coins", "value": 700, "id": "" },
+      { "at": 3200, "kind": "item", "value": 3, "id": "" },
+      { "at": 4200, "kind": "coins", "value": 1000, "id": "" },
+      { "at": 5500, "kind": "character", "value": 3000, "id": "panda" },
+      { "at": 7000, "kind": "coins", "value": 1500, "id": "" }
+    ],
+    "repeatEvery": 2000,
+    "repeatCoins": 1000
+  },
   "maxCutsPerSec": 8,
   "coinPerCut": 1
 }
