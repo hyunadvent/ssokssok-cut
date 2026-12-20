@@ -3097,3 +3097,8 @@ body {
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
 }
+
+/* 스테이지 선택: 목록 높이가 모자라도 카드가 눌려 이름이 잘리지 않게(목록이 스크롤된다) */
+.stage-list > .stage-card {
+  flex: none;
+}
