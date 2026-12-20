@@ -2,7 +2,12 @@ import * as THREE from "three";
 import type { Game, GameEvent, Person, Side, TimeOfDay } from "../game/Game";
 import { isEscapeTheme, isUnderworldTheme, type Theme } from "../game/themes";
 import { TUNING } from "../config/tuning";
-import { ARM_REST, LAMP_CENTER, PLAYER_SKINS, buildCharacter, disposeRig, setDetail, setExpression, tickRig, toon, type CharacterRig } from "./characters";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { graphics, onGraphics, type GraphicsSettings } from "./graphics";
+import { ARM_REST, LAMP_CENTER, PLAYER_SKINS, RIM, buildCharacter, disposeRig, setDetail, setExpression, tickRig, toon, type CharacterRig } from "./characters";
 import { buildMeteor, buildNewsTV, buildYeomra } from "./escapeProps";
 import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, sceneryJob, sceneryKey, setAnisotropy, trimSceneryCache, type SceneLight, type Scenery } from "./scenery";
 
@@ -786,7 +791,105 @@ export class World {
   private newsShowT = -1;
   private ghostDimApplied = false;
 
+  private warmSun: THREE.DirectionalLight | null = null;
+  /** 빛 번짐(블룸) 후처리. 켤 때 처음 만든다 */
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private bloomOn = false;
+  /** 동적 해상도를 바닥까지 내려도 느리면 이번 실행 동안 빛 번짐을 쉰다(설정값은 그대로) */
+  private bloomRest = false;
+  private slowFloor = 0;
+
+  private applyGraphics(g: GraphicsSettings) {
+    const r = this.renderer;
+    if (r.shadowMap.enabled !== g.shadow) {
+      r.shadowMap.enabled = g.shadow;
+      this.sun.castShadow = g.shadow;
+      this.warmSun!.castShadow = g.shadow;
+      // 그림자 유무가 바뀌면 셰이더를 다시 만든다(처음 화면에서만 바꾸므로 한 번 멈칫해도 괜찮다)
+      const seen = new Set<THREE.Material>();
+      for (const root of [this.scene, this.warmScene])
+        root.traverse((o) => {
+          const m = (o as THREE.Mesh).material;
+          for (const mm of Array.isArray(m) ? m : m ? [m] : []) if (!seen.has(mm)) (seen.add(mm), (mm.needsUpdate = true));
+        });
+    }
+    this.bloomOn = g.bloom;
+    if (g.bloom) this.ensureComposer();
+  }
+
+  private ensureComposer() {
+    if (this.composer) return;
+    const r = this.renderer;
+    const size = r.getSize(new THREE.Vector2());
+    // 안티앨리어싱을 유지하려고 다중 표본 렌더 타깃에 그린다. 밝은 부분이 1을 넘어도 잘리지 않게 반정밀 부동소수
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    const c = new EffectComposer(r, rt);
+    c.addPass(new RenderPass(this.scene, this.camera));
+    // 가로등·호롱불·네온·반짝이처럼 흰색을 넘게 밝은 것(빛 스프라이트가 겹친 곳·발광체)만 은은하게 번진다.
+    // 낮의 밝은 바닥·벽은 문턱(1.0) 아래라 번지지 않는다
+    const bp = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.55, 0.6, 1.0);
+    c.addPass(bp);
+    c.addPass(new OutputPass());
+    this.composer = c;
+    this.bloomPass = bp;
+    this.syncComposer();
+  }
+
+  private syncComposer() {
+    const c = this.composer;
+    if (!c) return;
+    const size = this.renderer.getSize(new THREE.Vector2());
+    c.setPixelRatio(this.renderer.getPixelRatio());
+    c.setSize(size.x, size.y);
+    // 번짐은 화면의 1/4 해상도로만 계산한다(UnrealBloomPass가 다시 절반으로 줄인다)
+    const pr = this.renderer.getPixelRatio();
+    this.bloomPass?.setSize(Math.round((size.x * pr) / 2), Math.round((size.y * pr) / 2));
+  }
+
+  /** 그림자 상자를 카메라가 보는 줄 쪽으로 옮긴다(빛 방향은 그대로라 명암은 바뀌지 않는다) */
+  private followSun() {
+    if (!this.renderer.shadowMap.enabled) return;
+    const fz = this.pz - 3.5;
+    this.sun.position.set(this.px - 2.5, 9, fz - 4);
+    this.sun.target.position.set(this.px, 0, fz);
+    this.sun.target.updateMatrixWorld();
+  }
+
+  /** 바닥처럼 얇고 낮은 판만 그림자를 받게 한다(모든 소품이 받으면 픽셀마다 그림자 계산이 늘어난다) */
+  private markReceivers(root: THREE.Object3D) {
+    const box = new THREE.Box3();
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (o === this.ground || o.parent === this.ground) {
+        m.receiveShadow = true;
+        return;
+      }
+      box.setFromObject(m);
+      const h = box.max.y - box.min.y;
+      m.receiveShadow = h < 0.3 && box.max.y < 0.45 && box.min.x < 1.6 && box.max.x > -1.6;
+    });
+  }
+
+  /** 화면 색감 덧칠(가장자리 어둡게 + 위쪽 햇빛 번짐). GPU 대신 브라우저 합성으로 그려서 프레임 비용이 거의 없다 */
+  private grade: HTMLDivElement | null = null;
+  private setGrade(edge: string, top: string, edgeA: number, topA: number) {
+    if (!this.grade) return;
+    this.grade.style.background =
+      `linear-gradient(to bottom, rgba(${top},${topA}) 0%, rgba(${top},0) 30%),` +
+      `radial-gradient(ellipse 85% 70% at 50% 46%, rgba(${edge},0) 58%, rgba(${edge},${edgeA}) 100%)`;
+  }
+
   constructor(canvas: HTMLCanvasElement) {
+    if (typeof document !== "undefined" && canvas.parentElement) {
+      const g = document.createElement("div");
+      g.setAttribute("aria-hidden", "true");
+      g.style.cssText = "position:absolute;inset:0;pointer-events:none;";
+      canvas.insertAdjacentElement("afterend", g);
+      this.grade = g;
+    }
     // 캐릭터 외곽이 계단처럼 보이지 않게 안티앨리어싱을 늘 켜고, 해상도는 DPR 2까지 올린다.
     // 느린 폰은 adaptResolution이 1까지 낮춘다.
     const dpr = window.devicePixelRatio || 1;
@@ -806,9 +909,29 @@ export class World {
       const wf = new THREE.DirectionalLight(0xffffff, 1);
       this.warmScene.add(wh, ws, wf, ws.target, wf.target);
       this.warmScene.fog = this.fogObj;
+      this.warmSun = ws;
     }
     this.sun.position.set(-2.5, 9, -4);
     this.fill.position.set(2, 4, 8);
+
+    // 해 그림자: 줄 선 사람만 드리우고 바닥·다리 바닥판이 받는다. 그림자 상자는 카메라 앞 줄을 따라간다
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = true;
+    for (const l of [this.sun, this.warmSun!]) {
+      l.shadow.mapSize.set(1024, 1024);
+      const c = l.shadow.camera;
+      c.left = -6.5;
+      c.right = 6.5;
+      c.top = 10;
+      c.bottom = -10;
+      c.near = 1;
+      c.far = 32;
+      c.updateProjectionMatrix();
+      l.shadow.bias = -0.0008;
+      l.shadow.normalBias = 0.03;
+    }
+    this.applyGraphics(graphics());
+    onGraphics((g) => this.applyGraphics(g));
 
     setAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     this.scene.add(this.props);
@@ -1521,6 +1644,16 @@ export class World {
     this.fill.intensity = L.fill;
     this.fill.color.setHex(L.fillColor ?? 0xe6efff);
     this.renderer.toneMappingExposure = L.exposure;
+    // 테두리 빛과 화면 색감: 낮은 따뜻한 햇빛, 저녁은 노을빛, 밤은 가로등 빛. 저승은 푸른 도깨비불, 지구 탈출은 붉은 경보등 빛
+    const rim =
+      this.uw ? [0xbfd4ff, 0.5] : this.esc ? [0xffb08a, 0.45] : time === "night" ? [0xffe2b0, 0.5] : time === "dusk" ? [0xffc9a0, 0.46] : [0xfff1dc, 0.42];
+    RIM.color.value.setHex(rim[0]);
+    RIM.strength.value = rim[1];
+    if (this.uw) this.setGrade("10,14,40", "150,180,255", 0.42, 0.1);
+    else if (this.esc) this.setGrade("30,8,12", "255,140,100", 0.38, 0.1);
+    else if (time === "night") this.setGrade("16,14,40", "255,220,170", 0.4, 0.12);
+    else if (time === "dusk") this.setGrade("60,24,40", "255,190,140", 0.26, 0.2);
+    else this.setGrade("90,50,40", "255,244,220", 0.18, 0.26);
     // 배경 블록 교체
     this.props.clear();
     this.swayers = [];
@@ -1533,6 +1666,8 @@ export class World {
     if (this.ground) this.scene.remove(this.ground);
     this.ground = sc.ground;
     this.scene.add(this.ground);
+    this.markReceivers(this.ground);
+    for (const b of sc.blocks) this.markReceivers(b);
     // 떠다니는 꽃잎·하트·색종이: Points 하나를 계속 쓰고 텍스처·색·크기만 바꾼다
     const P = sc.particles;
     const m = this.ensureMotes();
@@ -1810,6 +1945,10 @@ export class World {
       this.ratioCool--;
       return;
     }
+    // 해상도를 바닥까지 내렸는데도 3초 넘게 느리면 빛 번짐을 쉰다
+    if (this.bloomOn && !this.bloomRest && this.ratio <= 1 && this.frameAvg > 20) {
+      if (++this.slowFloor > 180) this.bloomRest = true;
+    } else this.slowFloor = 0;
     if (this.frameAvg > 18 && this.ratio > 1) {
       this.setRatio(Math.max(1, this.ratio - 0.1));
     } else if (this.frameAvg < 11) {
@@ -1824,10 +1963,12 @@ export class World {
     const size = this.renderer.getSize(tmpSize2);
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(size.x, size.y, false);
+    this.syncComposer();
   }
 
   resize(w: number, h: number) {
     this.renderer.setSize(w, h, false);
+    this.syncComposer();
     this.camera.aspect = w / h;
     // 세로 화면 기준. 가로가 넓으면 시야각을 줄인다.
     this.camera.fov = w / h > 0.75 ? this.cam.fov * 0.82 : this.cam.fov;
@@ -3540,11 +3681,13 @@ export class World {
 
   render() {
     this.uploadWarm();
+    this.followSun();
     // 호롱불 빛은 이번 프레임 뼈대 위치에서 잡는다: 장면 행렬을 먼저 갱신하고 렌더러가 다시 갱신하지 않게 한다
     this.scene.updateMatrixWorld();
     this.syncLampGlow();
     this.scene.matrixWorldAutoUpdate = false;
-    this.renderer.render(this.scene, this.camera);
+    if (this.bloomOn && !this.bloomRest && this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
     this.scene.matrixWorldAutoUpdate = true;
   }
 }

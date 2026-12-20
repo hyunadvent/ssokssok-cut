@@ -2,6 +2,8 @@ import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
 import chevronDown from "../assets/icons/chevron-down.svg?raw";
 import helpIcon from "../assets/icons/help.svg?raw";
+import settingsIcon from "../assets/icons/settings.svg?raw";
+import { graphics, setGraphics, type GraphicsSettings } from "../render/graphics";
 import shoveIcon from "../assets/icons/skill-shove.svg?raw";
 import slideIcon from "../assets/icons/center-slide.svg?raw";
 import flingIcon from "../assets/icons/center-fling.svg?raw";
@@ -790,7 +792,7 @@ export class Ui {
     const el = this.open(
       h(`
       <div class="screen">
-        <div class="top-left"><button class="icon-btn light" data-rules aria-label="게임 방법 보기">${helpIcon}</button></div>
+        <div class="top-left"><button class="icon-btn light" data-rules aria-label="게임 방법 보기">${helpIcon}</button><button class="icon-btn light" data-gfx aria-label="그래픽 설정">${settingsIcon}</button></div>
         <div class="top-bar"><button class="icon-btn light" data-mute></button><span class="chip" data-coins></span></div>
         <div class="logo">쏙쏙 새치기</div>
         <div class="tagline">틈을 노려 쏙! 들키면 끝!</div>
@@ -952,6 +954,7 @@ export class Ui {
     $("[data-theme-iap]").addEventListener("click", () => void opts.onIap("theme", THEMES[ti].id));
     $("[data-adfree]").addEventListener("click", () => void opts.onIap("adFree"));
     $("[data-rules]").addEventListener("click", () => this.rulesSheet(() => {}, "닫기"));
+    $("[data-gfx]").addEventListener("click", () => this.gfxSheet());
     $("[data-item-buy]").addEventListener("click", () => {
       opts.onItemBuy();
       render();
@@ -1284,6 +1287,54 @@ ${view === "goals" ? `
     }
     el.querySelector("[data-msg]")!.addEventListener("click", opts.onMessage);
     el.querySelector("[data-save]")?.addEventListener("click", opts.onSave);
+    const close = () => el.remove();
+    el.querySelector("[data-close]")!.addEventListener("click", close);
+    el.addEventListener("click", (e) => {
+      if (e.target === el) close();
+    });
+    this.root.append(el);
+  }
+
+  /** 그래픽 설정: 그림자·빛 번짐 켜고 끄기(기본 켜짐). 바로 적용되고 기기에 저장된다 */
+  gfxSheet() {
+    const rows: { key: keyof GraphicsSettings; name: string; desc: string }[] = [
+      { key: "shadow", name: "그림자", desc: "사람 발밑에 그림자를 그려요" },
+      { key: "bloom", name: "빛 번짐", desc: "조명과 불빛이 은은하게 번져요" },
+    ];
+    const el = h(`
+      <div class="sheet-wrap">
+        <div class="sheet" role="dialog" aria-labelledby="gfx-title">
+          <h2 class="rules-title" id="gfx-title">그래픽 설정</h2>
+          <div class="gfx-list">
+            ${rows
+              .map(
+                (r) => `<button class="gfx-row" role="switch" data-key="${r.key}">
+                  <span class="gfx-text"><span class="gfx-name">${r.name}</span><span class="gfx-desc">${r.desc}</span></span>
+                  <span class="gfx-switch" aria-hidden="true"><span class="gfx-knob"></span></span>
+                </button>`,
+              )
+              .join("")}
+          </div>
+          <p class="gfx-note">휴대폰이 뜨겁거나 화면이 끊기면 꺼 보세요</p>
+          <button class="btn secondary" data-close>닫기</button>
+        </div>
+      </div>`);
+    const draw = () => {
+      const g = graphics();
+      el.querySelectorAll<HTMLButtonElement>(".gfx-row").forEach((b) => {
+        const on = g[b.dataset.key as keyof GraphicsSettings];
+        b.setAttribute("aria-checked", String(on));
+        b.classList.toggle("on", on);
+      });
+    };
+    el.querySelectorAll<HTMLButtonElement>(".gfx-row").forEach((b) =>
+      b.addEventListener("click", () => {
+        const k = b.dataset.key as keyof GraphicsSettings;
+        setGraphics({ [k]: !graphics()[k] });
+        draw();
+      }),
+    );
+    draw();
     const close = () => el.remove();
     el.querySelector("[data-close]")!.addEventListener("click", close);
     el.addEventListener("click", (e) => {

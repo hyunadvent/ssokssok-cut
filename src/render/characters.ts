@@ -608,6 +608,29 @@ export const ARM_REST = 0.16;
  * 메시 하나 + 외곽선 하나로 그린다(드로우콜 절감). 구운 지오메트리는 인물마다 따로라 disposeRig로 정리한다.
  */
 const TOON_VC = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: toonGradient() });
+
+/**
+ * 캐릭터 테두리 빛(림라이트): 몸 가장자리를 제 색보다 밝게 은은히 띄워 배경에서 동그랗게 도드라지게 한다.
+ * 조명을 더 두지 않고 셰이더 몇 줄로 계산한다(픽셀당 내적 하나). World가 테마·시간대마다 색과 세기를 바꾼다
+ */
+export const RIM = { color: { value: new THREE.Color(0xfff1dc) }, strength: { value: 0.42 } };
+TOON_VC.onBeforeCompile = (sh) => {
+  sh.uniforms.rimColor = RIM.color;
+  sh.uniforms.rimStrength = RIM.strength;
+  sh.fragmentShader = sh.fragmentShader
+    .replace("#include <common>", "#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;")
+    .replace(
+      "#include <opaque_fragment>",
+      `{
+        float rv = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+        // 위에서 비추는 느낌이 나게 윗면 쪽 테두리를 더 밝힌다(화면 아래 가장자리는 약하게)
+        float up = 0.55 + 0.45 * clamp(normal.y * 0.5 + 0.5, 0.0, 1.0);
+        outgoingLight += mix(diffuseColor.rgb, rimColor, 0.55) * smoothstep(0.45, 0.92, rv) * rimStrength * up;
+      }
+      #include <opaque_fragment>`,
+    );
+};
+TOON_VC.customProgramCacheKey = () => "toon-rim-1";
 const BASIC_VC = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true });
 
 const tmpColor = new THREE.Color();
@@ -778,6 +801,8 @@ function skinify(root: THREE.Group, bones: THREE.Object3D[], parts: THREE.Mesh[]
     return m;
   };
   const body = mk(e.body, TOON_VC);
+  // 해 그림자를 드리운다(그래픽 설정에서 그림자를 끄면 렌더러가 그림자 지도를 아예 그리지 않는다)
+  body.castShadow = true;
   const line = mk(e.line, outline);
   // 부위 메시와 외곽선은 그리지 않는다(레이어만 바꾸므로 자식인 휴대폰·지팡이는 그대로 그려진다)
   for (const p of parts) p.layers.set(HIDDEN_LAYER);
