@@ -1092,7 +1092,10 @@ function quickRetry() {
   const s = settleRun();
   track("retry_click", { from: "over", count: game.count, gapToBest: Math.max(0, s.prevBestCount - game.count) });
   const got = s.coins + s.rewards.reduce((a, r) => a + r.coins, 0);
-  const extra = s.rewards.filter((r) => r.kind === "ledger" || r.kind === "king").map((r) => r.label);
+  // 왕·캐릭터 해금은 '그 밖에 N개'에 묻히지 않게 맨 앞으로(같은 무리 안에서는 원래 순서)
+  const big = (r: RewardItem) => r.kind === "king" || (r.kind === "ledger" && r.label.endsWith("얻었어요"));
+  const picked = s.rewards.filter((r) => r.kind === "ledger" || r.kind === "king");
+  const extra = [...picked.filter(big), ...picked.filter((r) => !big(r))].map((r) => r.label);
   if (got > 0 || extra.length) setTimeout(() => ui.rewardToast(got, extra), 200);
   startPlay(true);
 }
