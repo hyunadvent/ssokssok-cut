@@ -14,7 +14,7 @@ import { escBlockJob, escGate, escGroundTexture, escKindOf, escLight, escStyle, 
  * 텍스처는 캔버스에 직접 그린다(이미지 에셋 없음).
  */
 
-export const BLOCK = 2.6; // 블록 길이 = 줄 두 칸(SP 1.3 × 2)
+export const BLOCK = 2.6; // 배경 블록 길이(처음 줄 간격 1.3 × 2로 잡았다. 줄 간격과는 따로 움직인다)
 export const BLOCKS = 14;
 export const SPAN = BLOCK * BLOCKS;
 /** 바닥 텍스처 한 장이 덮는 길이(줄 네 칸). 바닥은 이 길이 단위로 맞춰 움직인다 */
@@ -604,29 +604,6 @@ function groundTexture(st: Style): THREE.CanvasTexture {
           x.lineTo(X(LANE - 0.2), py);
           x.stroke();
         }
-      }
-      // 칸마다 "여기 서세요" 발자국 스티커(줄 칸 간격과 정확히 맞는다)
-      const slotPx = H / 4;
-      for (let k = 0; k <= 4; k++) {
-        const cy = k * slotPx;
-        x.save();
-        x.translate(X(0), cy);
-        x.fillStyle = hex(st.spot);
-        x.globalAlpha = st.night ? 0.55 : 0.32;
-        x.beginPath();
-        x.arc(0, 0, 0.36 * PX, 0, Math.PI * 2);
-        x.fill();
-        x.globalAlpha = st.night ? 0.9 : 0.7;
-        x.fillStyle = "#ffffff";
-        for (const sx of [-1, 1]) {
-          x.beginPath();
-          x.ellipse(sx * 7, 3, 5.5, 9, sx * 0.15, 0, Math.PI * 2);
-          x.fill();
-          x.beginPath();
-          x.arc(sx * 7.5, -10, 3.6, 0, Math.PI * 2);
-          x.fill();
-        }
-        x.restore();
       }
     },
     true,

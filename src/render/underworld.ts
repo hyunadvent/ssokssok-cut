@@ -99,29 +99,6 @@ export function uwStyle(id: UwKind, light: SceneLight): Style {
 
 // ───────── 텍스처 ─────────
 
-/** 칸마다 붙은 "여기 서세요" 발자국(1스테이지와 같은 모양, 색만 테마에 맞춘다) */
-function footSpot(x: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: number) {
-  x.save();
-  x.translate(cx, cy);
-  x.fillStyle = hex(color);
-  x.globalAlpha = 0.42;
-  x.beginPath();
-  x.arc(0, 0, r, 0, Math.PI * 2);
-  x.fill();
-  x.globalAlpha = 0.85;
-  x.fillStyle = "#ffffff";
-  const k = r / 23;
-  for (const sx of [-1, 1]) {
-    x.beginPath();
-    x.ellipse(sx * 7 * k, 3 * k, 5.5 * k, 9 * k, sx * 0.15, 0, Math.PI * 2);
-    x.fill();
-    x.beginPath();
-    x.arc(sx * 7.5 * k, -10 * k, 3.6 * k, 0, Math.PI * 2);
-    x.fill();
-  }
-  x.restore();
-}
-
 /** 구름무늬(소용돌이 세 개) */
 function cloudSwirl(x: CanvasRenderingContext2D, cx: number, cy: number, s: number) {
   x.beginPath();
@@ -178,8 +155,6 @@ function deckTexture(): THREE.CanvasTexture {
     g.addColorStop(1, "rgba(255,230,200,0)");
     x.fillStyle = g;
     x.fillRect(0, 0, W, H);
-    // 칸 자리: 블록 가운데와 양 끝(반씩)
-    for (const cy of [0, H / 2, H]) footSpot(x, W / 2, cy, 0.36 * PX, 0x8fe3c0);
   });
 }
 
@@ -729,9 +704,6 @@ export function uwGroundTexture(st: Style, groundW: number, tile: number): THREE
           }
         }
       }
-      // 칸마다 발자국(줄 칸 간격과 맞는다)
-      const slotPx = H / 4;
-      for (let k = 0; k <= 4; k++) footSpot(x, X(0), k * slotPx, 0.36 * PX, st.spot);
     },
     true,
   );

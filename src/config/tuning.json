@@ -156,6 +156,11 @@
   },
   "$goldKing": "황금왕: 출석으로만 해금(코인·결제로 못 산다). unlockDays일 연속 출석하면 해금(쉬어 가기권으로 이어진 날은 연속으로 치지 않는다). scoreBonus: 점수 비율 보너스(0.2 = 20%). rushBonusSec: 황금 티켓 질주·콤보 질주(Perfect 연속) 시간에 더하는 초. rushBlastPerSec: 서버 검증에서 늘어난 질주 1초에 인정하는 인원",
   "goldKing": { "unlockDays": 7, "scoreBonus": 0.2, "rushBonusSec": 1.0, "rushBlastPerSec": 40 },
+  "$retry": "빠른 다시 하기: 결과 화면 '다시 하기'로 시작하면(튜토리얼 없는 판) 카운트다운을 retryCountSec초로 줄인다. overSkipSec: 들킨 뒤 이 시간이 지나면 화면을 눌러 연출을 건너뛰고 바로 팝업으로 넘어간다",
+  "retryCountSec": 1.0,
+  "overSkipSec": 0.8,
+  "$event": "이벤트 배너: title이 비어 있지 않고 until(ISO 시각, 예 2026-12-27T23:59:59+09:00. 비우면 끝 없음) 전이면 처음 화면 위쪽에 배너를 띄운다. 값(황금 티켓 간격 등)은 같은 원격 설정 버전에서 함께 바꾼다",
+  "event": { "title": "", "sub": "", "until": "" },
   "maxCutsPerSec": 8,
   "coinPerCut": 1
 }

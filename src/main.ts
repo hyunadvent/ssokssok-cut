@@ -1,6 +1,6 @@
 import "./styles/base.css";
 import "./style.css";
-import { REBIRTH_TALK_SEC } from "./render/World";
+import { REBIRTH_TALK_SEC, setLineSpacing } from "./render/World";
 import { Game, type GameEvent, type Side } from "./game/Game";
 import { TUNING } from "./config/tuning";
 import { World } from "./render/World";
@@ -62,6 +62,23 @@ let followBubble: { el: HTMLElement; slot: number } | null = null;
 /** 시작 카운트다운 남은 시간(초). 0 이하면 진행 중이 아님. 일시정지 중에는 멈춘다 */
 let countT = 0;
 const COUNT_SEC = 3;
+/** 들킨 연출이 끝나면 게임 오버 팝업을 띄울 예약(눌러서 앞당길 수 있다). at: 들킨 시각(performance.now) */
+let overPending: { timer: number; at: number } | null = null;
+function scheduleGameOver(ms: number) {
+  if (overPending) clearTimeout(overPending.timer);
+  overPending = { timer: window.setTimeout(() => {
+    overPending = null;
+    showGameOver();
+  }, ms), at: performance.now() };
+}
+/** 들킨 연출 중 화면을 누르면 overSkipSec초가 지난 뒤부터 바로 팝업으로 넘어간다(누르던 손이 그대로 건너뛰지 않게) */
+function skipGameOver(): boolean {
+  if (!overPending || performance.now() - overPending.at < TUNING.overSkipSec * 1000) return false;
+  clearTimeout(overPending.timer);
+  overPending = null;
+  showGameOver();
+  return true;
+}
 /** 판 종류. 오늘의 줄은 출시 버전에서 뺐다(서버 기록 형식은 그대로 둔다) */
 const mode = "normal";
 
@@ -89,10 +106,15 @@ function newGame() {
   ui.perkPick(null);
   ui.updatePerks([]);
   hitstopT = visSlowT = 0;
+  rushFrom = 0;
+  if (overPending) clearTimeout(overPending.timer);
+  overPending = null;
   setupGoals();
 }
 
 let lastMult = 1;
+/** 이번 질주가 시작될 때의 질주 인원(질주 결산·효과음 음높이에 쓴다) */
+let rushFrom = 0;
 /** 화면만 멈춤(Perfect) / 화면만 느리게(간발) 남은 시간. 게임 규칙 시간에는 영향을 주지 않는다 */
 let hitstopT = 0;
 let visSlowT = 0;
@@ -207,6 +229,7 @@ function onGameEvent(e: GameEvent) {
       break;
     }
     case "rushStart":
+      rushFrom = game.rushCount;
       haptic("confetti");
       sfx.rushStart();
       bgm.setRush(true);
@@ -218,7 +241,7 @@ function onGameEvent(e: GameEvent) {
       break;
     case "rushBlast":
       haptic("tap");
-      sfx.blast(game.rushCount);
+      sfx.blast(game.rushCount - rushFrom - 1);
       checkGoals();
       break;
     case "pickpocket": {
@@ -238,11 +261,21 @@ function onGameEvent(e: GameEvent) {
       haptic("success");
       sfx.milestone();
       break;
-    case "rushEnd":
+    case "rushEnd": {
       bgm.setRush(false);
       ui.hideBanner();
       ui.speedLines(false);
+      // 질주 결산: 이번 질주로 제친 인원을 플레이어 머리 위에 크게(무지개 질주는 점수 2배라 ×2를 붙인다)
+      const n = game.rushCount - rushFrom;
+      if (n > 0 && game.phase !== "over") {
+        const at = world.restScreen(1.75);
+        const x2 = game.rushKind === "rainbow" && TUNING.rainbowRushPointMult > 1 ? ` ×${TUNING.rainbowRushPointMult}` : "";
+        ui.floatText(`+${fmt(n)}명!${x2}`, at.x, Math.max(0.16, at.y - 0.04), "rush-total", 1200);
+        sfx.rushFinish();
+        haptic("confetti");
+      }
       break;
+    }
     case "cutterIn": {
       haptic("tickWeak");
       sfx.ignored();
@@ -265,7 +298,7 @@ function onGameEvent(e: GameEvent) {
       slowT = 0.7;
       const p = world.project(e.by.slot, 2.0);
       followBubble = { el: ui.bubble(e.line, p.x, p.y, 2300), slot: e.by.slot };
-      setTimeout(() => showGameOver(), 1800);
+      scheduleGameOver(1800);
       break;
     }
     case "caught": {
@@ -277,7 +310,7 @@ function onGameEvent(e: GameEvent) {
       // 카메라가 붙잡히는 플레이어를 따라가도 말풍선은 판정자 머리 위에 붙어 있게 한다
       followBubble = { el: ui.bubble(e.line, p.x, p.y, 2300), slot: e.by.slot };
       // 화난 표정과 말풍선을 충분히 보여 준 뒤 팝업을 띄운다
-      setTimeout(() => showGameOver(), 1800);
+      scheduleGameOver(1800);
       break;
     }
     case "closed": {
@@ -298,7 +331,7 @@ function onGameEvent(e: GameEvent) {
       sfx.caught();
       slowT = 0.5;
       ui.bubble(e.line, ps.x, ps.y + 0.02, 2300);
-      setTimeout(() => showGameOver(), 1800);
+      scheduleGameOver(1800);
       break;
     }
     case "pardon": {
@@ -408,6 +441,7 @@ function tap(side: Side) {
   }
   // 지구 탈출 첫 장면(우주선 → 줄)은 누르면 건너뛴다
   if (stageWait && world.flying) world.skipFly();
+  if (screen === "play" && skipGameOver()) return;
   if (screen !== "play" || paused || countT > 0 || rulesOpen || stageWait) return; // 카운트다운·안내·시작 대기 중 입력은 무시
   ui.flashHint(side);
   game.tap(side);
@@ -790,7 +824,8 @@ function stageTutorial(st: StageId): boolean {
   return st === "queue" || stageDef(st).rules.tutorialCuts > 0;
 }
 
-function startPlay() {
+/** quick: 결과 화면 '다시 하기'. 튜토리얼이 없는 판은 카운트다운을 retryCountSec초로 줄인다 */
+function startPlay(quick = false) {
   bgm.stop(0.9); // 처음 화면 곡을 서서히 줄인다(게임 곡은 카운트다운이 끝나면 시작)
   ui.closeScreen();
   newGame();
@@ -833,14 +868,15 @@ function startPlay() {
     });
     return;
   }
-  startCountdown();
+  if (quick && !tut) startCountdown(TUNING.retryCountSec, true);
+  else startCountdown();
 }
 
 /** 3·2·1 → 시작! 직후 첫 틈이 생긴다(새 세계에 내려왔을 때는 1초) */
-function startCountdown(sec = COUNT_SEC) {
+function startCountdown(sec = COUNT_SEC, ready = false) {
   countT = sec;
-  ui.countdown(sec);
-  sfx.countdown(sec);
+  ui.countdown(Math.ceil(sec), ready ? "준비" : undefined);
+  sfx.countdown(Math.ceil(sec));
   haptic("tickWeak");
 }
 
@@ -1035,7 +1071,7 @@ ${path}` : summaryText();
         await showAd(AD_IDS.interstitial);
         pauseForAd(false);
       }
-      startPlay();
+      startPlay(true);
     },
     onShare: () => openShare(score, ttl, summary),
     onRank: () => void openRank(),
@@ -1348,6 +1384,7 @@ if (import.meta.env.DEV)
   Object.assign(window, {
     __dbg: {
       world,
+      setLineSpacing,
       get game() {
         return game;
       },

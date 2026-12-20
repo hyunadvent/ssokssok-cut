@@ -144,9 +144,16 @@ export const sfx = {
   rushStart() {
     [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.14, "triangle", 0.2, i * 0.06));
   },
+  /** 질주로 한 명 날림. i: 이번 질주에서 몇 번째인지(0부터). 날릴수록 음이 계속 올라가 36명째에 한 옥타브 위에서 멈춘다 */
   blast(i: number) {
-    noise(0.12, 0.18, 800 + (i % 5) * 200);
-    tone(300 + (i % 8) * 40, 0.08, "triangle", 0.12, 0, 900);
+    const up = Math.pow(2, Math.min(i, 36) / 36);
+    noise(0.12, 0.18, (800 + (i % 3) * 120) * up);
+    tone(300 * up, 0.08, "triangle", 0.12, 0, 900 * up);
+  },
+  /** 질주 끝 결산: 짧게 올라가며 '짠' */
+  rushFinish() {
+    [659, 880, 1319].forEach((f, i) => tone(f, i === 2 ? 0.32 : 0.1, "triangle", 0.2, i * 0.06));
+    tone(1760, 0.36, "sine", 0.08, 0.14);
   },
   arrival() {
     [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.5 : 0.14, "triangle", 0.22, i * 0.11));

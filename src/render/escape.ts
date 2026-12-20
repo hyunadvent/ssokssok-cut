@@ -260,29 +260,6 @@ export function escStyle(id: EscKind, light: SceneLight, v = 0): Style {
 
 // ───────── 텍스처 도우미 ─────────
 
-/** 칸마다 붙은 "여기 서세요" 발자국(1스테이지와 같은 모양, 색만 테마에 맞춘다) */
-function footSpot(x: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: number) {
-  x.save();
-  x.translate(cx, cy);
-  x.fillStyle = hex(color);
-  x.globalAlpha = 0.45;
-  x.beginPath();
-  x.arc(0, 0, r, 0, Math.PI * 2);
-  x.fill();
-  x.globalAlpha = 0.88;
-  x.fillStyle = "#ffffff";
-  const k = r / 23;
-  for (const sx of [-1, 1]) {
-    x.beginPath();
-    x.ellipse(sx * 7 * k, 3 * k, 5.5 * k, 9 * k, sx * 0.15, 0, Math.PI * 2);
-    x.fill();
-    x.beginPath();
-    x.arc(sx * 7.5 * k, -10 * k, 3.6 * k, 0, Math.PI * 2);
-    x.fill();
-  }
-  x.restore();
-}
-
 /** 사선 줄무늬 텍스처(반복). 바리케이드·경고 띠용 */
 function hazardTexture(a: string, b: string): THREE.CanvasTexture {
   return canvasTex(
@@ -1772,9 +1749,6 @@ export function escGroundTexture(st: Style, groundW: number, tile: number): THRE
           }
         }
       }
-      // 칸마다 발자국(줄 칸 간격과 맞는다)
-      const slotPx = H / 4;
-      for (let k = 0; k <= 4; k++) footSpot(x, X(0), k * slotPx, 0.36 * PX, st.spot);
     },
     true,
   );

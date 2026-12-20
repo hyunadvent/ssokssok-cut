@@ -11,7 +11,7 @@ import { type SkillKind, type Game, type Side } from "../game/Game";
 
 /** 버튼으로 쓰는 스킬의 아이콘. 새 스킬 캐릭터는 여기에 아이콘을 넣으면 같은 버튼을 쓴다 */
 const SKILL_ICONS: Partial<Record<SkillKind, string>> = { shove: shoveIcon };
-import { TUNING, comboMultiplier } from "../config/tuning";
+import { TUNING, activeEvent, comboMultiplier } from "../config/tuning";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/profile";
 import { THEMES } from "../game/themes";
 import { type PerkId, perkDef, perkLevel, perkMax } from "../game/perks";
@@ -533,13 +533,13 @@ export class Ui {
     if (up) this.rainbowEl.animate([{ transform: "scale(1)" }, { transform: "scale(1.2)", offset: 0.4 }, { transform: "scale(1)" }], { duration: 260, easing: "ease-out" });
   }
 
-  floatText(text: string, x: number, y: number, cls = "") {
+  floatText(text: string, x: number, y: number, cls = "", ms = 850) {
     const el = h(`<div class="float ${cls}"></div>`);
     el.textContent = text;
     el.style.left = `${x * 100}%`;
     el.style.top = `${y * 100}%`;
     this.root.append(el);
-    setTimeout(() => el.remove(), 850);
+    setTimeout(() => el.remove(), ms);
   }
 
   bubble(text: string, x: number, y: number, ms = 1600, wrap = false): HTMLElement {
@@ -797,6 +797,7 @@ export class Ui {
         <div class="ret-row">
           <button class="ret-chip" type="button" data-streak></button>
           <button class="ret-chip" type="button" data-goals></button>
+          <div class="event-banner" data-event hidden><b data-event-t></b><span data-event-s></span></div>
         </div>
         <div class="spacer"></div>
         <div class="card title-card">
@@ -890,6 +891,16 @@ export class Ui {
       const goalsEl = $("[data-goals]");
       goalsEl.classList.toggle("on", gDone === gIds.length);
       goalsEl.innerHTML = `<span class="ret-ic tf">🎯</span><span>오늘의 목표</span><span class="ret-pips" aria-label="${gDone}/${gIds.length}">${gIds.map((_, i) => `<i class="${i < gDone ? "on" : ""}"></i>`).join("")}</span>${chevronRight}`;
+      // 이벤트 배너(원격 설정): 출석·목표 칩 아래 한 줄. 시작하기보다 위에 있지만 누르는 버튼이 아니라 안내만 한다
+      const ev = activeEvent();
+      const evEl = $("[data-event]");
+      evEl.hidden = !ev;
+      if (ev) {
+        $("[data-event-t]").textContent = ev.title;
+        const sub = $("[data-event-s]");
+        sub.textContent = ev.sub;
+        sub.hidden = !ev.sub;
+      }
       const ttl = titleFor(profile.bestCount).name;
       const uwt = underworldTitleFor(profile.stageBest.underworld ?? 0);
       $("[data-best]").textContent = profile.bestScore > 0 ? `${ttl}${uwt ? ` · ${uwt.name}` : ""} · 최고 ${fmt(profile.bestScore)}점 · ${fmt(profile.bestCount)}명` : "첫 새치기에 도전해 보세요";
@@ -1346,11 +1357,11 @@ ${view === "goals" ? `
     this.root.append(el);
   }
 
-  /** 카운트다운 숫자(0이면 "시작!") */
-  countdown(n: number) {
+  /** 카운트다운 숫자(0이면 "시작!"). label이 있으면 숫자 대신 그 글자(빠른 다시 하기의 '준비') */
+  countdown(n: number, label?: string) {
     this.root.querySelector(".countdown")?.remove();
-    const el = h(`<div class="countdown${n === 0 ? " go" : ""}" aria-live="assertive"></div>`);
-    el.textContent = n > 0 ? String(n) : "시작!";
+    const el = h(`<div class="countdown${n === 0 ? " go" : ""}${label ? " ready" : ""}" aria-live="assertive"></div>`);
+    el.textContent = n > 0 ? (label ?? String(n)) : "시작!";
     this.root.append(el);
     setTimeout(() => el.remove(), n > 0 ? 950 : 700);
   }

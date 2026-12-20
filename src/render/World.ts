@@ -7,9 +7,17 @@ import { buildMeteor, buildNewsTV, buildYeomra } from "./escapeProps";
 import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, sceneryJob, sceneryKey, setAnisotropy, trimSceneryCache, type SceneLight, type Scenery } from "./scenery";
 
 /** 슬롯 한 칸의 월드 간격. 줄은 -z(화면 위쪽)로 이어진다. */
-/** 줄 간격(한 칸). 틈이 빈자리로 또렷이 보이게 사람 사이를 띄운다 */
-export const SP = 1.3;
+/**
+ * 줄 간격(한 칸). 틈이 빈자리로 또렷이 보이게 사람 사이를 띄운다.
+ * 1.3에서는 앞 3~6칸 판정자의 머리가 바로 뒷사람에게 절반쯤 가려져 고개 방향이 잘 안 보였다(2026-12-20 측정: 가장 덜 보이는 판정자 머리 40~45%).
+ * 1.5 + 조금 더 높은 카메라(cam)에서 55~60%, 앞 2·3칸은 100%·80%까지 보인다. 더 벌리면 사람이 작아지고 먼 틈이 HUD 밑으로 들어간다
+ */
+export let SP = 1.5;
 const slotZ = (s: number) => -s * SP;
+/** 개발 모드 시험용: 줄 간격을 바꿔 본다(판 도중에도 다음 프레임부터 반영) */
+export function setLineSpacing(v: number) {
+  SP = v;
+}
 /** 플레이어 앞 몇 칸까지 외곽선·그림자를 그릴지(틈과 판정자는 이 안에서 생긴다) */
 const DETAIL_SLOTS = 6; // 외곽선·그림자를 그리는 앞쪽 칸 수(틈·판정자는 앞 2~8칸 안에 생긴다)
 /** 이보다 앞은 안개에 완전히 묻혀 그리지 않는다 */
@@ -18,7 +26,7 @@ const FAR_SLOTS = 11; // 이보다 먼 사람은 안개 속이라 그리지 않�
 const YEOMRA_FROM = 80;
 /** 염라대왕이 이보다 멀면 이 거리(안개 끝자락)에서 기다린다 */
 // 가장 먼 틈(gapMaxAhead칸)의 앞사람까지 책상 앞에 보이게 한다(틈이 염라대왕 뒤에 숨지 않게)
-const YEOMRA_FAR = (TUNING.gapMaxAhead + 1) * SP + 3.0;
+const yeomraFar = () => (TUNING.gapMaxAhead + 1) * SP + 3.0;
 /** 환생 전 염라대왕과 대사를 주고받는 시간(초). main의 전환 시각도 이만큼 늦춘다 */
 export const REBIRTH_TALK_SEC = 4.4;
 /** 속보 전광판이 하늘로 올라가 사라지는 시간(초) */
@@ -374,6 +382,23 @@ const KICK_POW_MAT = (() => {
   });
   return new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true });
 })();
+/** 새치기당한 사람 머리 위 '?!'(Perfect일 때만) */
+const HUH_MAT = (() => {
+  const t = canvasTex(256, 160, (x) => {
+    x.font = "700 120px sans-serif";
+    x.textAlign = "center";
+    x.textBaseline = "middle";
+    x.lineJoin = "round";
+    x.strokeStyle = "#2a1c20";
+    x.lineWidth = 16;
+    x.strokeText("?!", 128, 84);
+    x.fillStyle = "#ffffff";
+    x.fillText("?!", 128, 84);
+  });
+  return new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true });
+})();
+/** 새치기당한 사람이 놀라 휘청이는 시간(초). 끝나면 장면에서 뺀다(뒤따르는 군중과 따로) */
+const STAGGER_SEC = 0.45;
 /** 새치기 진상 옷: 형광 분홍·호피 노랑·형광 초록처럼 줄 선 사람들과 확 다른 튀는 색 */
 const CUTTER_TOPS = [0xff2fa8, 0x39ff6a, 0xb04bff];
 
@@ -704,7 +729,8 @@ export class World {
   private show = { y: 1.6, d: 8, pitch: 0.2 };
   private rushFov = 0;
   /** 카메라 배치(플레이어 기준). 플레이어가 화면 높이 약 75%에 오도록 맞춘 값 */
-  cam = { y: 5.6, back: 4.2, ahead: 3.0, lookY: 0.4, fov: 48 };
+  // 줄 간격 SP 1.5에 맞춘 값(예전 SP 1.3: y 5.6, back 4.2, ahead 3.0, fov 48). 조금 더 위에서 내려다봐 앞사람 머리가 덜 겹친다
+  cam = { y: 6.4, back: 4.0, ahead: 3.8, lookY: 0.4, fov: 52 };
 
   // ───── 저승 ─────
   /** 지금 줄이 저승인지(사람을 영혼으로 그린다) */
@@ -749,6 +775,8 @@ export class World {
   private kickT = -1;
   private kickSide: "left" | "right" = "left";
   private pows: { s: THREE.Sprite; t: number }[] = [];
+  /** 방금 제친 사람: 놀란 표정으로 플레이어가 지나간 반대쪽으로 휘청인다. dir: 밀려나는 쪽(-1 왼쪽, 1 오른쪽) */
+  private staggers: { rig: CharacterRig; t: number; dir: number; x0: number; huh: THREE.Sprite | null }[] = [];
   /** 지구 탈출 첫 장면(우주선 → 줄 → 시작 자리) */
   private fly: { t: number; startZ: number; ship: THREE.Group; rigs: CharacterRig[]; done: (() => void) | null } | null = null;
   /** 속보 전광판이 내려가는 중(초). -1이면 그대로 서 있다 */
@@ -1177,6 +1205,7 @@ export class World {
     // 이전 판 정리
     for (const v of this.views.values()) this.release(v.rig);
     this.views.clear();
+    this.clearStaggers();
     for (const f of this.flyers) this.release(f.rig);
     this.flyers = [];
     for (const b of this.birds) this.scene.remove(b.obj);
@@ -1258,7 +1287,8 @@ export class World {
         this.startMove(e.side, e.toSlot, TUNING.moveSec);
         this.moveSlide = !!e.slide;
         this.slidePuffT = 0;
-        for (const per of e.passed) this.dropView(per.id); // 제친 사람은 추격 군중으로 합류
+        // 제친 사람: 바로 사라지지 않고 놀라 휘청인 뒤 빠진다(추격 군중은 따로 그린다). 지나간 쪽 반대로 밀려난다
+        e.passed.forEach((per, i) => this.stagger(per.id, e.side === "left" ? 1 : -1, e.perfect && i === e.passed.length - 1));
         if (e.perfect) this.burst(0xffe066);
         setExpression(this.player, "happy", e.perfect ? 0.9 : 0.55);
         this.shake = e.perfect ? 0.06 : 0.03;
@@ -1710,6 +1740,53 @@ export class World {
     this.scene.remove(rig.root);
     disposeRig(rig);
   }
+  /** 제친 사람을 views에서 떼어 STAGGER_SEC초 동안 놀란 반응을 보인 뒤 뺀다. 플레이어 뒤쪽이라 앞사람을 가리지 않는다 */
+  private stagger(id: number, dir: number, huh: boolean) {
+    const v = this.views.get(id);
+    if (!v) return;
+    this.views.delete(id);
+    setExpression(v.rig, "shock", STAGGER_SEC);
+    let sp: THREE.Sprite | null = null;
+    if (huh) {
+      sp = new THREE.Sprite(HUH_MAT);
+      sp.position.set(0, 2.05, 0);
+      sp.scale.set(0.01, 0.01, 1);
+      sp.renderOrder = 9;
+      v.rig.root.add(sp);
+    }
+    this.staggers.push({ rig: v.rig, t: 0, dir, x0: v.rig.root.position.x, huh: sp });
+  }
+  private updateStaggers(dt: number) {
+    for (let i = this.staggers.length - 1; i >= 0; i--) {
+      const s = this.staggers[i];
+      s.t += dt;
+      const k = Math.min(1, s.t / STAGGER_SEC);
+      // 휙 밀렸다가 비틀거리며 멈춘다: 옆으로 0.5 밀리고, 옆·뒤로 젖혔다 돌아오며 두 팔을 번쩍 든다
+      const push = 1 - Math.pow(1 - Math.min(1, k / 0.6), 3);
+      s.rig.root.position.x = s.x0 + s.dir * 0.5 * push;
+      s.rig.body.rotation.z = -s.dir * 0.35 * Math.sin(Math.min(1, k * 1.4) * Math.PI);
+      s.rig.body.rotation.x = -0.25 * Math.sin(Math.min(1, k * 1.2) * Math.PI);
+      s.rig.armL.rotation.z = -2.2 * Math.sin(k * Math.PI);
+      s.rig.armR.rotation.z = 2.2 * Math.sin(k * Math.PI);
+      if (s.huh) {
+        const a = Math.min(1, k / 0.25);
+        s.huh.scale.set(0.62 * a, 0.39 * a, 1);
+      }
+      tickRig(s.rig, dt);
+      if (k >= 1) {
+        s.huh?.removeFromParent();
+        this.release(s.rig);
+        this.staggers.splice(i, 1);
+      }
+    }
+  }
+  private clearStaggers() {
+    for (const s of this.staggers) {
+      s.huh?.removeFromParent();
+      this.release(s.rig);
+    }
+    this.staggers.length = 0;
+  }
   private dropView(id: number) {
     const v = this.views.get(id);
     if (v) {
@@ -1973,6 +2050,7 @@ export class World {
     this.updateStroller(dt);
     this.updateStory(dt);
     this.updateKick(dt);
+    this.updateStaggers(dt);
     if (this.soulFall < 1) {
       // 새 세계: 영혼이 된 플레이어가 위에서 빙글빙글 천천히 내려와 줄 끝에 선다
       this.soulFall = Math.min(1, this.soulFall + dt / 1.0);
@@ -2590,6 +2668,7 @@ export class World {
     this.endStroller();
     for (const v of this.views.values()) this.release(v.rig);
     this.views.clear();
+    this.clearStaggers();
     for (const f of this.flyers) this.release(f.rig);
     this.flyers = [];
     for (const c of this.crowd) this.release(c.rig);
@@ -2773,7 +2852,7 @@ export class World {
       // 줄 끝(이번 세계 마지막 사람 바로 너머)에 앉는다. 너무 멀면 안개 끝자락에서 기다린다
       // 남은 인원의 마지막 사람 자리는 틈만큼 뒤로 밀려 있으니 실제 사람 위치로 센다
       const last = this.lastPersonSlot(Math.max(0, left));
-      const end = this.rebirthT >= 0 ? slotZ(g.playerSlot + 1) - 2.3 : Math.max(slotZ(last + 1) - 2.3, this.pz - YEOMRA_FAR);
+      const end = this.rebirthT >= 0 ? slotZ(g.playerSlot + 1) - 2.3 : Math.max(slotZ(last + 1) - 2.3, this.pz - yeomraFar());
       // 다가올 때는 부드럽게, 물러나야 할 때(플레이어가 앞으로 감)는 바로 물러난다: 늦게 물러나면 먼 틈의 앞사람이 책상에 가려진다
       ym.z = ym.rise === 0 ? end : Math.min(end, ym.z + (end - ym.z) * Math.min(1, dt * 4));
       ym.rise = Math.min(1, ym.rise + dt / 2.2);

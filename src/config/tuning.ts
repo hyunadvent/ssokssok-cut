@@ -197,3 +197,13 @@ export function ghostChanceAt(rules: StageRules, stageCount: number): number {
   if (stageCount >= k1) return b;
   return a + ((b - a) * (stageCount - k0)) / (k1 - k0);
 }
+
+/** 지금 보여 줄 이벤트 배너(원격 설정 event). 제목이 비었거나 until이 지났으면 null. until을 읽지 못하면 끝 없음으로 본다 */
+export function activeEvent(now = Date.now()): { title: string; sub: string } | null {
+  const e = TUNING.event;
+  const title = e.title.trim();
+  if (!title) return null;
+  const until = e.until.trim() ? Date.parse(e.until) : NaN;
+  if (Number.isFinite(until) && now > until) return null;
+  return { title, sub: e.sub.trim() };
+}
