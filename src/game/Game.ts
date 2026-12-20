@@ -237,6 +237,8 @@ export class Game {
   rushKind: RushKind = "golden";
   /** 질주 중 1명 제칠 때마다 얻는 점수(무지개 질주는 rainbowRushPointMult배) */
   rushPoints = 1;
+  /** 질주가 끝난 뒤 첫 틈은 녹색(판정자가 폰을 봐서 어느 쪽이든 안전)으로 낸다: 질주 연타가 그대로 들켜 끝나지 않게 */
+  private safeNextGap = false;
 
   playTime = 0;
   revived = false;
@@ -519,9 +521,18 @@ export class Game {
     const golden = this.ticketPending;
     if (golden) this.ticketPending = false;
     const judge = this.persons.get(s - 1);
+    const safe = this.safeNextGap && !golden && !!judge;
+    if (safe) {
+      this.safeNextGap = false;
+      judge.phone = true;
+      judge.gaze = "phone";
+      judge.ghost = false;
+      judge.nextGaze = null;
+      judge.holdT = 0;
+    }
     // 우는 귀신(저승): 초록이 아닌 판정자만. 1스테이지는 ghostChance가 0이라 난수를 뽑지 않는다(난수 순서 유지)
     let kind: GapKind = "normal";
-    if (judge && !golden && this.rules.ghostChance[1] > 0) {
+    if (judge && !golden && !safe && this.rules.ghostChance[1] > 0) {
       if (this.inTutorial) {
         // 튜토리얼: 보통 → 귀신 → 보통 → … (틈이 닫혀 놓치면 같은 차례가 다시 나온다)
         if (this.stageCount % 2 === 1) {
@@ -540,7 +551,7 @@ export class Game {
       }
     }
     // 도깨비 틈: 저승 튜토리얼 첫 틈(도깨비 틈을 아직 못 지났으면)은 판정자를 옆을 보는 도깨비로 세운다
-    if (judge && this.rules.dokkaebiChance > 0 && kind === "normal") {
+    if (judge && !safe && this.rules.dokkaebiChance > 0 && kind === "normal") {
       if (this.inTutorial && !this.dokkaebiTaught && !judge.ghost && !this.gaps.some((g) => g.kind === "dokkaebi")) {
         judge.dokkaebi = true;
         judge.phone = false;
@@ -550,10 +561,10 @@ export class Game {
       if (judge.dokkaebi && !judge.phone) kind = "dokkaebi";
     }
     // 무지개 티켓: 판정자가 폰을 보는 초록 틈(양쪽 다 안전)에만, rainbowTicketChance 확률로 한쪽에 놓인다
-    const rainbow: Side | null = !golden && judge?.phone && this.rng.chance(TUNING.rainbowTicketChance + this.perkValue("lucky")) ? (this.rng.chance(0.5) ? "left" : "right") : null;
+    const rainbow: Side | null = !golden && !safe && judge?.phone && this.rng.chance(TUNING.rainbowTicketChance + this.perkValue("lucky")) ? (this.rng.chance(0.5) ? "left" : "right") : null;
     // 소매치기: pickpocketFromCount명 이후, 판정자가 폰을 보는 초록 틈(티켓 없는 틈)에서 pickpocketChance 확률로 한쪽에 기다린다
     const thief: Side | null =
-      !golden && !rainbow && judge?.phone && this.rules.pickpocket && this.stageCount >= TUNING.pickpocketFromCount && this.rng.chance(TUNING.pickpocketChance) ? (this.rng.chance(0.5) ? "left" : "right") : null;
+      !golden && !safe && !rainbow && judge?.phone && this.rules.pickpocket && this.stageCount >= TUNING.pickpocketFromCount && this.rng.chance(TUNING.pickpocketChance) ? (this.rng.chance(0.5) ? "left" : "right") : null;
     const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden, rainbow, thief, kind, extraLife: 0 };
     this.gaps.push(gap);
     // 틈 뒷사람은 잠깐(기본 1초) 고개를 돌리지 않는다. 그 뒤로는 원래대로 무작위로 돌린다
@@ -1350,6 +1361,7 @@ export class Game {
         this.rushPoints = 1;
         this.nunchi = 0;
         this.spawnT = TUNING.rushEndNoGapSec; // 질주가 끝나고 잠깐은 새 틈이 생기지 않는다
+        this.safeNextGap = true;
         // 질주 직후 유예: 틈이 다시 생기고 눈에 들어올 때까지 눈치 바가 0에서 멈춘다
         this.nunchiHoldT = TUNING.rushEndNunchiHoldSec;
         this.buffered = null;
