@@ -1439,6 +1439,33 @@ ${view === "goals" ? `
     setTimeout(() => el.remove(), ms);
   }
 
+  /** 지난 판 보상 토스트(바로 다시 하기). 코인이 통통 튀며 나타났다가 위로 사라진다 */
+  rewardToast(coins: number, extras: string[], ms = 2400) {
+    this.root.querySelector(".reward-toast")?.remove();
+    const el = h(`
+      <div class="reward-toast" role="status">
+        <span class="rt-coin" aria-hidden="true"><i class="rt-spark s1"></i><i class="rt-spark s2"></i><i class="rt-spark s3"></i></span>
+        <span class="rt-body">
+          <span class="rt-label">지난 판</span>
+          ${coins > 0 ? `<b class="rt-amount"></b>` : ""}
+        </span>
+      </div>`);
+    if (coins > 0) el.querySelector(".rt-amount")!.textContent = `+${fmt(coins)}코인`;
+    if (extras.length) {
+      const row = h(`<span class="rt-extras"></span>`);
+      for (const x of extras) {
+        const c = h(`<span class="rt-chip"></span>`);
+        c.textContent = x;
+        row.append(c);
+      }
+      el.querySelector(".rt-body")!.append(row);
+    }
+    if (coins <= 0) el.querySelector(".rt-coin")!.classList.add("gift");
+    this.root.append(el);
+    setTimeout(() => el.classList.add("out"), ms - 320);
+    setTimeout(() => el.remove(), ms);
+  }
+
   /** 줄 도착 안내. 게임은 멈추지 않으므로 틈을 가리지 않게 화면 위쪽에 잠깐만 띄운다 */
   arrival(title: string, goods: string, next: string) {
     this.root.querySelector(".arrival")?.remove();

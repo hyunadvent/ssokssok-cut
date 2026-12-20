@@ -1093,8 +1093,7 @@ function quickRetry() {
   track("retry_click", { from: "over", count: game.count, gapToBest: Math.max(0, s.prevBestCount - game.count) });
   const got = s.coins + s.rewards.reduce((a, r) => a + r.coins, 0);
   const extra = s.rewards.filter((r) => r.kind === "ledger" || r.kind === "king").map((r) => r.label);
-  const msg = [got > 0 ? `+${fmt(got)}코인` : "", ...extra].filter(Boolean).join(" · ");
-  if (msg) setTimeout(() => ui.toast(msg, 2200), 200);
+  if (got > 0 || extra.length) setTimeout(() => ui.rewardToast(got, extra), 200);
   startPlay(true);
 }
 
