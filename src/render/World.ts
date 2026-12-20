@@ -720,7 +720,7 @@ export class World {
   private fogObj = new THREE.Fog(0xffffff, 10, 40);
   /** 다음 테마를 GPU에 미리 올리는 임시 장면(본 장면과 조명 종류·개수·안개가 같아야 같은 셰이더를 쓴다) */
   private warmScene = new THREE.Scene();
-  private warm: { key: string; job: Generator<void, Scenery> | null; sc: Scenery | null; stage: "build" | "compile" | "compiling" | "upload" | "ready"; tex: THREE.Texture[]; objs: THREE.Object3D[]; i: number } | null = null;
+  private warm: { key: string; job: Generator<void, Scenery> | null; sc: Scenery | null; stage: "build" | "compile" | "compiling" | "upload" | "ready"; tex: THREE.Texture[]; objs: THREE.Object3D[]; i: number; bloom: boolean } | null = null;
   /** GPU 업로드까지 끝난 장면 키 */
   private warmed = new Set<string>();
   private themeKey = "";
@@ -799,6 +799,14 @@ export class World {
   private bloomScene = false;
   /** 동적 해상도를 바닥까지 내려도 느리면 이번 실행 동안 빛 번짐을 쉰다(설정값은 그대로) */
   private bloomRest = false;
+  private shadowRest = false;
+  private slowShadow = 0;
+  private restShadow(on: boolean) {
+    this.shadowRest = on;
+    this.renderer.shadowMap.autoUpdate = !on;
+    this.renderer.shadowMap.needsUpdate = true;
+    for (const l of [this.sun, this.warmSun!]) if (l) l.shadow.intensity = on ? 0 : 1;
+  }
   private slowFloor = 0;
 
   private applyGraphics(g: GraphicsSettings) {
@@ -815,6 +823,9 @@ export class World {
           for (const mm of Array.isArray(m) ? m : m ? [m] : []) if (!seen.has(mm)) (seen.add(mm), (mm.needsUpdate = true));
         });
     }
+    // 설정에서 다시 켜면 쉬던 그림자도 다시 그린다(여전히 느리면 3초 뒤 다시 쉰다)
+    if (this.shadowRest) this.restShadow(false);
+    this.slowShadow = 0;
     this.bloomOn = g.bloom;
     if (g.bloom) this.ensureComposer();
   }
@@ -835,6 +846,11 @@ export class World {
     this.composer = c;
     this.bloomPass = bp;
     this.syncComposer();
+    // 번짐 단계 셰이더(밝은 부분 고르기·흐리기·합치기)를 지금 한 번 그려 만들어 둔다. 처음 밤 장면에 들어설 때 멈추지 않게
+    const au = r.shadowMap.autoUpdate;
+    r.shadowMap.autoUpdate = false;
+    c.render();
+    r.shadowMap.autoUpdate = au;
   }
 
   private syncComposer() {
@@ -1296,10 +1312,7 @@ export class World {
     const r = this.renderer;
     const done = () => {
       // 1×1 픽셀만 그려 지오메트리·텍스처를 올리고 바로 뺀다
-      r.setScissorTest(true);
-      r.setScissor(0, 0, 1, 1);
-      r.render(this.scene, this.camera);
-      r.setScissorTest(false);
+      this.pixelRender(this.scene);
       this.scene.remove(kit);
       this.exclaim.visible = prev.ex;
       disposeRig(rig);
@@ -1699,7 +1712,7 @@ export class World {
     const key = sceneryKey(theme, time);
     if (key === this.themeKey || this.warmed.has(key) || this.warm?.key === key) return;
     this.clearWarmScene();
-    this.warm = { key, job: sceneryJob(theme, time), sc: null, stage: "build", tex: [], objs: [], i: 0 };
+    this.warm = { key, job: sceneryJob(theme, time), sc: null, stage: "build", tex: [], objs: [], i: 0, bloom: isUnderworldTheme(theme) || time === "night" };
   }
 
   private clearWarmScene() {
@@ -1747,8 +1760,17 @@ export class World {
       w.objs = objs;
       w.stage = "compiling";
       // 셰이더는 KHR_parallel_shader_compile이 있으면 비동기로 컴파일된다
-      this.renderer
-        .compileAsync(this.warmScene, this.camera)
+      const jobs = [this.renderer.compileAsync(this.warmScene, this.camera)];
+      // 빛 번짐 장면은 렌더 타깃에 그려 셰이더가 따로 하나씩 더 생긴다(톤 매핑·색 공간이 달라서).
+      // 다음 장면이 그렇다면 새 배경과 지금 줄 선 사람·효과까지 그 셰이더도 미리 만든다
+      if (w.bloom && this.bloomOn && this.composer) {
+        const r = this.renderer;
+        const prev = r.getRenderTarget();
+        r.setRenderTarget(this.composer.readBuffer);
+        jobs.push(r.compileAsync(this.warmScene, this.camera), r.compileAsync(this.scene, this.camera));
+        r.setRenderTarget(prev);
+      }
+      Promise.all(jobs)
         .catch(() => undefined)
         .then(() => {
           if (this.warm === w) w.stage = "upload";
@@ -1773,11 +1795,23 @@ export class World {
     w.i += 2;
     for (const o of this.warmScene.children) if (isWarmItem(o)) o.visible = chunk.includes(o);
     for (const o of chunk) o.position.set(0, 0, this.camZ - 3);
+    this.pixelRender(this.warmScene);
+    for (const o of chunk) o.visible = true;
+  }
+
+  /**
+   * 1×1 픽셀만 그려 지오메트리·텍스처를 GPU에 올린다. 그림자 지도는 1×1로 줄지 않고 통째로 다시 그려지므로
+   * 이때는 갱신을 건너뛴다(셰이더는 그림자 켠 상태 그대로 만들어진다)
+   */
+  private pixelRender(scene: THREE.Scene) {
+    const r = this.renderer;
+    const au = r.shadowMap.autoUpdate;
+    r.shadowMap.autoUpdate = false;
     r.setScissorTest(true);
     r.setScissor(0, 0, 1, 1);
-    r.render(this.warmScene, this.camera);
+    r.render(scene, this.camera);
     r.setScissorTest(false);
-    for (const o of chunk) o.visible = true;
+    r.shadowMap.autoUpdate = au;
   }
 
   private finishWarm(w: NonNullable<World["warm"]>) {
@@ -1836,7 +1870,7 @@ export class World {
     tag.position.set(side * 0.85, 1.15, 0.3);
     tag.renderOrder = 8;
     tag.name = "cutterTag";
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xff2a3a, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xff2a3a, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     const ring = new THREE.Mesh(CUTTER_RING_GEO, ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.03;
@@ -1926,6 +1960,11 @@ export class World {
     if (this.bloomOn && this.bloomScene && !this.bloomRest && this.ratio <= 1 && this.frameAvg > 20) {
       if (++this.slowFloor > 180) this.bloomRest = true;
     } else this.slowFloor = 0;
+    // 그래도 느리면(빛 번짐이 없거나 이미 쉬는데 3초 더) 그림자도 쉰다. 셰이더를 다시 만들지 않게
+    // 그림자 기능은 켜 둔 채 그림자 지도 갱신(CPU가 사람을 한 번 더 그리는 일)만 멈추고 세기를 0으로 둔다
+    if (this.renderer.shadowMap.enabled && !this.shadowRest && this.ratio <= 1 && this.frameAvg > 20 && (this.bloomRest || !(this.bloomOn && this.bloomScene))) {
+      if (++this.slowShadow > 180) this.restShadow(true);
+    } else this.slowShadow = 0;
     if (this.frameAvg > 18 && this.ratio > 1) {
       this.setRatio(Math.max(1, this.ratio - 0.1));
     } else if (this.frameAvg < 11) {
@@ -2520,7 +2559,7 @@ export class World {
   // 틈 표시: 바닥에 빛나는 자리 + 낮은 빛기둥. 깊이 검사를 켜 둬서 앞뒤 사람 몸 위에 덮이지 않는다
   private static beamMat(color: number) {
     // 밝은 바닥에서 하얗게 바래지 않게 덧셈 대신 일반 혼합으로 색을 입힌다
-    return new THREE.MeshBasicMaterial({ color, map: BEAM_TEX, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
+    return new THREE.MeshBasicMaterial({ color, map: BEAM_TEX, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   }
   private static spotMat(fill: string, edge: string) {
     return new THREE.MeshBasicMaterial({ map: spotTex(fill, edge), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -2538,8 +2577,8 @@ export class World {
   // 바닥 틈 자리: 앞뒤 사람에 가려지지 않게 양옆으로 길게 늘린 타원(가로 2.1 × 세로 1.1)
   private spotGeo = new THREE.PlaneGeometry(2.1, 1.1);
   private ticketGeo = new THREE.PlaneGeometry(0.62, 0.35);
-  private ticketMat = new THREE.MeshBasicMaterial({ map: TICKET_TEX, transparent: true, depthTest: false, side: THREE.DoubleSide });
-  private rainbowMat = new THREE.MeshBasicMaterial({ map: RAINBOW_TICKET_TEX, transparent: true, depthTest: false, side: THREE.DoubleSide });
+  private ticketMat = new THREE.MeshBasicMaterial({ map: TICKET_TEX, transparent: true, depthTest: false, side: THREE.DoubleSide, forceSinglePass: true });
+  private rainbowMat = new THREE.MeshBasicMaterial({ map: RAINBOW_TICKET_TEX, transparent: true, depthTest: false, side: THREE.DoubleSide, forceSinglePass: true });
 
   private syncGaps() {
     const g = this.game;
@@ -3479,7 +3518,7 @@ export class World {
     }
     const ringGeo = new THREE.RingGeometry(0.62, 0.8, 36);
     for (let i = 0; i < 2; i++) {
-      const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: i ? 0xffffff : 0xffd23f, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: i ? 0xffffff : 0xffd23f, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
       m.visible = false;
       m.renderOrder = 6;
       this.scene.add(m);

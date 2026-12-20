@@ -165,6 +165,8 @@ export function basic(color: number, opts: { map?: THREE.Texture; transparent?: 
       blending: opts.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       alphaTest: opts.alphaTest ?? 0,
       side: THREE.DoubleSide,
+      // 반투명 양면은 기본이면 뒷면·앞면 두 번 그리며 매번 셰이더를 다시 확인한다. 한 번에 그린다
+      forceSinglePass: true,
     });
     basicCache.set(key, m);
   }

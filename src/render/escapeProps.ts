@@ -534,7 +534,7 @@ export function buildYeomra(): { root: THREE.Group; update(dt: number, mode: "id
   const [armBrush, armTablet] = arms; // -x 손에 붓, +x 손에 홀
 
   // ── 환생 빛(빛살 판 + 금빛·흰빛 번짐) ──
-  const raysMat = new THREE.MeshBasicMaterial({ map: raysTexture(), color: 0xffe9a8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0 });
+  const raysMat = new THREE.MeshBasicMaterial({ map: raysTexture(), color: 0xffe9a8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, opacity: 0 });
   texs.push(raysMat.map!);
   mats.push(raysMat);
   const rays = new THREE.Mesh(G.plane, raysMat);
@@ -675,7 +675,7 @@ function makeMeteorMats() {
   });
   tailTex.wrapS = THREE.RepeatWrapping;
   const add = (color: number, opacity = 1) =>
-    new THREE.MeshBasicMaterial({ map: tailTex, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    new THREE.MeshBasicMaterial({ map: tailTex, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
   const sprite = (color: number, opacity = 1) => new THREE.SpriteMaterial({ map: glow(), color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
   const rock = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: toon(0xffffff).gradientMap, emissive: 0x2a0a04, fog: false });
   const line = new THREE.MeshBasicMaterial({ color: 0x2a1210, side: THREE.BackSide, fog: false });
