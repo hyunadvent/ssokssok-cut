@@ -1452,13 +1452,22 @@ ${view === "goals" ? `
       </div>`);
     if (coins > 0) el.querySelector(".rt-amount")!.textContent = `+${fmt(coins)}코인`;
     if (extras.length) {
+      // 수첩 단계가 여러 개 밀려 있어도 화면을 덮지 않게 3줄까지만 보이고 나머지는 한 줄로 묶는다
+      el.classList.add("has-extras");
       const row = h(`<span class="rt-extras"></span>`);
-      for (const x of extras) {
+      const shown = extras.length > 3 ? extras.slice(0, 2) : extras;
+      for (const x of shown) {
         const c = h(`<span class="rt-chip"></span>`);
         c.textContent = x;
         row.append(c);
       }
+      if (shown.length < extras.length) {
+        const c = h(`<span class="rt-chip more"></span>`);
+        c.textContent = `그 밖에 ${extras.length - shown.length}개 더 받았어요`;
+        row.append(c);
+      }
       el.querySelector(".rt-body")!.append(row);
+      ms += 600 * Math.min(3, extras.length);
     }
     if (coins <= 0) el.querySelector(".rt-coin")!.classList.add("gift");
     this.root.append(el);
