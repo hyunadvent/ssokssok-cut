@@ -751,8 +751,8 @@ export class Game {
     const p = this.playerSlot;
     const target = this.gaps.filter((g) => g.slot > p).sort((a, b) => a.slot - b.slot)[0];
     if (!target) return false;
-    // 판정 없이 틈까지 앞사람들을 밀쳐 날리고 들어간다. 틈이 생긴 직후(perfectWindow 안)에 쓰면 Perfect로 친다
-    const perfect = target.age <= this.perfectWindow;
+    // 판정 없이 틈까지 앞사람들을 밀쳐 날리고 들어간다. 눈치 바가 덜 찼을 때(isPerfectNow) 쓰면 Perfect로 친다
+    const perfect = this.isPerfectNow;
     const passed: Person[] = [];
     for (let s = p + 1; s < target.slot; s++) {
       const per = this.persons.get(s);
@@ -931,8 +931,8 @@ export class Game {
     this.gaps = this.gaps.filter((g) => g !== target && g.slot > target.slot);
     const n = Math.max(1, passed.length);
 
-    // 틈이 생긴 직후(perfectSec, 기본 0.6초) 안에 들어가면 Perfect
-    const perfect = !pardon && target.age <= this.perfectWindow;
+    // 눈치 바가 찬 지 perfectNunchiSec(기본 0.5초)가 안 됐을 때 들어가면 Perfect
+    const perfect = !pardon && this.isPerfectNow;
     if (perfect) {
       this.perfectStreak++;
       this.perfects++;
@@ -1217,9 +1217,12 @@ export class Game {
     return TUNING.perks[id].value * perkLevel(this.perks, id);
   }
 
-  /** Perfect로 치는 시간(틈이 생긴 뒤 초). 매의 눈 특전만큼 길다 */
-  get perfectWindow(): number {
-    return this.dv("perfectSec") + this.perkValue("eagle");
+  /**
+   * Perfect 기준: 눈치 바가 찬 시간(초)이 perfectNunchiSec(+매의 눈 특전 초)보다 짧으면 Perfect.
+   * 바는 새치기한 뒤 앞에 틈이 있을 때만 차므로, '새치기하고 얼마 만에 다음 새치기를 했나'를 잰다
+   */
+  get isPerfectNow(): boolean {
+    return this.nunchi * this.nunchiFill < TUNING.perfectNunchiSec + this.perkValue("eagle");
   }
 
   /** 콤보 질주에 필요한 Perfect 연속 횟수. 콤보 달인 특전만큼 적다 */
