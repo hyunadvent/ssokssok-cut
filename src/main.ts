@@ -1091,11 +1091,14 @@ function overGapLine(): { text: string; best: boolean } {
 function quickRetry() {
   const s = settleRun();
   track("retry_click", { from: "over", count: game.count, gapToBest: Math.max(0, s.prevBestCount - game.count) });
-  const got = s.coins + s.rewards.reduce((a, r) => a + r.coins, 0);
+  // 큰 숫자는 이 판에서 번 코인만(칭호 효과 포함). 출석·오늘의 목표·수첩 보상은 줄마다 코인을 붙여 따로 보인다
+  // (예전에는 전부 더해 '지난 판 +N코인' 하나로 보여서, 새치기한 인원보다 숫자가 훨씬 커 보였다)
+  const got = s.coins;
   // 왕·캐릭터 해금은 '그 밖에 N개'에 묻히지 않게 맨 앞으로(같은 무리 안에서는 원래 순서)
   const big = (r: RewardItem) => r.kind === "king" || (r.kind === "ledger" && r.label.endsWith("얻었어요"));
-  const picked = s.rewards.filter((r) => r.kind === "ledger" || r.kind === "king");
-  const extra = [...picked.filter(big), ...picked.filter((r) => !big(r))].map((r) => r.label);
+  const line = (r: RewardItem) => (r.coins > 0 ? `${r.label} +${fmt(r.coins)}코인` : r.label);
+  const extra = [...s.rewards.filter(big), ...s.rewards.filter((r) => !big(r))].map(line);
+  if (runStolen > 0) extra.push(`소매치기 -${fmt(runStolen)}코인`);
   if (got > 0 || extra.length) setTimeout(() => ui.rewardToast(got, extra), 200);
   startPlay(true);
 }
