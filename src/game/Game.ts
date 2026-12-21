@@ -93,6 +93,8 @@ export type GameEvent =
   | { type: "tapIgnored"; side: Side | "center" }
   /** how: side(보는 쪽으로 들어감) / ghost(우는 귀신 틈에 좌우로) / slide(보통 틈에 가운데로) */
   | { type: "caught"; side: Side | "center"; by: Person; line: string; how: "side" | "ghost" | "slide" }
+  /** 초보 도움: 보는 쪽(side)으로 들어가려다 되돌아옴. 판은 이어진다. left: 이 판에 남은 되돌리기 횟수 */
+  | { type: "oops"; side: Side; by: Person; left: number }
   /** 새치기 NPC(지구 탈출)가 내 바로 앞에 끼어듦(side: 튀어나온 쪽). hold면 튜토리얼로 멈춰 가르친다 */
   | { type: "cutterIn"; person: Person; side: Side; hold: boolean }
   /** 가운데 버튼으로 새치기 NPC를 그가 들어온 쪽으로 날림 */
@@ -166,6 +168,8 @@ export interface GameOptions {
   stage?: StageId;
   /** 튜토리얼이 켜진 스테이지(저승: 처음 tutorialCuts번의 틈을 보통·귀신 번갈아 낸다) */
   tutorialStages?: StageId[];
+  /** 초보 도움: 판 누적 beginner.oopsUntil명 전까지 보는 쪽으로 들어가도 이 횟수만큼은 끝내지 않고 되돌린다(튜토리얼이 켜진 판만, 0이면 끔) */
+  oops?: number;
 }
 
 const LINE_AHEAD = 22; // 플레이어 앞으로 생성해 두는 인원(화면엔 10~12명 + 안개 너머)
@@ -244,6 +248,10 @@ export class Game {
   revived = false;
 
   overReason: OverReason | null = null;
+  /** 들킨 판에서 내가 들어가려던 쪽(보는 쪽으로 들어갔을 때만, 결과 팝업의 '왜 들켰는지' 안내용) */
+  overSide: Side | null = null;
+  /** 초보 도움 되돌리기 남은 횟수 */
+  oopsLeft = 0;
   /** 첫 새치기 전 경과 시간(마감 판정) */
   idleT = 0;
 
@@ -316,7 +324,9 @@ export class Game {
       kingRushSec: opts.kingRushSec ?? 0,
       stage: opts.stage ?? "queue",
       tutorialStages: opts.tutorialStages ?? [],
+      oops: Math.max(0, Math.floor(opts.oops ?? 0)),
     };
+    this.oopsLeft = this.opts.oops;
     this.stage = stageDef(this.opts.stage);
     if (!this.stage.playable) this.stage = stageDef("queue");
     this.startStage = this.stage.id;
@@ -882,12 +892,24 @@ export class Game {
     // 우는 귀신 틈은 좌우 어느 쪽으로 들어가도 들킨다(가운데 슬라이딩만 통과)
     const caught = ghost || (!turning && (gaze === "left" || gaze === "right") && gaze === side);
     let pardon: PardonKind | null = null;
+    if (caught && judge && !ghost && this.oopsLeft > 0 && this.count < TUNING.beginner.oopsUntil) {
+      // 초보 도움: 끝내지 않고 제자리로 돌아와 그 사람이 보는 쪽을 알려 준다. 판정자는 잠깐 그 방향을 그대로 본다
+      this.oopsLeft--;
+      this.buffered = null;
+      this.nunchiHoldT = Math.max(this.nunchiHoldT, TUNING.beginner.oopsHoldSec);
+      if (!judge.nextGaze) judge.lockT = Math.max(judge.lockT, TUNING.beginner.oopsHoldSec);
+      this.emit({ type: "oops", side, by: judge, left: this.oopsLeft });
+      return;
+    }
     if (caught && judge) {
       // 면죄부: 틈으로 들어갔다가 들켰지만 애교로 넘어간다(아래에서 새치기는 그대로 성공 처리)
       pardon = this.usePardon(judge);
       if (!pardon) {
         if (ghost) this.gameOver("ghost", judge, this.rng.pick(GHOST_LINES));
-        else this.gameOver("caught", judge, this.rng.pick(this.theme.protests));
+        else {
+          this.gameOver("caught", judge, this.rng.pick(this.theme.protests));
+          this.overSide = side;
+        }
         this.emit({ type: "caught", side, by: judge, line: this.overLine, how: ghost ? "ghost" : "side" });
         return;
       }
@@ -1331,6 +1353,7 @@ export class Game {
     this.idleT = 0; // 마감으로 끝났다면 이어하기 후 다시 10초를 준다
     this.crowd = Math.floor(this.crowd / 2);
     this.overReason = null;
+    this.overSide = null;
     this.overBy = null;
     this.phase = "playing";
     this.spawnT = TUNING.reviveNoGapSec; // 광고에서 돌아와 숨 돌릴 틈(기본 1초)은 새 틈이 생기지 않는다

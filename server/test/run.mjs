@@ -443,6 +443,22 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   }
 }
 
+// ── 초보 목표: 한 판 최고 기록이 닿은 칸만, 순서대로 한 번씩 ──
+{
+  let a = await call("POST", "/v1/auth", { body: { code: "test:rookie:1" } });
+  const st = a.json.token;
+  const run = (count) => op({ t: "run", mode: "normal", score: count, count, rushCount: 0, playTime: 30, linesCleared: 0, perfects: 0 });
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [op({ t: "rookieClaim", idx: 0 })] } });
+  check("초보 목표: 판이 없으면 rookie_not_reached", a.json.results[0].reason === "rookie_not_reached", a.json.results);
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [run(25)] } });
+  const c0 = a.json.profile.coins;
+  a = await call("POST", "/v1/sync", { token: st, body: { ops: [op({ t: "rookieClaim", idx: 0 }), op({ t: "rookieClaim", idx: 0 }), op({ t: "rookieClaim", idx: 1 }), op({ t: "rookieClaim", idx: 2 })] } });
+  const [r1, r2, r3, r4] = a.json.results;
+  check("초보 목표: 10명·20명 칸을 순서대로 받는다(10+20코인)", r1.ok && r3.ok && a.json.profile.coins - c0 === 30 && a.json.profile.rookie === 2, { r: a.json.results, d: a.json.profile.coins - c0, k: a.json.profile.rookie });
+  check("초보 목표: 이미 받은 칸은 bad_rookie_idx", r2.reason === "bad_rookie_idx", r2);
+  check("초보 목표: 최고 기록 25명으로 30명 칸은 rookie_not_reached", r4.reason === "rookie_not_reached", r4);
+}
+
 // ── 재방문: 출석 불꽃·오늘의 목표·황금왕 ──
 {
   const kst = (ms) => new Date(ms + 9 * 3600 * 1000).toISOString().slice(0, 10);

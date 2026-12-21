@@ -685,8 +685,12 @@ export class World {
   private caughtAt = 0;
   private caughtMoveT = 1;
   private exclaim: THREE.Sprite;
-  /** 처음 세 틈: 틈 뒷사람(판정자) 머리 위에 보는 쪽을 알려 주는 표시 */
+  /**
+   * 튜토리얼: 틈 뒷사람(판정자) 머리 옆에 보는 쪽을 알려 주는 눈 아이콘. 판 누적 beginner.eyeUntil명 전까지 새 틈마다 띄우고, 인원이 늘수록 흐려진다.
+   * 처음 세 틈(guideIds)은 이동 화살표·터치 안내·튜토리얼 단계도 함께 맡는다
+   */
   private hintGapIds = new Set<number>();
+  private guideIds = new Set<number>();
   private hintCount = 0;
   private hintSprites = new Map<number, THREE.Sprite>();
   private tmpEye = new THREE.Vector3();
@@ -1083,7 +1087,7 @@ export class World {
     const target = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
     if (!target) return null;
     const sp = this.hintSprites.get(target.id);
-    if (!sp || !sp.visible) return null;
+    if (!sp || !sp.visible || !this.guideIds.has(target.id)) return null;
     if (target.kind === "ghost") return null; // 귀신 틈은 화면의 '가운데!' 안내가 맡는다
     const judge = g.persons.get(target.slot - 1);
     if (!judge || judge.nextGaze) return null; // 곧 고개를 돌릴 때는 섣불리 알려 주지 않는다
@@ -1117,8 +1121,9 @@ export class World {
   /** 튜토리얼 안내 단계(1..3). 안내할 틈이 다 지나갔으면 null */
   tutorialStep(): number | null {
     if (!this.hintsOn) return null;
-    if (this.hintCount >= World.HINT_GAPS && this.hintSprites.size === 0 && this.hintGapIds.size === 0) return null;
-    return Math.min(World.HINT_GAPS, Math.max(1, this.hintCount - this.hintSprites.size - this.hintGapIds.size + 1));
+    const live = [...this.guideIds].filter((id) => this.hintSprites.has(id) || this.hintGapIds.has(id)).length;
+    if (this.hintCount >= World.HINT_GAPS && live === 0) return null;
+    return Math.min(World.HINT_GAPS, Math.max(1, this.hintCount - live + 1));
   }
 
   /** 튜토리얼 끄기: 눈 아이콘을 바로 거두고, 이후 틈에도 띄우지 않는다 */
@@ -1127,6 +1132,7 @@ export class World {
     if (on) return;
     for (const [id, sp] of this.hintSprites) this.dropHint(id, sp);
     this.hintGapIds.clear();
+    this.guideIds.clear();
   }
 
   /** 외곽선 재질을 초록 빛으로 바꾸거나 되돌린다(원래 재질은 메시마다 기억해 둔다) */
@@ -1167,17 +1173,22 @@ export class World {
     this.scene.remove(sp);
     for (const m of Object.values(sp.userData.mats as Record<string, THREE.Material>)) m.dispose();
     this.hintSprites.delete(id);
+    this.guideIds.delete(id);
   }
 
-  /** 시선 표시: 처음 세 틈만, 틈 뒷사람 머리 위에 보는 쪽을 띄운다 */
+  /** 시선 표시: 틈 뒷사람 머리 옆에 보는 쪽을 띄운다(처음 세 틈은 진하게, 그 뒤로는 eyeUntil명까지 점점 흐리게) */
   private syncHints() {
     const g = this.game;
+    const B = TUNING.beginner;
+    const until = Math.max(1, B.eyeUntil);
+    const fade = g.count >= until ? 0 : 1 - (1 - Math.min(1, Math.max(0, B.eyeMinOpacity))) * (g.count / until);
     for (const [id, sp] of this.hintSprites) {
       const gap = g.gaps.find((x) => x.id === id);
       const judge = gap ? g.persons.get(gap.slot - 1) : undefined;
       const v = judge ? this.views.get(judge.id) : undefined;
-      if (!gap || !judge || !v || g.phase !== "playing" || this.caughtSide) {
-        if (!gap) {
+      const guide = this.guideIds.has(id);
+      if (!gap || !judge || !v || g.phase !== "playing" || this.caughtSide || (!guide && fade <= 0)) {
+        if (!gap || (!guide && fade <= 0)) {
           this.dropHint(id, sp);
         } else sp.visible = false;
         continue;
@@ -1197,7 +1208,8 @@ export class World {
       sp.position.set(v.rig.root.position.x + dx, (kind === "phone" ? 1.72 : eyeY) + bob, v.z);
       sp.scale.set(kind === "phone" ? 0.78 : 0.9, kind === "phone" ? 0.39 : 0.45, 1);
       // 고개를 돌리려는 중이면 깜빡여 곧 바뀐다는 걸 알린다
-      sp.material.opacity = judge.nextGaze ? 0.45 + 0.55 * Math.abs(Math.sin(this.time * 14)) : 1;
+      const a = guide ? 1 : fade;
+      sp.material.opacity = a * (judge.nextGaze ? 0.45 + 0.55 * Math.abs(Math.sin(this.time * 14)) : 1);
     }
     for (const id of this.hintGapIds) {
       if (this.hintSprites.has(id)) continue;
@@ -1353,6 +1365,7 @@ export class World {
     this.fleeing = [];
     for (const [id, sp] of this.hintSprites) this.dropHint(id, sp);
     this.hintGapIds.clear();
+    this.guideIds.clear();
     this.hintCount = 0;
     for (const r of this.glowRigs) this.setGlow(r, false);
     this.glowRigs.clear();
@@ -1402,7 +1415,8 @@ export class World {
         if (this.hintsOn && this.hintCount < World.HINT_GAPS) {
           this.hintCount++;
           this.hintGapIds.add(e.gap.id);
-        }
+          this.guideIds.add(e.gap.id);
+        } else if (this.hintsOn && this.game && this.game.count < TUNING.beginner.eyeUntil) this.hintGapIds.add(e.gap.id);
         break;
       case "cut": {
         this.startMove(e.side, e.toSlot, TUNING.moveSec);
@@ -2838,6 +2852,7 @@ export class World {
     this.fleeing = [];
     for (const [id, sp] of this.hintSprites) this.dropHint(id, sp);
     this.hintGapIds.clear();
+    this.guideIds.clear();
     this.hintCount = 0;
     for (const r of this.glowRigs) this.setGlow(r, false);
     this.glowRigs.clear();

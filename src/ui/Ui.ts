@@ -1117,8 +1117,30 @@ ${view === "goals" ? `
     this.root.append(el);
   }
 
-  /** gap: 기록까지 남은 인원 한 줄(best면 신기록 색). onRetry: 결과 화면 없이 바로 다시 하기 */
-  gameOver(opts: { title: string; line: string; tip?: string; gap?: { text: string; best: boolean }; canContinue: boolean; onContinue: () => void; onGiveUp: () => void; onRetry: () => void }) {
+  /**
+   * 왜 끝났는지 그림: 틈 뒷사람이 look 쪽을 보고 있어 그쪽으로 들어가다 들켰고, 반대편이 들어갈 쪽이었다
+   * (빨간 시선과 X는 보는 쪽, 초록 화살표는 반대편)
+   */
+  private static whySvg(look: "left" | "right"): string {
+    const m = look === "left" ? -1 : 1;
+    const x = (v: number) => 100 + m * v;
+    const eyeX = x(5);
+    return `<svg class="why-svg" viewBox="0 0 200 92" aria-hidden="true">
+      <path d="M${x(14)} 34 L${x(88)} 12 L${x(88)} 60 Z" fill="#ff5a5f" opacity="0.18"/>
+      <circle cx="100" cy="36" r="18" fill="#ffe0cc" stroke="#4a3236" stroke-width="2.5"/>
+      <ellipse cx="${eyeX}" cy="33" rx="2.6" ry="3.6" fill="#2a1d22"/>
+      <ellipse cx="${x(13)}" cy="33" rx="2.6" ry="3.6" fill="#2a1d22"/>
+      <circle cx="${x(19)}" cy="40" r="3.2" fill="#ffd0b5" stroke="#4a3236" stroke-width="2"/>
+      <path d="M${x(-14)} 24 q${m * 14} -14 ${m * 30} -4" fill="none" stroke="#4a3236" stroke-width="5" stroke-linecap="round"/>
+      <path d="M${x(64)} 24 l${m * 16} 16 M${x(80)} 24 l${-m * 16} 16" stroke="#e5383b" stroke-width="5" stroke-linecap="round"/>
+      <path d="M${x(-40)} 74 L${x(-40)} 46 M${x(-40)} 46 l-8 9 M${x(-40)} 46 l8 9" fill="none" stroke="#1f9e5a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="${x(72)}" y="84" text-anchor="middle" font-size="13" font-weight="700" fill="#c62828">보는 쪽</text>
+      <text x="${x(-40)}" y="88" text-anchor="middle" font-size="13" font-weight="700" fill="#1b7f49">여기로!</text>
+    </svg>`;
+  }
+
+  /** gap: 기록까지 남은 인원 한 줄(best면 신기록 색). why: 왜 끝났는지(look이 있으면 시선 그림). onRetry: 결과 화면 없이 바로 다시 하기 */
+  gameOver(opts: { title: string; line: string; tip?: string; why?: { text: string; look: "left" | "right" | null }; gap?: { text: string; best: boolean }; canContinue: boolean; onContinue: () => void; onGiveUp: () => void; onRetry: () => void }) {
     const el = this.open(
       h(`
       <div class="screen dim">
@@ -1127,6 +1149,7 @@ ${view === "goals" ? `
           <div class="over-title" data-t></div>
           ${opts.gap?.text ? `<div class="over-gap${opts.gap.best ? " best" : ""}" data-gap></div>` : ""}
           <p data-l></p>
+          ${opts.why ? `<div class="over-why">${opts.why.look ? Ui.whySvg(opts.why.look) : ""}<p data-why></p></div>` : ""}
           ${opts.tip ? '<div class="over-tip" data-tip></div>' : ""}
           ${opts.canContinue ? '<button class="btn gold" data-continue>광고 보고 이어하기</button><div class="ad-note">한 판에 한 번 이어할 수 있어요</div>' : ""}
           <div class="btn-row">
@@ -1141,6 +1164,8 @@ ${view === "goals" ? `
     el.querySelector("[data-again]")!.addEventListener("click", opts.onRetry, { once: true });
     el.querySelector("[data-t]")!.textContent = opts.title;
     el.querySelector("[data-l]")!.textContent = `“${opts.line}”`;
+    const why = el.querySelector("[data-why]");
+    if (why && opts.why) why.textContent = opts.why.text;
     const tip = el.querySelector("[data-tip]");
     if (tip && opts.tip) tip.textContent = opts.tip;
     el.querySelector("[data-continue]")?.addEventListener("click", opts.onContinue, { once: true });
@@ -1168,7 +1193,7 @@ ${view === "goals" ? `
     /** 칭호 효과로 더 받은 코인(꿈나무면 null) */
     titleBonus: { name: string; pct: number; coins: number } | null;
     /** 이번 판으로 받은 출석·목표 보상 */
-    rewards: { label: string; coins: number; kind: "streak" | "goal" | "king" | "ledger" }[];
+    rewards: { label: string; coins: number; kind: "streak" | "goal" | "king" | "ledger" | "rookie" }[];
     /** 오늘의 목표 진행 한 줄(없으면 빈 문자열) */
     goalLine: string;
     summary: string;
@@ -1238,7 +1263,7 @@ ${view === "goals" ? `
         const li = document.createElement("li");
         li.className = `reward ${r.kind}`;
         li.style.animationDelay = `${0.25 + rw.childElementCount * 0.12}s`;
-        li.innerHTML = `<span class="reward-ic tf">${r.kind === "streak" ? "🔥" : r.kind === "king" ? "👑" : r.kind === "ledger" ? "📒" : "🎯"}</span><span class="reward-t"></span>${r.coins > 0 ? `<b class="goal-coin"><i class="coin-dot"></i>+${fmt(r.coins)}</b>` : ""}`;
+        li.innerHTML = `<span class="reward-ic tf">${r.kind === "streak" ? "🔥" : r.kind === "king" ? "👑" : r.kind === "ledger" ? "📒" : r.kind === "rookie" ? "🌱" : "🎯"}</span><span class="reward-t"></span>${r.coins > 0 ? `<b class="goal-coin"><i class="coin-dot"></i>+${fmt(r.coins)}</b>` : ""}`;
         li.querySelector(".reward-t")!.textContent = r.label;
         rw.append(li);
       }

@@ -63,6 +63,8 @@ export interface Profile {
   streak: Streak;
   /** 새치기 수첩: 서버가 인정한 판의 누적 인원(total)과 받은 칸 수(claimed, 순서대로 받는다) */
   ledger: { total: number; claimed: number };
+  /** 초보 목표(beginner.goals) 받은 칸 수. 한 판 최고 기록이 칸의 at명에 닿으면 순서대로 받는다 */
+  rookie: number;
 }
 
 export interface CharacterDef {
@@ -144,6 +146,7 @@ export function defaultProfile(): Profile {
     goals: emptyGoals(),
     streak: emptyStreak(),
     ledger: { total: 0, claimed: 0 },
+    rookie: 0,
   };
 }
 
@@ -172,6 +175,7 @@ export function normalizeProfile(p: Profile): Profile {
   p.streak = normalizeStreak(p.streak);
   const lg = (p.ledger ?? {}) as Partial<Profile["ledger"]>;
   p.ledger = { total: isInt(lg.total) ? lg.total : 0, claimed: isInt(lg.claimed) ? lg.claimed : 0 };
+  p.rookie = isInt(p.rookie) ? p.rookie : 0;
   return p;
 }
 
@@ -229,7 +233,15 @@ export type Op =
   /** 오늘의 목표 보상 받기. idx 0~2는 목표, 3(ALL_CLEAR)은 셋 다 한 보너스 */
   | { t: "goalClaim"; day: string; idx: number }
   /** 새치기 수첩 칸 받기. idx는 지금 받을 차례(profile.ledger.claimed)와 같아야 하고, 누적 인원이 그 칸에 닿아 있어야 한다 */
-  | { t: "ledgerClaim"; idx: number };
+  | { t: "ledgerClaim"; idx: number }
+  /** 초보 목표 칸 받기. idx는 지금 받을 차례(profile.rookie)와 같아야 하고, 한 판 최고 기록(bestCount)이 그 칸에 닿아 있어야 한다 */
+  | { t: "rookieClaim"; idx: number };
+
+/** 초보 목표 idx번째 칸(없으면 null) */
+export function rookieGoal(idx: number): { at: number; coins: number } | null {
+  const g = TUNING.beginner.goals[idx];
+  return g ? { at: Math.max(1, Math.floor(g.at)), coins: Math.max(0, Math.floor(g.coins)) } : null;
+}
 
 /** 새치기 수첩 idx번째 칸(0부터). 마지막 칸 뒤로는 repeatEvery명마다 repeatCoins코인 */
 export interface LedgerStep {
@@ -504,6 +516,15 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
       } else coins = Math.max(0, Math.floor(st.value));
       p.coins += coins;
       return { ok: true, coins };
+    }
+    case "rookieClaim": {
+      if (!isInt(op.idx) || op.idx !== p.rookie) return { ok: false, reason: "bad_rookie_idx" };
+      const st = rookieGoal(op.idx);
+      if (!st) return { ok: false, reason: "unknown_rookie" };
+      if (p.bestCount < st.at) return { ok: false, reason: "rookie_not_reached" };
+      p.rookie += 1;
+      p.coins += st.coins;
+      return { ok: true, coins: st.coins };
     }
     case "goalClaim": {
       const g = p.goals;

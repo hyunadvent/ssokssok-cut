@@ -2156,6 +2156,30 @@ body {
   text-align: center;
 }
 
+/* 게임 오버: 왜 끝났는지(시선 그림 + 한 줄) */
+.over-why {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: 12px;
+  background: #f3f6fb;
+  text-align: center;
+}
+.over-why .why-svg {
+  display: block;
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto 2px;
+}
+.over-why p {
+  margin: 0;
+  color: var(--color-text-strong);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
 /* 들켰을 때: 애교부리기로 한 번 넘어갈 수 있다는 안내 */
 .over-tip {
   margin: 0 0 var(--space-2);

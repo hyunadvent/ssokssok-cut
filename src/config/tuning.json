@@ -97,7 +97,7 @@
   "perfectManStreak": 4,
   "perfectManRushSec": 2.0,
   "perfectManMaxBlast": 80,
-  "ticketFirst": 40,
+  "ticketFirst": 30,
   "ticketGap": [100, 110],
   "ticketRushSec": 5.0,
   "$rainbow": "무지개 티켓: 판정자가 폰을 보는 초록 틈이 생길 때 rainbowTicketChance 확률로 왼쪽·오른쪽 중 한쪽에 놓인다. 그쪽으로 들어가면 1장. rainbowTicketNeed장을 모으면 rainbowRushSec초 무지개 질주(황금 질주와 같고, 1명당 점수 rainbowRushPointMult배). rainbowRushMaxBlast는 서버 검증에서 무지개 질주 1번에 인정하는 최대 인원",
@@ -163,6 +163,21 @@
   "overSkipSec": 0.8,
   "$event": "이벤트 배너: title이 비어 있지 않고 until(ISO 시각, 예 2026-12-27T23:59:59+09:00. 비우면 끝 없음) 전이면 처음 화면 위쪽에 배너를 띄운다. 값(황금 티켓 간격 등)은 같은 원격 설정 버전에서 함께 바꾼다",
   "event": { "title": "", "sub": "", "until": "" },
+  "$beginner": "초보 도움(튜토리얼이 켜진 판만): 판 누적 oopsUntil명 전까지 보는 쪽으로 들어가면 oopsPerRun번까지 끝내지 않고 되돌려 알려 준다(눈치 바는 oopsHoldSec초 멈춤). 틈 뒷사람 눈 아이콘은 eyeUntil명 전까지 보이고, 인원이 늘수록 eyeMinOpacity까지 흐려진다. goals: 한 판 최고 기록이 at명에 처음 닿으면 coins코인(서버가 최고 기록으로 확인)",
+  "beginner": {
+    "oopsUntil": 30,
+    "oopsPerRun": 2,
+    "oopsHoldSec": 1.5,
+    "eyeUntil": 40,
+    "eyeMinOpacity": 0.2,
+    "goals": [
+      { "at": 10, "coins": 10 },
+      { "at": 20, "coins": 20 },
+      { "at": 30, "coins": 30 },
+      { "at": 50, "coins": 50 },
+      { "at": 100, "coins": 100 }
+    ]
+  },
   "$ledger": "새치기 수첩: 서버가 인정한 판마다 제친 인원이 누적(total)되고, steps의 at(누적 인원)에 닿을 때마다 순서대로 보상을 받는다. kind: coins(value코인) / item(애교부리기 value개, 가득 차 못 받는 만큼은 개당 애교부리기 가격 코인) / character(id 캐릭터, 이미 있으면 value코인). 마지막 칸 뒤로는 repeatEvery명마다 repeatCoins코인",
   "ledger": {
     "steps": [

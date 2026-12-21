@@ -11,7 +11,7 @@ import { applyPendingTuning, fetchRemoteTuning, loadCachedTuning } from "./state
 import { THEMES } from "./game/themes";
 import { nextTitle, nextUnderworldTitle, titleBonusPct, titleFor, underworldTitleFor } from "./state/titles";
 import { stageDef, type StageDef, type StageId } from "./game/stages";
-import { KING_ID, ledgerStep, runCoins, type LedgerStep } from "./state/model";
+import { KING_ID, ledgerStep, rookieGoal, runCoins, type LedgerStep } from "./state/model";
 import { syncClock, todayKst } from "./state/day";
 import { ALL_CLEAR, goalDone, goalsFor, goalTarget, goalText, goalProgress } from "./state/retention";
 import { bgm, isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
@@ -86,6 +86,8 @@ const mode = "normal";
 let runCharacter = profile.selected;
 /** 이번 판 소매치기에게 빼앗긴 코인(결과 화면에 빼서 보여 준다) */
 let runStolen = 0;
+/** 이번 판에 이미 축하한 초보 목표 칸 */
+const rookieShown = new Set<number>();
 /** 이번 판에 스테이지 해금 힌트를 띄웠는지 */
 let stageHintShown = false;
 
@@ -94,13 +96,16 @@ function newGame() {
   applyPendingTuning();
   runCharacter = profile.selected;
   runStolen = 0;
+  rookieShown.clear();
   settled = null;
   stageHintShown = false;
   stx = null;
   stageWait = false;
   ui.stageGo(null);
   const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0, tutorialStages: (["underworld", "escape"] as const).filter((st) => !isTutorialOff(st)) };
-  game = new Game({ ...base, themeOrder: themeOrder(), stage: profile.selectedStage });
+  // 초보 도움(틀린 쪽 되돌리기)은 시작 스테이지 튜토리얼이 켜져 있을 때만
+  const oops = isTutorialOff(profile.selectedStage) ? 0 : TUNING.beginner.oopsPerRun;
+  game = new Game({ ...base, themeOrder: themeOrder(), stage: profile.selectedStage, oops });
   world.setPlayerSkin(profile.selected);
   world.attach(game);
   game.on(onGameEvent);
@@ -164,15 +169,33 @@ function checkGoals() {
     if (nextId === "escape") ui.flashBanner("저 멀리 염라대왕이 기다려요", 2600, `${fmt(TUNING.stageUnlockCount)}명을 넘기면 환생해요. ${left}`);
     else ui.flashBanner(`${fmt(TUNING.stageUnlockCount)}명을 넘기면 새로운 세계가 열려요`, 2600, left);
   }
+  let popped = false;
   for (const g of goals) {
     if (g.done || game.count < g.count) continue;
     g.done = true;
+    popped = true;
     world.clearGoal(g.kind);
     haptic("confetti");
     sfx.milestone();
     ui.milestone(g.kind === "best" ? "신기록!" : `칭호 달성: ${g.label}`);
   }
+  // 초보 목표: 처음으로 N명에 닿는 순간 축하(코인은 판이 끝나면 rookieClaim으로 받는다)
+  for (let i = profile.rookie; ; i++) {
+    const st = rookieGoal(i);
+    if (!st || game.count < st.at) break;
+    if (st.at <= profile.bestCount || rookieShown.has(i)) continue;
+    rookieShown.add(i);
+    const show = () => {
+      haptic("confetti");
+      sfx.milestone();
+      ui.milestone(`첫 ${fmt(st.at)}명 돌파! +${fmt(st.coins)}코인`);
+    };
+    if (popped) setTimeout(show, 900);
+    else show();
+    popped = true;
+  }
 }
+
 
 /** 이번 판 새치기 횟수(튜토리얼 안내 단계 표시용) */
 let tutCuts = 0;
@@ -213,6 +236,19 @@ function onGameEvent(e: GameEvent) {
         sfx.milestone();
       }
       checkGoals();
+      break;
+    }
+    case "oops": {
+      // 초보 도움: 보는 쪽으로 가려다 헛걸음으로 되돌아오고, 그 사람이 보는 쪽과 눌러야 할 쪽을 알려 준다
+      haptic("error");
+      sfx.ignored();
+      world.nudge(e.side);
+      const look = e.side === "left" ? "왼쪽" : "오른쪽";
+      const go = e.side === "left" ? "오른쪽" : "왼쪽";
+      const p = world.project(e.by.slot, 2.0);
+      ui.bubble("어딜 보고 있게요~?", p.x, p.y, 1500);
+      ui.flashBanner(`앗, 이 사람은 ${look}을 봐요!`, Math.round(TUNING.beginner.oopsHoldSec * 1000) + 300, `${go}을 눌러 들어가요 · ${e.left > 0 ? `도움 ${e.left}번 남음` : "다음부터는 들켜요"}`);
+      track("oops", { count: game.count, left: e.left });
       break;
     }
     case "tapIgnored":
@@ -935,6 +971,7 @@ function showGameOver() {
           : game.overReason === "caught" && !game.opts.phonePardon
         ? `💕 애교부리기가 있으면 들켜도 한 번 넘어가요. 처음 화면에서 ${PHONE_ITEM_PRICE}코인으로 준비할 수 있어요.`
         : undefined,
+    why: overWhy(),
     gap: overGapLine(),
     canContinue,
     onRetry: quickRetry,
@@ -957,6 +994,19 @@ function showGameOver() {
     },
     onGiveUp: showResult,
   });
+}
+
+/** 게임 오버 팝업: 왜 끝났는지. 보는 쪽으로 들어가 들켰으면 그 사람이 본 쪽과 들어갈 쪽을 그림으로 */
+function overWhy(): { text: string; look: "left" | "right" | null } | undefined {
+  const r = game.overReason;
+  if (r === "caught" && game.overSide) {
+    const look = game.overSide;
+    const go = look === "left" ? "오른쪽" : "왼쪽";
+    return { look, text: `이 사람은 ${look === "left" ? "왼쪽" : "오른쪽"}을 보고 있었어요. 보는 쪽 반대편인 ${go}으로 들어가야 해요.` };
+  }
+  if (r === "nunchi") return { look: null, text: "틈 앞에서 너무 오래 머뭇거려 눈치 바가 다 찼어요. 틈이 열리면 바로 들어가요." };
+  if (r === "closed") return { look: null, text: "시작하고 10초 안에 첫 새치기를 해야 해요." };
+  return undefined;
 }
 
 /** 광고 재생 중에는 게임과 소리를 멈춘다 */
@@ -982,7 +1032,7 @@ function summaryText(): string {
 }
 
 /** 결과 화면·출석·목표·수첩 보상 한 줄 */
-type RewardItem = { label: string; coins: number; kind: "streak" | "goal" | "king" | "ledger" };
+type RewardItem = { label: string; coins: number; kind: "streak" | "goal" | "king" | "ledger" | "rookie" };
 
 /** 판 결과를 한 번만 반영한 값(게임 오버 팝업의 '바로 다시 하기'와 결과 화면이 같이 쓴다) */
 interface Settled {
@@ -1183,6 +1233,7 @@ async function openRank() {
  */
 function claimRetention(): RewardItem[] {
   const out: RewardItem[] = [];
+  claimRookie(out);
   const day = profile.goals.date;
   if (day !== todayKst()) return out;
   if (profile.streak.last !== day) {
@@ -1220,6 +1271,19 @@ function claimRetention(): RewardItem[] {
   claimLedger(out);
   if (out.length) haptic("success");
   return out;
+}
+
+/** 초보 목표: 한 판 최고 기록이 닿은 칸을 순서대로 받는다(서버가 최고 기록으로 다시 확인한다) */
+function claimRookie(out: RewardItem[]) {
+  for (let guard = 0; guard < 20; guard++) {
+    const idx = profile.rookie;
+    const st = rookieGoal(idx);
+    if (!st || profile.bestCount < st.at) break;
+    const r = act({ t: "rookieClaim", idx });
+    if (!r.ok) break;
+    out.push({ kind: "rookie", coins: r.coins, label: `첫 ${fmt(st.at)}명 돌파` });
+    track("rookie_claim", { idx, at: st.at, coins: r.coins });
+  }
 }
 
 /** 새치기 수첩: 누적 인원이 닿은 칸을 순서대로 받는다(서버가 같은 규칙으로 다시 확인한다) */

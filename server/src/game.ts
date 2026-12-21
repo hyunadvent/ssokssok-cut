@@ -380,6 +380,7 @@ export async function handleSync(req: Request, env: Env, u: UserRow) {
       case "seenRules":
       case "itemUse":
       case "ledgerClaim":
+      case "rookieClaim":
       case "pickpocket": {
         // 소매치기: 기기가 보낸 값은 쓰지 않고 서버 프로필 코인 기준으로 applyOp가 다시 계산한다
         const r = applyAt(op);
