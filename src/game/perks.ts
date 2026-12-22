@@ -25,7 +25,7 @@ export const PERKS: PerkDef[] = [
   { id: "stamina", icon: "🦵", name: "튼튼한 다리", get desc() { return `모든 질주 +${v("stamina")}초`; }, tint: "#ffd6d6" },
   { id: "lucky", icon: "🌈", name: "무지개 행운", get desc() { return `무지개 티켓이 ${Math.round(v("lucky") * 100)}%p 더 자주`; }, tint: "#e6dcff" },
   { id: "golden", icon: "🎫", name: "황금 냄새", get desc() { return `황금 티켓이 ${v("golden")}명 빨리 와요`; }, tint: "#fff0a8" },
-  { id: "combo", icon: "⚡", name: "콤보 달인", get desc() { return `Perfect ${TUNING.comboRushStreak - v("combo")}연속이면 질주`; }, tint: "#fff3c4" },
+  { id: "combo", icon: "⚡", name: "콤보 달인", get desc() { return `Perfect ${perfectRushNeed(TUNING.comboRushStreak, 1)}연속이면 질주`; }, tint: "#fff3c4" },
   { id: "patience", icon: "⏳", name: "느긋한 줄", get desc() { return `틈이 ${v("patience")}초 늦게 닫혀요`; }, tint: "#d4ecff" },
   { id: "phone", icon: "📱", name: "폰 삼매경", get desc() { return `폰 보는 사람이 ${Math.round(v("phone") * 100)}%p 늘어요`; }, tint: "#d9f3f0" },
   { id: "spare", icon: "💕", name: "비상 애교", get desc() { return "한 번 들켜도 봐줘요"; }, tint: "#ffdcec" },
@@ -67,17 +67,26 @@ export function validPerks(perks: unknown, linesCleared: number): perks is PerkI
   return PERK_IDS.every((id) => perks.filter((p) => p === id).length <= perkMax(id));
 }
 
+/** Perfect 황금 질주는 캐릭터·특전을 다 더해도 이보다 적은 연속으로는 시작하지 않는다 */
+export const PERFECT_RUSH_MIN = 4;
+/** Perfect 황금 질주에 필요한 연속 횟수: 기본값에서 콤보 달인 특전 단계만큼 줄고, PERFECT_RUSH_MIN 아래로는 안 내려간다 */
+export function perfectRushNeed(base: number, comboLevel: number): number {
+  return Math.max(PERFECT_RUSH_MIN, base - TUNING.perks.combo.value * comboLevel);
+}
+
 /**
  * 한 판 질주로 제친 인원의 상한(게임의 isScorePlausible과 서버 checkRun이 같이 쓴다).
  * 황금 티켓은 줄마다 200명, 콤보 질주는 1번에 comboRushMaxBlast명, 무지개 질주는 1번에 rainbowRushMaxBlast명.
  * 특전: 튼튼한 다리는 질주 1번마다, 황금 냄새는 줄마다 더 인정한다.
  */
 export function rushAllowance(linesCleared: number, perfects: number, rainbowRushes: number, perks: readonly string[], perfectRush = false, extraRushSec = 0): number {
-  const streak = Math.max(2, TUNING.comboRushStreak - TUNING.perks.combo.value * perkLevel(perks, "combo"));
+  // 예전 번들은 연속 기준이 1 적다(콤보 5, 퍼펙트맨 4). 그 판도 거절하지 않게 상한은 1 적은 기준으로 센다
+  const combo = TUNING.perks.combo.value * perkLevel(perks, "combo");
+  const streak = Math.max(2, TUNING.comboRushStreak - 1 - combo);
   const lines = linesCleared + 1;
   const combos = Math.floor(perfects / streak);
   // 퍼펙트맨 질주: Perfect perfectManStreak번(콤보 달인 특전이면 그만큼 적게)마다 1번(콤보 질주와 겹치면 실제로는 한 번이지만, 상한이라 둘 다 센다)
-  const pmStreak = Math.max(2, TUNING.perfectManStreak - TUNING.perks.combo.value * perkLevel(perks, "combo"));
+  const pmStreak = Math.max(2, TUNING.perfectManStreak - 1 - combo);
   const pmRushes = perfectRush ? Math.floor(perfects / pmStreak) : 0;
   const rushes = lines + combos + rainbowRushes + pmRushes;
   return (

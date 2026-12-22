@@ -159,11 +159,11 @@ export function chargeInfo(character: string) {
   return { max, readyBefore, readyAt: g.skillReady };
 }
 
-/** 질주가 끝나면 Perfect 연속이 0으로 돌아가는지: 퍼펙트맨 4연속 질주를 끝까지 돌린 뒤의 연속 수와 배율 */
+/** 질주가 끝나면 Perfect 연속이 0으로 돌아가는지: 퍼펙트맨 5연속 질주를 끝까지 돌린 뒤의 연속 수와 배율 */
 export function streakAfterRush() {
   const g = new Game({ ...abilityOptions("perfect"), seed: 2 });
   g.start();
-  g.perfectStreak = 4;
+  g.perfectStreak = 5;
   (g as unknown as { perfectRushCheck(): void }).perfectRushCheck();
   const during = { phase: g.phase, streak: g.perfectStreak };
   let ended = false;
@@ -216,10 +216,10 @@ export function perfectOverlap() {
     (g as unknown as { perfectRushCheck(): void }).perfectRushCheck();
     return { count: starts.length, kind: starts[0]?.kind, duration: starts[0]?.duration };
   };
-  return { at4: at(4), at5: at(5), at20: at(20) };
+  return { at4: at(4), at5: at(5), at6: at(6), at30: at(30) };
 }
 
-/** 콤보 달인 특전을 받은 퍼펙트맨: 퍼펙트맨 질주 기준이 3으로 줄어드는지와, 3·4연속에서 시작한 질주 종류 */
+/** 콤보 달인 특전을 받은 퍼펙트맨: 퍼펙트맨 질주 기준이 4로 줄어드는지와, 3·4·5연속에서 시작한 질주 종류 */
 export function perfectManWithComboPerk() {
   const at = (streak: number) => {
     const g = new Game({ ...abilityOptions("perfect"), seed: 4 });
@@ -233,7 +233,17 @@ export function perfectManWithComboPerk() {
     (g as unknown as { perfectRushCheck(): void }).perfectRushCheck();
     return { need: g.perfectManStreak, kind: starts[0] ?? null };
   };
-  return { at3: at(3), at4: at(4) };
+  return { at3: at(3), at4: at(4), at5: at(5) };
+}
+
+/** 캐릭터·콤보 달인 특전별 Perfect 질주 기준 */
+export function perfectRushNeeds() {
+  const need = (character: string, perks: string[]) => {
+    const g = new Game({ ...abilityOptions(character), seed: 5 });
+    g.perks = perks as typeof g.perks;
+    return { combo: g.comboRushStreak, perfect: g.perfectManStreak };
+  };
+  return { basic: need("basic", []), basicPerk: need("basic", ["combo"]), pm: need("perfect", []), pmPerk: need("perfect", ["combo"]), over: need("perfect", ["combo", "combo", "combo"]) };
 }
 
 export { checkRun };

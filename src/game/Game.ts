@@ -2,7 +2,7 @@ import { TUNING, diff, nunchiFillSec, comboMultiplier, gapLifeSec, stageDiffCoun
 import { Rng } from "./rng";
 import { THEMES, PERSONAS, GHOST_LINES, SLIDE_LINES, CUTTER_LINES, themeById, type Theme } from "./themes";
 import { type StageDef, type StageId, stageDef, nextStage } from "./stages";
-import { type PerkId, perkLevel, perkMax, rollPerkOffer, rushAllowance } from "./perks";
+import { type PerkId, perkLevel, perfectRushNeed, perkMax, rollPerkOffer, rushAllowance } from "./perks";
 
 /**
  * 쏙쏙 새치기 게임 규칙(렌더링과 분리된 순수 로직).
@@ -156,7 +156,7 @@ export interface GameOptions {
   skill?: SkillKind | null;
   /** 건달두목: 어깨빵이 틈과 상관없이 앞사람 bossShoveCount명을 날리고 Perfect로 친다(skill은 "shove") */
   bossShove?: boolean;
-  /** 퍼펙트맨: Perfect perfectManStreak(4, 콤보 달인 특전이면 3)번 연속마다 perfectManRushSec(2)초 황금 질주 */
+  /** 퍼펙트맨: Perfect perfectManStreak(5, 콤보 달인 특전이면 4)번 연속마다 perfectManRushSec(2)초 황금 질주 */
   perfectRush?: boolean;
   /** 줄에 도착할 때마다 특전을 몇 번 고르는지(특전 사: 2, 나머지 1) */
   perkPicks?: number;
@@ -1036,7 +1036,7 @@ export class Game {
       this.rainbowRushes++;
       this.startRush(TUNING.rainbowRushSec, "rainbow");
     }
-    // Perfect 5연속마다 짧은 황금 질주(퍼펙트맨은 4연속마다 2초도)
+    // Perfect 6연속마다 짧은 황금 질주(퍼펙트맨은 5연속마다 2초)
     else if (perfect) this.perfectRushCheck();
     this.checkStageClear();
   }
@@ -1253,12 +1253,12 @@ export class Game {
 
   /** 콤보 질주에 필요한 Perfect 연속 횟수. 콤보 달인 특전만큼 적다 */
   get comboRushStreak(): number {
-    return Math.max(2, TUNING.comboRushStreak - this.perkValue("combo"));
+    return perfectRushNeed(TUNING.comboRushStreak, perkLevel(this.perks, "combo"));
   }
 
-  /** 퍼펙트맨 질주에 필요한 Perfect 연속 수. 콤보 달인 특전이면 콤보 질주처럼 줄어든다(4 → 3) */
+  /** 퍼펙트맨 질주에 필요한 Perfect 연속 수. 콤보 달인 특전이면 콤보 질주처럼 줄어든다(5 → 4) */
   get perfectManStreak(): number {
-    return Math.max(2, TUNING.perfectManStreak - this.perkValue("combo"));
+    return perfectRushNeed(TUNING.perfectManStreak, perkLevel(this.perks, "combo"));
   }
 
   /** 틈이 열려 있는 시간. 느긋한 줄 특전만큼 길다(렌더러도 이 값으로 깜빡임을 맞춘다) */

@@ -348,15 +348,15 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("건달 어깨빵은 그대로 5번", thugCharge.max === 5 && !thugCharge.readyBefore && thugCharge.readyAt, thugCharge);
   const thugNoGap = sim.thugShoveNoGap(7);
   check("건달 어깨빵은 틈이 없으면 못 쓴다", thugNoGap === false);
-  // 퍼펙트맨: Perfect 4연속마다 2초 질주로 늘어난 질주 인원을 정상 판으로 인정한다
+  // 퍼펙트맨: Perfect 5연속마다 2초 질주로 늘어난 질주 인원을 정상 판으로 인정한다
   for (const seed of [1, 2, 3, 4, 5]) {
     const pm = sim.simulate("perfect", seed);
     check(`퍼펙트맨 자동 플레이 판 인정(seed ${seed})`, sim.serverVerdict(pm.stats) === null, { reason: sim.serverVerdict(pm.stats), ...pm.stats, rushes: pm.rushes });
     check(`퍼펙트맨 질주가 실제로 났다(seed ${seed})`, (pm.rushes.perfect ?? 0) > 0, pm.rushes);
-    // 콤보 질주와 겹치는 Perfect(20연속 등)에서는 한 번만: 퍼펙트맨 질주 + 콤보 질주 ≤ 4연속 횟수 + 5연속 횟수 - 20연속 횟수
+    // 콤보 질주와 겹치는 Perfect(30연속 등)에서는 한 번만
     const pmN = pm.rushes.perfect ?? 0;
-    // 콤보 달인 특전을 받은 판은 퍼펙트맨 기준이 3연속으로 줄어든다
-    const pmNeed = (pm.stats.perks ?? []).includes("combo") ? 3 : 4;
+    // 콤보 달인 특전을 받은 판은 퍼펙트맨 기준이 4연속으로 줄어든다
+    const pmNeed = (pm.stats.perks ?? []).includes("combo") ? 4 : 5;
     check(`퍼펙트맨 질주 횟수 ≤ Perfect/기준(seed ${seed})`, pmN <= Math.floor(pm.stats.perfects / pmNeed), { pmN, perfects: pm.stats.perfects, pmNeed });
   }
   // 특전 사: 줄마다 특전을 두 번 고른다. 서버는 특전 개수 상한을 줄 수의 2배로 본다(가진 경우만)
@@ -392,15 +392,17 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("서툰 퍼펙트맨 판 인정", sim.serverVerdict(slow.stats) === null, { reason: sim.serverVerdict(slow.stats), ...slow.stats });
   // 콤보 질주와 겹치면 한 번만, 2초
   const after = sim.streakAfterRush();
-  check("질주가 끝나면 Perfect 연속이 0으로", after.during.phase === "rush" && after.during.streak === 4 && after.ended && after.streak === 0 && after.mult === 1, after);
+  check("질주가 끝나면 Perfect 연속이 0으로", after.during.phase === "rush" && after.during.streak === 5 && after.ended && after.streak === 0 && after.mult === 1, after);
   const ov = sim.perfectOverlap();
-  check("20연속에서 질주는 한 번, 퍼펙트맨 2초", ov.at20.count === 1 && ov.at20.kind === "perfect" && ov.at20.duration === 2, ov);
-  check("5연속은 콤보 질주 1.5초, 4연속은 퍼펙트맨 2초", ov.at5.kind === "combo" && ov.at5.duration === 1.5 && ov.at4.kind === "perfect" && ov.at4.duration === 2, ov);
+  check("30연속에서 질주는 한 번, 퍼펙트맨 2초", ov.at30.count === 1 && ov.at30.kind === "perfect" && ov.at30.duration === 2, ov);
+  check("6연속은 콤보 질주 1.5초, 5연속은 퍼펙트맨 2초, 4연속은 없음", ov.at6.kind === "combo" && ov.at6.duration === 1.5 && ov.at5.kind === "perfect" && ov.at5.duration === 2 && ov.at4.count === 0, ov);
   const tp = sim.thugShovePerfect(3);
   check("건달 어깨빵: 막 생긴 틈이면 Perfect, 남은 틈은 모두 사라짐", tp.fresh.ok && tp.fresh.ahead >= 2 && tp.fresh.perfects === 1 && tp.fresh.streak === 1 && tp.fresh.gapsLeft === 0, tp.fresh);
   check("건달 어깨빵: 늦게 쓰면 Perfect 아님", tp.late.ok && tp.late.perfects === 0, tp.late);
   const pc = sim.perfectManWithComboPerk();
-  check("콤보 달인 특전이면 퍼펙트맨 질주는 3연속", pc.at3.need === 3 && pc.at3.kind === "perfect" && pc.at4.kind === "combo", pc);
+  check("콤보 달인 특전이면 퍼펙트맨 질주는 4연속", pc.at4.need === 4 && pc.at4.kind === "perfect" && pc.at3.kind === null && pc.at5.kind === "combo", pc);
+  const nd = sim.perfectRushNeeds();
+  check("Perfect 질주 기준: 기본 6(특전 5), 퍼펙트맨 5(특전 4), 최소 4", nd.basic.combo === 6 && nd.basicPerk.combo === 5 && nd.pm.perfect === 5 && nd.pmPerk.perfect === 4 && nd.over.perfect === 4 && nd.over.combo >= 4, nd);
   const t = sim.simulate("thug", 1);
   check("건달 자동 플레이 판 인정", sim.serverVerdict(t.stats) === null, { reason: sim.serverVerdict(t.stats), ...t.stats });
 }

@@ -98,7 +98,7 @@ export const CHARACTERS: CharacterDef[] = [
   },
   { id: "wizard", name: "마법사", price: 9000, desc: "지팡이 한 번이면 다들 딴 데 봐요", ability: "10번 새치기하면 ‘파랑새 마법’! 새가 날아가 다들 그쪽을 봐요" },
   { id: "boss", name: "건달두목", price: 12000, desc: "두목이 지나가신다", ability: "7번 새치기하면 ‘두목 어깨빵’! 틈 없이도 5명을 날리는 Perfect" },
-  { id: "perfect", name: "퍼펙트맨", price: 15000, desc: "타이밍은 내 전문이에요", ability: "Perfect 4번 연속마다 2초 황금 질주!" },
+  { id: "perfect", name: "퍼펙트맨", price: 15000, desc: "타이밍은 내 전문이에요", ability: "Perfect 5번 연속마다 2초 황금 질주!" },
   { id: COMMANDO_ID, name: "특전 사", price: 15000, desc: "특전은 두 배로 챙겨요", ability: "줄마다 특전을 두 번 골라요" },
 ];
 
