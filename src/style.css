@@ -1,5 +1,7 @@
 :root {
   --sa-top: env(safe-area-inset-top, 0px);
+  /* 토스 앱의 ⋯ ✕ 버튼 자리(sdk.ts가 토스 안에서만 채운다). --sa-top에는 --cap-h가 이미 더해져 있다 */
+  --cap-h: 0px;
   --sa-bottom: env(safe-area-inset-bottom, 0px);
   --sa-left: env(safe-area-inset-left, 0px);
   --sa-right: env(safe-area-inset-right, 0px);
@@ -750,9 +752,10 @@ body {
   gap: var(--space-2);
 }
 
+/* 둥근 버튼들은 토스 버튼과 같은 높이의 왼쪽에 둔다(코인 표시만 토스 버튼 아래) */
 .top-left {
   position: absolute;
-  top: calc(var(--sa-top) + var(--space-3));
+  top: calc(var(--sa-top) - var(--cap-h) + var(--space-3));
   left: calc(var(--sa-left) + var(--space-4));
 }
 

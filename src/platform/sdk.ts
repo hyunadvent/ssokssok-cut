@@ -114,9 +114,17 @@ export async function createAuthRequest(): Promise<{ path: string; body: Record<
 
 // ───────── Safe Area ─────────
 
+/**
+ * 토스가 화면 오른쪽 위에 얹는 더보기·닫기(⋯ ✕) 버튼. 안전 영역 값에 들어 있지 않아 따로 비켜 준다.
+ * 공식 수치가 없어 실제 폰 화면에서 쟀다: 안전 영역 아래 5~39px, 오른쪽 끝에서 101px까지.
+ */
+const CAPSULE_H = 34;
+
+/** 토스 앱 안에서만 불린다(밖에서는 SafeArea.get이 실패한다). 위쪽 기준선을 토스 버튼 아래로 내린다 */
 function setInsets(i: { top: number; bottom: number; left: number; right: number }) {
   const s = document.documentElement.style;
-  s.setProperty("--sa-top", `${i.top}px`);
+  s.setProperty("--sa-top", `${i.top + CAPSULE_H}px`);
+  s.setProperty("--cap-h", `${CAPSULE_H}px`);
   s.setProperty("--sa-bottom", `${i.bottom}px`);
   s.setProperty("--sa-left", `${i.left}px`);
   s.setProperty("--sa-right", `${i.right}px`);

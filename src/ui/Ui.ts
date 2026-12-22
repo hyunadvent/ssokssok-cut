@@ -877,8 +877,8 @@ export class Ui {
     const el = this.open(
       h(`
       <div class="screen">
-        <div class="top-left"><button class="icon-btn light" data-rules aria-label="게임 방법 보기">${helpIcon}</button><button class="icon-btn light" data-gfx aria-label="그래픽 설정">${settingsIcon}</button></div>
-        <div class="top-bar"><button class="icon-btn light" data-mute></button><span class="chip" data-coins></span></div>
+        <div class="top-left"><button class="icon-btn light" data-rules aria-label="게임 방법 보기">${helpIcon}</button><button class="icon-btn light" data-gfx aria-label="그래픽 설정">${settingsIcon}</button><button class="icon-btn light" data-mute></button></div>
+        <div class="top-bar"><span class="chip" data-coins></span></div>
         <div class="logo">쏙쏙 새치기</div>
         <div class="tagline">틈을 노려 쏙! 들키면 끝!</div>
         <div class="ret-row">
