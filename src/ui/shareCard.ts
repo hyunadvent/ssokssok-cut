@@ -32,19 +32,36 @@ function round(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
   ctx.closePath();
 }
 
-/** 줄 단위로 감싸 그린다(한글은 글자 단위로 끊되 단어가 들어가면 단어 단위) */
-function wrap(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lh: number) {
-  const words = text.split(" ");
-  let line = "";
-  for (const w of words) {
-    const t = line ? `${line} ${w}` : w;
-    if (ctx.measureText(t).width > maxW && line) {
-      ctx.fillText(line, x, y);
-      y += lh;
-      line = w;
-    } else line = t;
+/** 줄 단위로 나눈다(단어 단위, 줄바꿈 문자는 그대로 지킨다) */
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  const out: string[] = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    for (const w of para.split(" ")) {
+      const t = line ? `${line} ${w}` : w;
+      if (line && ctx.measureText(t).width > maxW) {
+        out.push(line);
+        line = w;
+      } else line = t;
+    }
+    if (line) out.push(line);
   }
-  if (line) ctx.fillText(line, x, y);
+  return out;
+}
+
+/** 폭에 들어가는 가장 큰 글씨 크기 */
+function fitFont(ctx: CanvasRenderingContext2D, text: string, weight: number, max: number, min: number, maxW: number): number {
+  let px = max;
+  for (; px > min; px -= 2) {
+    ctx.font = `${weight} ${px}px ${FONT}`;
+    if (ctx.measureText(text).width <= maxW) break;
+  }
+  return px;
+}
+
+/** 밝은 색 위에는 흰 글씨가 안 보인다 */
+function isBright(n: number): boolean {
+  return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 > 150;
 }
 
 /** 화난 사람 얼굴 하나 */
@@ -154,33 +171,38 @@ export function drawShareCard(d: ShareCardData): string {
   ctx.fill();
 
   ctx.textAlign = "center";
-  ctx.fillStyle = "#191f28";
-  ctx.font = `700 112px ${FONT}`;
-  ctx.fillText(`${d.count.toLocaleString("ko-KR")}명`, W / 2 - 40, top + 118);
-  // 칭호 배지(숫자 오른쪽)
-  ctx.font = `700 30px ${FONT}`;
-  const tw = ctx.measureText(d.title).width + 48;
-  const numW = (() => {
-    ctx.save();
-    ctx.font = `700 112px ${FONT}`;
-    const w = ctx.measureText(`${d.count.toLocaleString("ko-KR")}명`).width;
-    ctx.restore();
-    return w;
-  })();
-  const bx = Math.min(W - 56 - tw, W / 2 - 40 + numW / 2 + 16);
+  // 칭호 배지: 맨 위 한 줄을 따로 쓴다(숫자 옆에 두면 네 자리 기록·칭호 두 개일 때 숫자를 덮는다)
+  const badgeMax = W - 64 - 48;
+  const badgePx = fitFont(ctx, d.title, 700, 30, 22, badgeMax - 48);
+  ctx.font = `700 ${badgePx}px ${FONT}`;
+  const tw = Math.min(badgeMax, ctx.measureText(d.title).width + 48);
   ctx.fillStyle = hex(t.accent);
-  round(ctx, bx, top + 56, tw, 54, 27);
+  round(ctx, (W - tw) / 2, top + 24, tw, 52, 26);
   ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText(d.title, bx + tw / 2, top + 94);
+  ctx.fillStyle = isBright(t.accent) ? "#191f28" : "#ffffff";
+  ctx.fillText(d.title, W / 2, top + 50 + badgePx * 0.36);
+
+  const num = `${d.count.toLocaleString("ko-KR")}명`;
+  ctx.fillStyle = "#191f28";
+  ctx.font = `700 ${fitFont(ctx, num, 700, 104, 72, W - 140)}px ${FONT}`;
+  ctx.fillText(num, W / 2, top + 176);
 
   ctx.font = `600 32px ${FONT}`;
   ctx.fillStyle = "#4e5968";
-  ctx.fillText(`새치기 성공 · ${d.score.toLocaleString("ko-KR")}점`, W / 2, top + 172);
+  ctx.fillText(`새치기 성공 · ${d.score.toLocaleString("ko-KR")}점`, W / 2, top + 233);
 
+  // 설명: 세 줄까지는 그대로, 더 길면 글씨를 줄여 카드 안에 담는다
   ctx.fillStyle = "#333d4b";
-  ctx.font = `500 28px ${FONT}`;
-  wrap(ctx, d.summary, W / 2, top + 228, W - 140, 40);
+  let px = 28;
+  ctx.font = `500 ${px}px ${FONT}`;
+  let lines = wrapLines(ctx, d.summary, W - 140);
+  while (lines.length > 3 && px > 22) {
+    px -= 2;
+    ctx.font = `500 ${px}px ${FONT}`;
+    lines = wrapLines(ctx, d.summary, W - 120);
+  }
+  const lh = lines.length > 3 ? 28 : 38;
+  lines.forEach((l, k) => ctx.fillText(l, W / 2, top + 280 + k * lh));
 
   return c.toDataURL("image/png");
 }
