@@ -385,8 +385,8 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   // 피닉스의 주인: 어떤 까닭으로 끝나도 한 번 되살아나 황금 티켓과 같은 길이(5초)로 질주하고, 1000명을 더 제치면 다시 쓴다
   for (const [reason, stage] of [["caught", "queue"], ["caught", "underworld"], ["nunchi", "queue"], ["closed", "queue"], ["ghost", "underworld"], ["slideCaught", "underworld"], ["cutter", "escape"]]) {
     const px = sim.phoenixCase(reason, stage);
-    check(`피닉스 부활(${stage} ${reason}): 끝나지 않고 황금 질주`, px.first.phase === "rush" && px.first.kind === "phoenix" && px.first.seen[0] === reason && px.first.rushSec === sim.ticketRushSec && px.first.charge === 0 && px.first.caughtEvents === 0, px);
-    check(`피닉스 부활(${stage} ${reason}): 충전 전에는 그대로 끝난다`, px.second.phase === "over" && px.second.reason === reason && px.second.revives === 1, px);
+    check(`피닉스 부활(${stage} ${reason}): 들킨 장면 뒤 1초 되살아나고 황금 질주`, px.first.up.over === "over" && px.first.up.mid === "rise" && Math.abs(px.first.up.t - 1) < 0.05 && px.first.up.moved === 0 && px.first.phase === "rush" && px.first.kind === "phoenix" && px.first.seen[0] === reason && px.first.rushSec === sim.ticketRushSec && px.first.charge === 0 && px.first.caughtEvents === (reason === "ghost" || reason === "slideCaught" ? 0 : 1), px);
+    check(`피닉스 부활(${stage} ${reason}): 충전 전에는 그대로 끝난다`, px.second.phase === "over" && !px.second.canRise && px.second.reason === reason && px.second.revives === 1, px);
     if (reason !== "closed") check(`피닉스 부활(${stage} ${reason}): 1000명을 더 제치면 다시 부활`, px.charged.before < 1 && px.charged.after === 1 && px.charged.ready === 1 && px.third.phase === "rush" && px.third.revives === 2, px);
   }
   const noPx = sim.phoenixCase("caught", "queue", "basic");

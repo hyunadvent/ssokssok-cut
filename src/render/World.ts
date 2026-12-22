@@ -699,6 +699,9 @@ export class World {
   private shake = 0;
   private time = 0;
   private caughtT = -1;
+  /** 피닉스 부활이 시작된 시각과 길이(초) */
+  private riseAt = 0;
+  private riseDur = 1;
   /** 애교부리기: 경과 시간과 길이(aegyoT >= aegyoDur면 끝) */
   private aegyoT = 1;
   private aegyoDur = 0;
@@ -1591,15 +1594,6 @@ export class World {
         this.burst(0xffffff, true);
         this.punch = Math.max(this.punch, 0.6);
         break;
-      case "phoenix":
-        // 피닉스 부활: 날개를 활짝 펴고 불기둥이 선다. 바로 이어 rushStart가 온다
-        this.player.wings?.flare();
-        setExpression(this.player, "happy", 1);
-        for (const v of this.views.values()) if (v.rig.state.expr === "angry") setExpression(v.rig, "normal");
-        this.exclaim.visible = false;
-        this.shake = 0.14;
-        this.squash = 1;
-        break;
       case "phoenixReady":
         this.burst(0xff8a1e);
         break;
@@ -1639,6 +1633,7 @@ export class World {
         this.caughtT = 0;
         this.shake = 0.15;
         break;
+      case "phoenix":
       case "revive":
         setExpression(this.player, "normal");
         for (const v of this.views.values()) if (v.rig.state.expr !== "normal") setExpression(v.rig, "normal");
@@ -1649,6 +1644,15 @@ export class World {
         this.caughtHow = null;
         this.ghostDim = 0;
         this.exclaim.visible = false;
+        if (e.type === "phoenix") {
+          // 피닉스 부활: 불기둥이 솟는 동안 날개를 활짝 펴고 떠오른다. 끝나면 rushStart가 온다
+          this.player.wings?.flare(e.duration);
+          setExpression(this.player, "happy", e.duration + 0.5);
+          this.riseAt = this.time;
+          this.riseDur = e.duration;
+          this.shake = 0.14;
+          this.burst(0xff8a1e);
+        }
         break;
       case "stageClear":
         if (e.to?.id === "escape") this.startRebirth();
@@ -2283,6 +2287,14 @@ export class World {
       this.player.armL.rotation.set(0, 0, -ARM_REST);
       this.player.armR.rotation.set(0, 0, ARM_REST);
       this.player.body.position.y = Math.sin(this.time * 2.4) * 0.006;
+    }
+    if (g.phase === "rise") {
+      // 두 팔을 벌리고 천천히 떠올랐다가 질주 직전에 내려온다
+      const k = Math.min(1, (this.time - this.riseAt) / Math.max(0.01, this.riseDur));
+      const up = Math.sin(Math.PI * k) ** 0.7;
+      this.player.body.position.y = up * 0.42;
+      this.player.armL.rotation.set(0, 0, -ARM_REST - up * 1.35);
+      this.player.armR.rotation.set(0, 0, ARM_REST + up * 1.35);
     }
     if (g.phase === "rush") {
       this.player.body.position.y = Math.abs(Math.sin(this.time * 18)) * 0.08;

@@ -70,11 +70,16 @@ function scheduleGameOver(ms: number) {
   if (overPending) clearTimeout(overPending.timer);
   overPending = { timer: window.setTimeout(() => {
     overPending = null;
-    showGameOver();
+    finishOver();
   }, ms), at: performance.now() };
+}
+/** 들킨 장면이 끝났다: 피닉스의 주인이 되살아날 수 있으면 부활(불기둥 → 황금 질주), 아니면 게임 오버 팝업 */
+function finishOver() {
+  if (!game.phoenixRise()) showGameOver();
 }
 /** 들킨 연출 중 화면을 누르면 overSkipSec초가 지난 뒤부터 바로 팝업으로 넘어간다(누르던 손이 그대로 건너뛰지 않게) */
 function skipGameOver(): boolean {
+  if (game.canRise) return false; // 되살아날 때는 대사를 끝까지 보여 준다
   if (!overPending || performance.now() - overPending.at < TUNING.overSkipSec * 1000) return false;
   clearTimeout(overPending.timer);
   overPending = null;
@@ -266,10 +271,15 @@ function onGameEvent(e: GameEvent) {
       rushFrom = game.rushCount;
       haptic("confetti");
       sfx.rushStart();
+      if (e.kind === "phoenix") {
+        // 게임 오버로 멎은 음악을 다시 튼다
+        bgm.setStage(game.stage.id);
+        bgm.play(false);
+      }
       bgm.setRush(true);
       if (e.kind === "combo") ui.showBanner(`Perfect ${game.comboRushStreak}연속! 황금 질주`, `${e.duration}초 동안 좌우를 마구 연타하세요!`, true, true);
       else if (e.kind === "perfect") ui.showBanner(`퍼펙트맨! Perfect ${game.perfectManStreak}연속`, `${e.duration}초 황금 질주, 좌우를 마구 연타하세요!`, true, true);
-      else if (e.kind === "phoenix") ui.showBanner("피닉스 부활! 황금 질주", "좌우를 마구 연타하세요!", true, true);
+      else if (e.kind === "phoenix") ui.showBanner("황금 질주!", "좌우를 마구 연타하세요!", true, true);
       else if (e.kind === "rainbow") ui.showBanner("무지개 질주! 점수 2배", "좌우를 마구 연타하세요!", true, true, false, true);
       else ui.showBanner("황금 티켓! 질주 모드", "좌우를 마구 연타하세요!", true, true);
       ui.speedLines(true, e.kind === "rainbow");
@@ -350,7 +360,7 @@ function onGameEvent(e: GameEvent) {
       ui.showBanner("마감!", "10초 안에 새치기하지 못했어요");
       setTimeout(() => {
         ui.hideBanner();
-        showGameOver();
+        finishOver();
       }, 1300);
       break;
     }
@@ -383,9 +393,14 @@ function onGameEvent(e: GameEvent) {
       break;
     }
     case "phoenix":
-      // 피닉스의 주인: 끝날 판에서 되살아났다. 안내 배너는 이어서 오는 rushStart가 띄운다
-      sfx.milestone();
+      // 피닉스의 주인: 들킨 장면이 끝나고 불기둥 속에서 되살아난다. 이 시간이 지나면 rushStart가 온다
+      slowT = 0;
+      followBubble?.el.remove();
+      followBubble = null;
+      haptic("confetti");
+      sfx.phoenix();
       ui.deadline(null);
+      ui.showBanner("피닉스 부활!");
       track("phoenix", { reason: e.reason, count: game.count });
       break;
     case "phoenixReady":
@@ -1424,7 +1439,7 @@ function frameStep(now: number): number {
   const calm = screen === "title" || screen === "result" || (screen === "over" && now - screenSince > 2500) || (screen === "play" && !!game.perkOffer);
   if (calm) return CALM_MS;
   const fps = MOTION_FPS[graphics().motion];
-  if (game.phase === "rush" || world.moving) motionUntil = now + MOTION_LINGER_MS;
+  if (game.phase === "rush" || game.phase === "rise" || world.moving) motionUntil = now + MOTION_LINGER_MS;
   return 1000 / (screen === "play" && now > motionUntil ? Math.min(fps, WAIT_FPS) : fps);
 }
 function frame(now: number) {

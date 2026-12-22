@@ -38,6 +38,7 @@ export function simulate(character: string, seed: number, seconds = 240, react =
       continue;
     }
     if (g.phase === "over") {
+      if (g.phoenixRise()) continue;
       if (!g.revived && g.revive()) continue;
       // 한 번 이어한 뒤 또 들키면 새 판처럼 계속 돌리지 않고 여기서 끝낸다
       break;
@@ -405,8 +406,24 @@ export function phoenixCase(reason: string, stage: StageId = "queue", character 
   let rushSec = 0;
   let ready = 0;
   let caughtEvents = 0;
+  let riseSec = 0;
+  /** 들킨 장면이 끝난 뒤 되살아나 질주가 시작될 때까지. 그사이 누른 것은 먹지 않아야 한다 */
+  const rise = () => {
+    const over = g.phase;
+    const ok = g.phoenixRise();
+    const mid = g.phase;
+    const n = g.count;
+    let t = 0;
+    while (g.phase === "rise" && t < 5) {
+      g.tap("left");
+      g.update(1 / 60);
+      t += 1 / 60;
+    }
+    return { over, ok, mid, t, moved: g.count - n };
+  };
   g.on((e) => {
     if (e.type === "phoenix") seen.push(e.reason);
+    if (e.type === "phoenix") riseSec = e.duration;
     if (e.type === "rushStart" && e.kind === "phoenix") rushSec = e.duration;
     if (e.type === "phoenixReady") ready++;
     if (e.type === "caught" || e.type === "nunchiOver" || e.type === "closed" || e.type === "cutterCaught") caughtEvents++;
@@ -419,10 +436,11 @@ export function phoenixCase(reason: string, stage: StageId = "queue", character 
   };
   g.start();
   endBy(g, reason);
-  const first = { phase: g.phase, kind: g.rushKind, seen: [...seen], rushSec, charge: g.phoenixCharge, caughtEvents };
+  const up = rise();
+  const first = { up, riseSec, phase: g.phase, kind: g.rushKind, seen: [...seen], rushSec, charge: g.phoenixCharge, caughtEvents };
   settle();
   if (g.phase === "playing") endBy(g, reason);
-  const second = { phase: g.phase, reason: g.overReason, revives: g.phoenixRevives };
+  const second = { canRise: g.canRise, phase: g.phase, reason: g.overReason, revives: g.phoenixRevives };
   g.revive();
   // 그사이 제친 인원은 빼고, 다시 쓰기까지 딱 1명 남긴다
   const need = TUNING.phoenix.rechargeCount;
@@ -434,6 +452,7 @@ export function phoenixCase(reason: string, stage: StageId = "queue", character 
   const charged = { before, after: g.phoenixCharge, ready };
   settle();
   endBy(g, reason);
+  rise();
   return { first, second, charged, third: { phase: g.phase, revives: g.phoenixRevives } };
 }
 

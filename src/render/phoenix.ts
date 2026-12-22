@@ -10,12 +10,13 @@ export interface PhoenixWings {
   tick(dt: number): void;
   /** 질주처럼 세게 퍼덕일지 */
   setFast(on: boolean): void;
-  /** 되살아나는 순간: 날개를 활짝 펴고 불기둥을 세운다 */
-  flare(): void;
+  /** 되살아나는 동안(sec초): 날개를 활짝 펴고 불기둥을 세운다 */
+  flare(sec: number): void;
   dispose(): void;
 }
 
-const FLARE_SEC = 0.9;
+/** 불기둥이 다 솟은 뒤 스러지는 여운(초) */
+const FLARE_TAIL = 0.25;
 const EMBERS = 14;
 /** 날개를 기울이고 펼치는 중심 높이 */
 const WING_Y = 0.48;
@@ -164,13 +165,23 @@ uniform float uTime;
 uniform float uK;
 varying vec2 vUv;
 void main() {
+  // 밝은 거리에서도 하얗게 날아가지 않게 빛을 더하지 않고 불꽃 색을 그대로 칠한다
   float a = vUv.x * 6.28318;
-  float n = sin( a * 5.0 + vUv.y * 5.0 - uTime * 14.0 ) * 0.5 + sin( a * 9.0 - vUv.y * 9.0 + uTime * 9.0 ) * 0.3;
-  float h = vUv.y + n * 0.14;
-  float body = smoothstep( 1.0, 0.35, h / max( 0.05, min( 1.0, uK * 4.0 ) ) );
-  float fade = 1.0 - smoothstep( 0.45, 1.0, uK );
-  vec3 c = mix( vec3( 1.0, 0.8, 0.28 ), vec3( 1.0, 0.2, 0.02 ), smoothstep( 0.0, 0.8, h ) );
-  gl_FragColor = vec4( c, body * fade * 0.7 );
+  float y = vUv.y;
+  float n = sin( a * 4.0 + sin( y * 7.0 - uTime * 9.0 ) * 1.3 ) * 0.5 + sin( a * 9.0 - y * 8.0 + uTime * 7.0 ) * 0.28 + sin( a * 3.0 + y * 15.0 - uTime * 17.0 ) * 0.22;
+  // 처음 0.2 동안 솟아오르고, 0.78부터 위로 흩어지며 사라진다
+  float top = min( 1.0, uK * 5.0 ) * ( 0.8 + n * 0.2 );
+  float out1 = smoothstep( 0.78, 1.0, uK );
+  float edge = top - y;
+  float body = smoothstep( 0.0, 0.06, edge ) * smoothstep( out1 * 1.3 - 0.3, out1 * 1.3, y + n * 0.12 + 0.001 );
+  // 불길 사이 빈틈: 위로 갈수록 갈래가 벌어진다
+  body *= 1.0 - smoothstep( 0.1, 0.55, -n ) * smoothstep( 0.1, 0.8, y ) * 0.85;
+  float heat = edge * 0.95 + n * 0.28;
+  vec3 c = mix( vec3( 0.8, 0.05, 0.01 ), vec3( 1.0, 0.24, 0.015 ), smoothstep( -0.05, 0.2, heat ) );
+  c = mix( c, vec3( 1.0, 0.5, 0.04 ), smoothstep( 0.2, 0.5, heat ) );
+  c = mix( c, vec3( 1.0, 0.82, 0.25 ), smoothstep( 0.6, 1.0, heat ) );
+  // 앞쪽 불길은 옅게 해 되살아나는 모습이 비쳐 보인다
+  gl_FragColor = vec4( c, body * ( gl_FrontFacing ? 0.42 : 0.92 ) );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -212,8 +223,8 @@ export function makePhoenixWings(): PhoenixWings {
     const t = r.getRenderTarget();
     emberMat.uniforms.uPx.value = (t ? t.height : r.getDrawingBufferSize(size).y) / 2;
   };
-  pillarGeo ??= new THREE.CylinderGeometry(0.62, 0.42, 2.3, 20, 1, true).translate(0, 1.15, 0);
-  const pillarMat = new THREE.ShaderMaterial({ vertexShader: PILLAR_VS, fragmentShader: PILLAR_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: time, uK: { value: 1 } } });
+  pillarGeo ??= new THREE.CylinderGeometry(0.68, 0.46, 3.2, 20, 1, true).translate(0, 1.6, 0);
+  const pillarMat = new THREE.ShaderMaterial({ vertexShader: PILLAR_VS, fragmentShader: PILLAR_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: time, uK: { value: 1 } } });
   const pillar = new THREE.Mesh(pillarGeo, pillarMat);
   pillar.frustumCulled = false;
   pillar.renderOrder = 7;
@@ -221,13 +232,15 @@ export function makePhoenixWings(): PhoenixWings {
 
   let phase = 0;
   let fast = false;
-  let flareT = FLARE_SEC;
+  let flareSec = 1;
+  let flareT = flareSec;
   /** 처음 몇 프레임은 투명한 불기둥을 그려 셰이더를 미리 만든다(부활 순간에 끊기지 않게) */
   let warm = 3;
   return {
     obj,
     setFast: (on) => (fast = on),
-    flare() {
+    flare(sec) {
+      flareSec = sec + FLARE_TAIL;
       flareT = 0;
     },
     tick(dt) {
@@ -235,10 +248,10 @@ export function makePhoenixWings(): PhoenixWings {
       phase += dt * (fast ? 15 : 2.6);
       const u = wingMat.uniforms;
       u.uFlap.value = Math.sin(phase) * (fast ? 1 : 0.55);
-      pillar.visible = flareT < FLARE_SEC || warm-- > 0;
-      if (flareT < FLARE_SEC) {
-        flareT = Math.min(FLARE_SEC, flareT + dt);
-        const k = flareT / FLARE_SEC;
+      pillar.visible = flareT < flareSec || warm-- > 0;
+      if (flareT < flareSec) {
+        flareT = Math.min(flareSec, flareT + dt);
+        const k = flareT / flareSec;
         pillarMat.uniforms.uK.value = k;
         // 확 펼쳤다가 제 크기로 돌아온다
         u.uOpen.value = 1 + 0.55 * Math.sin(Math.PI * Math.min(1, k * 1.05)) ** 0.7;
