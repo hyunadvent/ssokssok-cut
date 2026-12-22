@@ -21,6 +21,7 @@ import {
   canSaveImage,
   closeApp,
   haptic,
+  hapticLong,
   initPlatform,
   onBack,
   adStatus,
@@ -235,6 +236,7 @@ function onGameEvent(e: GameEvent) {
     }
     case "oops": {
       // 초보 도움: 보는 쪽으로 가려다 헛걸음으로 되돌아오고, 그 사람이 보는 쪽과 눌러야 할 쪽을 알려 준다
+      hapticLong();
       sfx.ignored();
       world.nudge(e.side);
       const look = e.side === "left" ? "왼쪽" : "오른쪽";

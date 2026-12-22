@@ -271,6 +271,8 @@ export class Game {
   reviveT = 0;
   /** 눈치 바가 오르지 않고 지금 값에서 멈추는 남은 시간(특전을 고른 직후·질주가 끝난 직후) */
   nunchiHoldT = 0;
+  /** 초보 도움으로 되돌아온 뒤 남은 멈춤(초): 새 틈이 열리지 않고, 있던 틈과 첫 새치기 마감도 기다려 준다 */
+  oopsHoldT = 0;
 
   /** 이번 판에 고른 줄 특전(같은 특전을 또 고르면 두 번 들어간다 = 단계) */
   perks: PerkId[] = [];
@@ -897,6 +899,7 @@ export class Game {
       this.oopsLeft--;
       this.buffered = null;
       this.nunchiHoldT = Math.max(this.nunchiHoldT, TUNING.beginner.oopsHoldSec);
+      this.oopsHoldT = TUNING.beginner.oopsHoldSec;
       if (!judge.nextGaze) judge.lockT = Math.max(judge.lockT, TUNING.beginner.oopsHoldSec);
       this.emit({ type: "oops", side, by: judge, left: this.oopsLeft });
       return;
@@ -936,6 +939,7 @@ export class Game {
   private passGap(target: Gap, side: Side, pardon: PardonKind | null, turning: boolean, slide: boolean) {
     const p = this.playerSlot;
     const judge = this.persons.get(target.slot - 1);
+    this.oopsHoldT = 0; // 도움대로 들어갔으면 다음 틈을 바로 연다
     if (this.dkHold) {
       this.dkHold = false;
       this.dkLessonDone = true;
@@ -1440,6 +1444,13 @@ export class Game {
     }
     // 도깨비 안내 멈춤: 틈·눈치 바·마감이 멈춘다(앞 틈으로 옮기면 풀린다)
     if (this.dkHold || this.cutHold) return;
+
+    // 초보 도움 멈춤: 새 틈이 열리지 않고 있던 틈은 닫히지 않는다. 눈치 바는 nunchiHoldT가 같은 시간 멈춘다
+    if (this.oopsHoldT > 0) {
+      this.oopsHoldT = Math.max(0, this.oopsHoldT - dt);
+      this.nunchiHoldT = Math.max(0, this.nunchiHoldT - dt);
+      return;
+    }
 
     // 틈 수명
     const life = this.gapLife;

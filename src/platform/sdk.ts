@@ -166,6 +166,12 @@ export function haptic(type: HapticFeedbackType) {
   void safe(() => Device.triggerHaptic({ type }), undefined);
 }
 
+/** 다른 진동보다 긴 실패 진동(초보 도움). 토스 SDK는 길이를 정할 수 없어 실패 진동을 이어서 두 번 울린다 */
+export function hapticLong() {
+  haptic("error");
+  setTimeout(() => haptic("error"), 150);
+}
+
 // ───────── 리더보드 ─────────
 
 export async function submitScore(score: number): Promise<boolean> {

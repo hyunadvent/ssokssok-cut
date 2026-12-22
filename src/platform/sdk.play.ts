@@ -170,6 +170,12 @@ export function haptic(type: HapticFeedbackType) {
   }, undefined);
 }
 
+/** 다른 진동보다 긴 실패 진동(초보 도움) */
+export function hapticLong() {
+  if (!native) return;
+  void safe(() => Haptics.vibrate({ duration: 300 }), undefined);
+}
+
 // ───────── 리더보드 ─────────
 
 export async function submitScore(score: number): Promise<boolean> {
