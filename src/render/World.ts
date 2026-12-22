@@ -879,6 +879,11 @@ export class World {
 
   /** 바닥처럼 얇고 낮은 판만 그림자를 받게 한다(모든 소품이 받으면 픽셀마다 그림자 계산이 늘어난다) */
   private markReceivers(root: THREE.Object3D) {
+    if (root.userData.receiversReady) {
+      // 배경 블록은 만들 때 미리 정해 둔다. live: 화면에 올랐으니 텍스처를 남김없이 올리라는 표시
+      root.userData.live = true;
+      return;
+    }
     const box = new THREE.Box3();
     root.updateMatrixWorld(true);
     root.traverse((o) => {
@@ -2295,10 +2300,17 @@ export class World {
       }
     }
     const span = SPAN;
+    this.camera.getWorldDirection(tmpV);
+    const eye = this.camera.position;
     for (const o of this.props.children) {
       const base = o.userData.baseZ as number;
       const rel = ((base - this.camZ - 6) % span + span) % span;
       o.position.z = this.camZ + 6 - span + rel;
+      // 통째로 안개 끝 너머인 블록은 바탕색과 똑같아 보이므로 그리지 않는다
+      const bb = o.userData.bounds as THREE.Box3 | undefined;
+      if (!bb) continue;
+      const near = ((tmpV.x > 0 ? bb.min.x : bb.max.x) - eye.x) * tmpV.x + ((tmpV.y > 0 ? bb.min.y : bb.max.y) - eye.y) * tmpV.y + ((tmpV.z > 0 ? bb.min.z : bb.max.z) + o.position.z - eye.z) * tmpV.z;
+      o.visible = near < this.fogObj.far;
     }
     for (const o of this.swayers) o.rotation.z = Math.sin(this.time * 1.3 + (o.userData.sway as number)) * 0.06;
     this.updateMotes(dt);
