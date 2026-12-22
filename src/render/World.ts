@@ -870,7 +870,7 @@ export class World {
         });
     }
     this.bloomOn = g.bloom;
-    this.saver = g.saver;
+    this.saver = g.motion === "saver";
     if (g.bloom) this.ensureBloom();
     // 설정에서 바꾸면 쉬던 그림자·빛 번짐도 다시 켜 본다(여전히 느리면 곧 다시 쉰다)
     this.qualityDone = false;
@@ -2018,7 +2018,7 @@ export class World {
   private ratio = 1;
   private frameTimes = new Float32Array(QUALITY_WINDOW);
   private frameN = -QUALITY_SKIP;
-  /** 절전 모드: 해상도를 1배까지만 쓴다(그리는 횟수는 main이 30장으로 줄인다) */
+  /** 절전: 해상도를 1배까지만 쓴다(그리는 횟수는 main이 줄인다) */
   private saver = false;
   private ratioFor(q: number) {
     return Math.min(this.dpr, QUALITY_RATIO[q], this.saver ? 1 : Infinity);

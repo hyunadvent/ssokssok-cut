@@ -4,7 +4,7 @@ import { REBIRTH_TALK_SEC, setLineSpacing } from "./render/World";
 import { Game, type GameEvent, type Side } from "./game/Game";
 import { TUNING } from "./config/tuning";
 import { World } from "./render/World";
-import { graphics } from "./render/graphics";
+import { MOTION_FPS, graphics } from "./render/graphics";
 import { Ui } from "./ui/Ui";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfile, profile, themeOrder } from "./state/profile";
 import { act, initSync, onSynced } from "./state/sync";
@@ -1390,17 +1390,18 @@ let frameDue = 0;
 let needRender = true;
 let shownScreen: Screen = screen;
 let screenSince = 0;
-const FRAME_MS = 1000 / 60;
+/** 움직임이 적은 화면에서 한 장을 그리는 간격(초당 30장) */
+const CALM_MS = 1000 / 30;
 /** 이만큼(ms) 일찍 온 화면 갱신은 제때 온 것으로 본다 */
 const FRAME_SLACK = 4;
-/** 게임 중에는 초당 60장, 움직임이 적은 처음·결과 화면, 게임 오버 팝업(연출이 끝난 뒤), 특전 고르기는 30장. 절전 모드는 늘 30장 */
+/** 게임 중에는 그래픽 설정(화면 움직임)에서 고른 횟수까지, 움직임이 적은 처음·결과 화면, 게임 오버 팝업(연출이 끝난 뒤), 특전 고르기는 30장 */
 function frameStep(now: number): number {
   if (shownScreen !== screen) {
     shownScreen = screen;
     screenSince = now;
   }
-  const calm = screen === "title" || screen === "result" || (screen === "over" && now - screenSince > 2500) || (screen === "play" && !!game.perkOffer) || graphics().saver;
-  return calm ? FRAME_MS * 2 : FRAME_MS;
+  const calm = screen === "title" || screen === "result" || (screen === "over" && now - screenSince > 2500) || (screen === "play" && !!game.perkOffer);
+  return calm ? CALM_MS : 1000 / MOTION_FPS[graphics().motion];
 }
 function frame(now: number) {
   const step = frameStep(now);
@@ -1486,7 +1487,7 @@ function frame(now: number) {
     world.render();
   }
   // 화질은 실제로 플레이하는 동안의 속도로만 조절한다(30장으로 도는 화면을 느린 것으로 보지 않게)
-  if (!paused && step === FRAME_MS && screen === "play" && (game.phase === "playing" || game.phase === "rush")) world.adaptQuality(raw);
+  if (!paused && step < CALM_MS - 1 && screen === "play" && (game.phase === "playing" || game.phase === "rush")) world.adaptQuality(raw);
   if (perfHook) perfHook(raw, world.renderer.info.render.calls);
   if (followBubble) {
     if (followBubble.el.isConnected) {

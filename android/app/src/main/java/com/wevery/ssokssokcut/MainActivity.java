@@ -12,9 +12,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PlayGamesPlugin.class);
         registerPlugin(PlayBillingPlugin.class);
         super.onCreate(savedInstanceState);
-        // 게임은 60fps로 그린다. 120Hz 화면을 계속 켜 두면 배터리와 발열만 늘어 60Hz를 요청한다
+        // 게임은 초당 90장까지만 그린다(그래픽 설정의 부드러운 화면). 120Hz 화면을 계속 켜 두면 배터리와 발열만 늘어 90Hz를 요청한다
         WindowManager.LayoutParams attrs = getWindow().getAttributes();
-        attrs.preferredRefreshRate = 60f;
+        attrs.preferredRefreshRate = 90f;
         getWindow().setAttributes(attrs);
     }
 }

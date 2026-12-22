@@ -3,7 +3,7 @@ import chevronRight from "../assets/icons/chevron-right.svg?raw";
 import chevronDown from "../assets/icons/chevron-down.svg?raw";
 import helpIcon from "../assets/icons/help.svg?raw";
 import settingsIcon from "../assets/icons/settings.svg?raw";
-import { graphics, setGraphics, type GraphicsSettings } from "../render/graphics";
+import { graphics, setGraphics, type Motion } from "../render/graphics";
 import shoveIcon from "../assets/icons/skill-shove.svg?raw";
 import slideIcon from "../assets/icons/center-slide.svg?raw";
 import flingIcon from "../assets/icons/center-fling.svg?raw";
@@ -1388,18 +1388,29 @@ ${view === "goals" ? `
     this.root.append(el);
   }
 
-  /** 그래픽 설정: 그림자·빛 번짐(기본 켜짐)·절전 모드(기본 꺼짐). 바로 적용되고 기기에 저장된다 */
+  /** 그래픽 설정: 화면 움직임(기본 부드러운 화면)·그림자·빛 번짐(기본 켜짐). 바로 적용되고 기기에 저장된다 */
   gfxSheet() {
-    const rows: { key: keyof GraphicsSettings; name: string; desc: string }[] = [
+    const rows: { key: "shadow" | "bloom"; name: string; desc: string }[] = [
       { key: "shadow", name: "그림자", desc: "사람 발밑에 그림자를 그려요" },
       { key: "bloom", name: "빛 번짐", desc: "조명과 불빛이 은은하게 번져요" },
-      { key: "saver", name: "절전 모드", desc: "덜 부드럽지만 덜 뜨거워요" },
+    ];
+    const motions: { id: Motion; name: string; desc: string }[] = [
+      { id: "smooth", name: "부드러운 화면", desc: "움직임이 가장 부드러워요" },
+      { id: "normal", name: "기본 화면", desc: "배터리를 조금 덜 써요" },
+      { id: "saver", name: "절전", desc: "덜 부드럽지만 덜 뜨거워요" },
     ];
     const el = h(`
       <div class="sheet-wrap">
         <div class="sheet" role="dialog" aria-labelledby="gfx-title">
           <h2 class="rules-title" id="gfx-title">그래픽 설정</h2>
           <div class="gfx-list">
+            <div class="gfx-motion">
+              <span class="gfx-name" id="gfx-motion-name">화면 움직임</span>
+              <div class="gfx-seg" role="radiogroup" aria-labelledby="gfx-motion-name">
+                ${motions.map((m) => `<button role="radio" data-motion="${m.id}">${m.name}</button>`).join("")}
+              </div>
+              <span class="gfx-desc" aria-live="polite"></span>
+            </div>
             ${rows
               .map(
                 (r) => `<button class="gfx-row" role="switch" data-key="${r.key}">
@@ -1409,22 +1420,34 @@ ${view === "goals" ? `
               )
               .join("")}
           </div>
-          <p class="gfx-note">휴대폰이 뜨거우면 절전 모드를 켜 보세요</p>
+          <p class="gfx-note">휴대폰이 뜨거우면 절전을 골라 보세요</p>
           <button class="btn secondary" data-close>닫기</button>
         </div>
       </div>`);
     const draw = () => {
       const g = graphics();
+      el.querySelectorAll<HTMLButtonElement>("[data-motion]").forEach((b) => {
+        const on = b.dataset.motion === g.motion;
+        b.setAttribute("aria-checked", String(on));
+        b.classList.toggle("on", on);
+      });
+      el.querySelector(".gfx-motion .gfx-desc")!.textContent = motions.find((m) => m.id === g.motion)!.desc;
       el.querySelectorAll<HTMLButtonElement>(".gfx-row").forEach((b) => {
-        const on = g[b.dataset.key as keyof GraphicsSettings];
+        const on = g[b.dataset.key as "shadow" | "bloom"];
         b.setAttribute("aria-checked", String(on));
         b.classList.toggle("on", on);
       });
     };
     el.querySelectorAll<HTMLButtonElement>(".gfx-row").forEach((b) =>
       b.addEventListener("click", () => {
-        const k = b.dataset.key as keyof GraphicsSettings;
+        const k = b.dataset.key as "shadow" | "bloom";
         setGraphics({ [k]: !graphics()[k] });
+        draw();
+      }),
+    );
+    el.querySelectorAll<HTMLButtonElement>("[data-motion]").forEach((b) =>
+      b.addEventListener("click", () => {
+        setGraphics({ motion: b.dataset.motion as Motion });
         draw();
       }),
     );
