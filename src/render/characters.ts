@@ -94,8 +94,8 @@ const PHONE_GLOW = (() => {
   c.width = c.height = 64;
   const x = c.getContext("2d")!;
   const g = x.createRadialGradient(32, 32, 0, 32, 32, 31);
-  g.addColorStop(0, "rgba(200,245,255,0.55)");
-  g.addColorStop(0.4, "rgba(140,225,255,0.22)");
+  g.addColorStop(0, "rgba(220,250,255,0.85)");
+  g.addColorStop(0.35, "rgba(150,230,255,0.38)");
   g.addColorStop(1, "rgba(140,225,255,0)");
   x.fillStyle = g;
   x.fillRect(0, 0, 64, 64);
@@ -739,6 +739,8 @@ export interface CharacterRig {
   dokkaebi?: boolean;
   /** 검은 정장 요원(3스테이지 우주선 줄): 선글라스를 늘 쓰고 있다 */
   agent?: boolean;
+  /** 캡·비니처럼 얼굴 위를 덮는 모자를 썼다(옆을 볼 때 턱을 끝까지 들어 얼굴이 보이게 한다) */
+  hat?: boolean;
   state: { blinkT: number; blink: number; expr: Expression; exprT: number; seed: number; rest: number; eyeY: number };
   /** 황금왕 왕관 별빛(시간: sparkT) */
   sparkles?: THREE.Sprite[];
@@ -1807,7 +1809,7 @@ function kitDefs(s: Shape): PartDef[] {
   }
   if (!player && !soul && !dk) {
     // 휴대폰 본체·외곽선·화면(폰을 보는 사람만 펼친다)
-    add(B.phone, SET.phone, () => [toChunk("dark", [G.phone]), ...(curLod < 2 ? [toChunk("line", [lineGeo(G_LODS[0].phone, 1.5, 0.8)])] : [])]);
+    add(B.phone, SET.phone, () => [toChunk("dark", [G.phone]), ...(curLod < 2 ? [toChunk("line", [lineGeo(G_LODS[0].phone, 1.7, 0.8)])] : [])]);
     add(B.phone, SET.screen, () => [toChunk("lamp", [G.screenBox])]);
   }
   if (dk) {
@@ -2016,15 +2018,16 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   const phone = new THREE.Mesh(G.phone, toon(0x23232e));
   phone.position.set(0, -0.25, -0.03);
   phone.rotation.x = -0.25;
-  phone.scale.setScalar(1.5);
-  const phoneLine = new THREE.Mesh(lineGeo(G.phone, 1.5, 0.8), outline);
+  phone.scale.setScalar(1.7);
+  const phoneLine = new THREE.Mesh(lineGeo(G.phone, 1.7, 0.8), outline);
   phone.add(phoneLine);
   // 화면은 본체를 앞뒤로 뚫고 나온 얇은 판 하나(양면): 뒤에서 보는 카메라에도, 들여다보는 얼굴 쪽에도 밝게 보인다
   const screen = new THREE.Mesh(G.screenBox, SCREEN_MAT);
   phone.add(screen);
   const glow = new THREE.Sprite(PHONE_GLOW);
   glow.position.set(0, 0, 0.03);
-  glow.scale.setScalar(0.16);
+  // 화면 불빛을 크게 번지게 해 모자 쓴 사람도 "폰을 본다"가 한눈에 보이게 한다(머리 옆까지 밝아진다)
+  glow.scale.setScalar(0.4);
   glow.renderOrder = 5;
   phone.add(glow);
   phone.visible = false;
@@ -2107,7 +2110,8 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     lampTop.scale.setScalar(0.85);
     body.add(lampTop);
     const lampHand = new THREE.Object3D();
-    lampHand.position.set(0, -0.21, -0.03);
+    // 손끝에 매달아 팔 밖으로 내민다: 팔을 벌리면 머리 옆으로 나와 뒤에서 보는 카메라에도 불빛이 보인다
+    lampHand.position.set(0, -0.34, -0.03);
     lampHand.scale.setScalar(0.85);
     armR.add(lampHand);
     extraBones.push(lampTop, lampHand);
@@ -2195,6 +2199,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     sparkles,
   };
   rig.soul = soulParts;
+  if (style === "cap" || style === "beanie") rig.hat = true;
   if (dk) rig.dokkaebi = true;
   if (ag) {
     rig.agent = true;

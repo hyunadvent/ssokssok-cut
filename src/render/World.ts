@@ -159,6 +159,8 @@ const HEAD_TURN = Math.PI * 0.52; // 몸을 BODY_TURN만큼 같이 돌리므로 
 const BODY_TURN = 0.55;
 /** 옆을 볼 때 턱을 드는 최대 각도(사람마다 0~이 값 사이) */
 const CHIN_UP = 0.3;
+/** 폰·호롱불을 든 오른팔을 바깥으로 벌리는 각도(라디안). 손에 든 것이 머리 옆으로 나와 뒤에서 보인다 */
+const PHONE_ARM_OUT = 1.05;
 /** 사람 id로 정해지는 0..1 값(같은 사람은 늘 같은 정도로 든다) */
 const chinRand = (id: number) => {
   const x = Math.sin(id * 12.9898 + 78.233) * 43758.5453;
@@ -743,16 +745,21 @@ export class World {
   static readonly GLOW_GAPS = 6;
   private glowCount = 0;
   private glowGapIds = new Set<number>();
-  private glowRigs = new Set<CharacterRig>();
-  private static readonly GLOW_MAT = (() => {
-    const m = new THREE.MeshBasicMaterial({ color: 0x22e55e, side: THREE.BackSide });
+  /** 빛나는 판정자와 그 외곽선 재질(바닥 틈 색과 맞춘다: 폰을 보면 초록, 아니면 파랑) */
+  private glowRigs = new Map<CharacterRig, THREE.Material>();
+  private static glowMat(color: number) {
+    const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });
     // 외곽선을 법선 방향으로 더 밀어 두껍게 그린다(평소 외곽선은 가늘어 빛이 잘 안 보인다)
     m.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n  transformed += normal * 0.035;");
     };
     m.customProgramCacheKey = () => "glow-outline";
     return m;
-  })();
+  }
+  /** 초록 틈(폰을 보는 판정자): 양쪽 다 안전 */
+  private static readonly GLOW_SAFE = World.glowMat(0x22e55e);
+  /** 보통 틈: 바닥 파란 틈과 같은 색. 옆을 보는 판정자가 초록으로 빛나 "안전"으로 읽히지 않게 한다 */
+  private static readonly GLOW_GAP = World.glowMat(0x1fa8ff);
   private hintsOn = true;
   private hemi = new THREE.HemisphereLight(0xfff6ee, 0xc7b3c9, 1.55);
   private sun = new THREE.DirectionalLight(0xfff0dc, 1.55);
@@ -1185,8 +1192,9 @@ export class World {
     this.guideIds.clear();
   }
 
-  /** 외곽선 재질을 초록 빛으로 바꾸거나 되돌린다(원래 재질은 메시마다 기억해 둔다) */
-  private setGlow(rig: CharacterRig, on: boolean) {
+  /** 외곽선 재질을 빛 재질로 바꾸거나(mat) 되돌린다(null). 원래 재질은 메시마다 기억해 둔다 */
+  private setGlow(rig: CharacterRig, mat: THREE.Material | null) {
+    const on = !!mat;
     let lines = rig.root.userData.glowLines as { m: THREE.Mesh; orig: THREE.Material }[] | undefined;
     if (!lines) {
       if (!on) return;
@@ -1198,25 +1206,29 @@ export class World {
       });
       rig.root.userData.glowLines = lines;
     }
-    for (const l of lines) l.m.material = on ? World.GLOW_MAT : l.orig;
+    for (const l of lines) l.m.material = mat ?? l.orig;
   }
 
-  /** 처음 여섯 틈의 틈 뒷사람 외곽선을 초록으로 맥동시킨다 */
+  /** 처음 여섯 틈의 틈 뒷사람 외곽선을 맥동시킨다. 색은 바닥 틈과 같다(폰을 보면 초록, 옆을 보면 파랑) */
   private syncGlow() {
     const g = this.game;
-    const want = new Set<CharacterRig>();
+    const want = new Map<CharacterRig, THREE.Material>();
     if (g && g.phase === "playing" && !this.caughtSide) {
       for (const gap of g.gaps) {
         if (!this.glowGapIds.has(gap.id) || gap.slot <= g.playerSlot) continue;
         const judge = g.persons.get(gap.slot - 1);
         const v = judge ? this.views.get(judge.id) : undefined;
-        if (v) want.add(v.rig);
+        if (v && judge) want.set(v.rig, judge.gaze === "phone" ? World.GLOW_SAFE : World.GLOW_GAP);
       }
     }
-    for (const r of this.glowRigs) if (!want.has(r)) this.setGlow(r, false);
-    for (const r of want) if (!this.glowRigs.has(r)) this.setGlow(r, true);
+    for (const r of this.glowRigs.keys()) if (!want.has(r)) this.setGlow(r, null);
+    for (const [r, m] of want) if (this.glowRigs.get(r) !== m) this.setGlow(r, m);
     this.glowRigs = want;
-    if (want.size) World.GLOW_MAT.color.setHSL(0.38, 0.85, 0.5 + 0.18 * Math.sin(this.time * 7));
+    if (want.size) {
+      const pulse = Math.sin(this.time * 7);
+      (World.GLOW_SAFE as THREE.MeshBasicMaterial).color.setHSL(0.38, 0.85, 0.5 + 0.18 * pulse);
+      (World.GLOW_GAP as THREE.MeshBasicMaterial).color.setHSL(0.56, 1, 0.55 + 0.15 * pulse);
+    }
   }
 
   private dropHint(id: number, sp: THREE.Sprite) {
@@ -1416,7 +1428,7 @@ export class World {
     this.hintGapIds.clear();
     this.guideIds.clear();
     this.hintCount = 0;
-    for (const r of this.glowRigs) this.setGlow(r, false);
+    for (const r of this.glowRigs.keys()) this.setGlow(r, null);
     this.glowRigs.clear();
     this.glowGapIds.clear();
     this.glowCount = 0;
@@ -2665,11 +2677,12 @@ export class World {
       return;
     }
     if (per.gaze === "phone" && rig.soul) {
-      // 저승 초록 틈: 호롱불을 오른손에 내려 들고 고개를 숙여 불빛을 멍하니 들여다본다(폰 자세와 같은 자리라 뒤에서도 불빛이 보인다)
+      // 저승 초록 틈: 호롱불을 오른손에 내려 들고 고개를 숙여 불빛을 멍하니 들여다본다
+      // 폰 자세처럼 팔을 바깥으로 벌려 호롱불이 머리 옆으로 나온다(머리 아래에 두면 뒤에서 머리에 가려 안 보인다)
       pitch = 0.5;
       yaw = -0.5;
       const sway = Math.sin(v.bob * 1.7 + per.id) * 0.05;
-      rig.armR.rotation.set(1.62 + sway, 0, 0.6);
+      rig.armR.rotation.set(1.62 + sway, 0, PHONE_ARM_OUT);
       rig.armL.rotation.set(1.4, 0, 0.92);
       // 등은 늘 아래로 매달린다(팔이 든 만큼 되돌린다)
       rig.soul.lampHand.rotation.set(-rig.armR.rotation.x, 0, -rig.armR.rotation.z + sway * 2);
@@ -2680,7 +2693,8 @@ export class World {
       pitch = 0.55;
       yaw = -0.55;
       const scroll = Math.max(0, Math.sin(v.bob * 3.1 + per.id)) ** 6 * 0.12;
-      rig.armR.rotation.set(1.85 + scroll, 0, 0.62);
+      // 팔을 바깥으로 크게 벌려 폰이 머리 실루엣 밖(오른쪽 옆)에 나오게 한다. 모자를 써도 화면이 가리지 않는다
+      rig.armR.rotation.set(1.85 + scroll, 0, PHONE_ARM_OUT);
       rig.armL.rotation.set(1.55, 0, 0.95); // 왼손도 폰 쪽으로 뻗어 두 손으로 든다
       tilt = Math.sin(v.bob * 1.3 + per.id) * 0.04;
     } else {
@@ -2690,7 +2704,8 @@ export class World {
         yaw = per.gaze === "left" ? HEAD_TURN : -HEAD_TURN;
         // 옆을 볼 때 턱을 살짝 들어, 위에서 내려다보는 카메라에 얼굴이 더 넓게 보이게 한다
         // 턱을 드는 정도는 사람마다 다르다: 0(오늘 처음, 들지 않음) ~ 0.3(지금 기본값). 회전 순서가 YXZ라 + 가 턱을 드는 쪽
-        pitch = CHIN_UP * chinRand(per.id);
+        // 모자(캡·비니)는 챙·접힌 단이 얼굴을 덮어서, 늘 끝까지 들어 눈·볼이 보이게 한다
+        pitch = CHIN_UP * (rig.hat ? 1 : chinRand(per.id));
       }
       if (per.nextGaze) {
         // 예고 동작: 고개를 새 방향으로 살짝 돌리며 머리를 떤다
@@ -3000,7 +3015,7 @@ export class World {
     this.hintGapIds.clear();
     this.guideIds.clear();
     this.hintCount = 0;
-    for (const r of this.glowRigs) this.setGlow(r, false);
+    for (const r of this.glowRigs.keys()) this.setGlow(r, null);
     this.glowRigs.clear();
     this.glowGapIds.clear();
     this.glowCount = 0;
