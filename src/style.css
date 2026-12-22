@@ -2578,7 +2578,7 @@ body {
 }
 
 .ret-chip.on[data-streak] .ret-ic {
-  animation: retFlame 1.6s ease-in-out infinite;
+  animation: retFlame 1.6s ease-in-out 5;
 }
 
 .ret-chip svg {
@@ -2884,7 +2884,7 @@ body {
   border-radius: 50%;
   background: #fff;
   font-size: 26px;
-  animation: retFlame 1.8s ease-in-out infinite;
+  animation: retFlame 1.8s ease-in-out 5;
 }
 
 .streak-title {

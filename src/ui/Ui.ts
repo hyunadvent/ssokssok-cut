@@ -1388,11 +1388,12 @@ ${view === "goals" ? `
     this.root.append(el);
   }
 
-  /** 그래픽 설정: 그림자·빛 번짐 켜고 끄기(기본 켜짐). 바로 적용되고 기기에 저장된다 */
+  /** 그래픽 설정: 그림자·빛 번짐(기본 켜짐)·절전 모드(기본 꺼짐). 바로 적용되고 기기에 저장된다 */
   gfxSheet() {
     const rows: { key: keyof GraphicsSettings; name: string; desc: string }[] = [
       { key: "shadow", name: "그림자", desc: "사람 발밑에 그림자를 그려요" },
       { key: "bloom", name: "빛 번짐", desc: "조명과 불빛이 은은하게 번져요" },
+      { key: "saver", name: "절전 모드", desc: "덜 부드럽지만 덜 뜨거워요" },
     ];
     const el = h(`
       <div class="sheet-wrap">
@@ -1408,7 +1409,7 @@ ${view === "goals" ? `
               )
               .join("")}
           </div>
-          <p class="gfx-note">휴대폰이 뜨겁거나 화면이 끊기면 꺼 보세요</p>
+          <p class="gfx-note">휴대폰이 뜨거우면 절전 모드를 켜 보세요</p>
           <button class="btn secondary" data-close>닫기</button>
         </div>
       </div>`);

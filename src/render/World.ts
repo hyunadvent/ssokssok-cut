@@ -2,10 +2,7 @@ import * as THREE from "three";
 import type { Game, GameEvent, Person, Side, TimeOfDay } from "../game/Game";
 import { isEscapeTheme, isUnderworldTheme, type Theme } from "../game/themes";
 import { TUNING } from "../config/tuning";
-import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { Bloom } from "./bloom";
 import { graphics, onGraphics, type GraphicsSettings } from "./graphics";
 import { ARM_REST, LAMP_CENTER, PLAYER_SKINS, buildCharacter, disposeRig, makeBlobs, npcKits, setExpression, setLod, tickRig, toon, trimParts, type CharacterRig, type KitMode, type Lod } from "./characters";
 import { buildMeteor, buildNewsTV, buildYeomra } from "./escapeProps";
@@ -843,8 +840,7 @@ export class World {
 
   private warmSun: THREE.DirectionalLight | null = null;
   /** 빛 번짐(블룸) 후처리. 켤 때 처음 만든다 */
-  private composer: EffectComposer | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
+  private bloom: Bloom | null = null;
   private bloomOn = false;
   private bloomScene = false;
   /** 동적 해상도를 바닥까지 내려도 느리면 이번 실행 동안 빛 번짐을 쉰다(설정값은 그대로) */
@@ -874,45 +870,31 @@ export class World {
         });
     }
     this.bloomOn = g.bloom;
-    if (g.bloom) this.ensureComposer();
+    this.saver = g.saver;
+    if (g.bloom) this.ensureBloom();
     // 설정에서 바꾸면 쉬던 그림자·빛 번짐도 다시 켜 본다(여전히 느리면 곧 다시 쉰다)
     this.qualityDone = false;
     this.slowFrom = 0;
-    if (this.quality > 2) this.setQuality(2);
+    this.setQuality(Math.min(this.quality, 2));
   }
 
-  private ensureComposer() {
-    if (this.composer) return;
+  private ensureBloom() {
+    if (this.bloom) return;
     const r = this.renderer;
-    const size = r.getSize(new THREE.Vector2());
-    // 안티앨리어싱을 유지하려고 다중 표본 렌더 타깃에 그린다. 밝은 부분이 1을 넘어도 잘리지 않게 반정밀 부동소수
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 });
-    const c = new EffectComposer(r, rt);
-    c.addPass(new RenderPass(this.scene, this.camera));
     // 가로등·호롱불·네온·반짝이처럼 흰색을 넘게 밝은 것(빛 스프라이트가 겹친 곳·발광체)만 은은하게 번진다.
     // 낮의 밝은 바닥·벽은 문턱(1.0) 아래라 번지지 않는다
-    const bp = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.55, 0.6, 1.0);
-    c.addPass(bp);
-    c.addPass(new OutputPass());
-    this.composer = c;
-    this.bloomPass = bp;
-    this.syncComposer();
+    this.bloom = new Bloom(r, this.scene, this.camera, 0.55, 0.6, 1.0);
+    this.syncBloom();
     // 번짐 단계 셰이더(밝은 부분 고르기·흐리기·합치기)를 지금 한 번 그려 만들어 둔다. 처음 밤 장면에 들어설 때 멈추지 않게
     const au = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
-    c.render();
+    this.bloom.render();
     r.shadowMap.autoUpdate = au;
   }
 
-  private syncComposer() {
-    const c = this.composer;
-    if (!c) return;
-    const size = this.renderer.getSize(new THREE.Vector2());
-    c.setPixelRatio(this.renderer.getPixelRatio());
-    c.setSize(size.x, size.y);
-    // 번짐은 화면의 1/4 해상도로만 계산한다(UnrealBloomPass가 다시 절반으로 줄인다)
-    const pr = this.renderer.getPixelRatio();
-    this.bloomPass?.setSize(Math.round((size.x * pr) / 2), Math.round((size.y * pr) / 2));
+  private syncBloom() {
+    const c = this.renderer.domElement;
+    this.bloom?.setSize(c.width, c.height);
   }
 
   /** 그림자 상자를 카메라가 보는 줄 쪽으로 옮긴다(빛 방향은 그대로라 명암은 바뀌지 않는다) */
@@ -1838,10 +1820,10 @@ export class World {
       const jobs = [this.renderer.compileAsync(this.warmScene, this.camera)];
       // 빛 번짐 장면은 렌더 타깃에 그려 셰이더가 따로 하나씩 더 생긴다(톤 매핑·색 공간이 달라서).
       // 다음 장면이 그렇다면 새 배경과 지금 줄 선 사람·효과까지 그 셰이더도 미리 만든다
-      if (w.bloom && this.bloomOn && this.composer) {
+      if (w.bloom && this.bloomOn && this.bloom) {
         const r = this.renderer;
         const prev = r.getRenderTarget();
-        r.setRenderTarget(this.composer.readBuffer);
+        r.setRenderTarget(this.bloom.target);
         jobs.push(r.compileAsync(this.warmScene, this.camera), r.compileAsync(this.scene, this.camera));
         r.setRenderTarget(prev);
       }
@@ -2036,8 +2018,10 @@ export class World {
   private ratio = 1;
   private frameTimes = new Float32Array(QUALITY_WINDOW);
   private frameN = -QUALITY_SKIP;
+  /** 절전 모드: 해상도를 1배까지만 쓴다(그리는 횟수는 main이 30장으로 줄인다) */
+  private saver = false;
   private ratioFor(q: number) {
-    return Math.min(this.dpr, QUALITY_RATIO[q]);
+    return Math.min(this.dpr, QUALITY_RATIO[q], this.saver ? 1 : Infinity);
   }
   adaptQuality(frameMs: number) {
     if (frameMs > 100 || this.qualityDone) return; // 탭 전환·멈춤은 셈에서 뺀다
@@ -2090,12 +2074,12 @@ export class World {
     if (ratio === this.ratio) return;
     this.ratio = ratio;
     this.renderer.setPixelRatio(ratio); // 캔버스 크기도 함께 바뀐다
-    this.syncComposer();
+    this.syncBloom();
   }
 
   resize(w: number, h: number) {
     this.renderer.setSize(w, h, false);
-    this.syncComposer();
+    this.syncBloom();
     this.camera.aspect = w / h;
     // 세로 화면 기준. 가로가 넓으면 시야각을 줄인다.
     this.camera.fov = w / h > 0.75 ? this.cam.fov * 0.82 : this.cam.fov;
@@ -3892,7 +3876,7 @@ export class World {
     this.syncLampGlow();
     this.scene.matrixWorldAutoUpdate = false;
     if (!this.shadowRest && this.shadowTick++ % 2 === 0) this.renderer.shadowMap.needsUpdate = true;
-    if (this.bloomOn && this.bloomScene && !this.bloomRest && this.composer) this.composer.render();
+    if (this.bloomOn && this.bloomScene && !this.bloomRest && this.bloom) this.bloom.render();
     else this.renderer.render(this.scene, this.camera);
     this.scene.matrixWorldAutoUpdate = true;
   }
