@@ -2298,8 +2298,9 @@ export class World {
     if (flyF > 0) this.camZ = this.pz + (this.fly!.startZ - this.pz) * flyF;
     // 유모차 연출: 옆길이 보이게 카메라를 살짝 뒤로 당긴다
     this.stxPull += ((this.stroller && this.stroller.t < 2 ? 1 : 0) - this.stxPull) * Math.min(1, dt * 3);
-    // 염라대왕 앞·속보 장면: 카메라를 뒤로 빼고 위를 올려다봐 큰 모습이 화면에 들어오게 한다
-    const yTarget = this.rebirthT >= 0 ? 1 : this.yeomra && g.stage.id === "underworld" ? 0.85 * this.yeomra.rise + 0.15 * Math.max(0, 1 - (TUNING.stageLength - g.stageCount) / 6) : this.newsWatch ? 0.95 : 0;
+    // 환생·속보 장면: 카메라를 뒤로 빼고 위를 올려다봐 큰 모습이 화면에 들어오게 한다.
+    // 염라대왕이 보여도 줄을 다 새치기하기 전에는 구도를 바꾸지 않는다(플레이 중에 화면이 멀어지면 헷갈린다)
+    const yTarget = this.rebirthT >= 0 ? 1 : this.newsWatch ? 0.95 : 0;
     this.yPull += (yTarget - this.yPull) * Math.min(1, dt * 2.5);
     const camY = this.cam.y + this.stxPull * 1.1 + this.yPull * 0.6 + flyF * FLY_CAM_UP;
     const lookAhead = this.cam.ahead;
