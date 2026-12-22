@@ -5,7 +5,7 @@ import type { Rng } from "./rng";
  * 줄 특전: 줄에 도착할 때마다 2장 중 하나를 골라 이번 판 동안 갖는다.
  * 같은 특전을 다시 고르면 단계가 오른다(최대 단계까지). 효과 크기는 tuning.json의 perks.
  */
-export type PerkId = "calm" | "eagle" | "stamina" | "lucky" | "golden" | "combo" | "patience" | "phone" | "spare" | "mist";
+export type PerkId = "calm" | "eagle" | "stamina" | "lucky" | "golden" | "combo" | "patience" | "phone" | "spare" | "mist" | "dodge" | "magnet" | "breath" | "guard";
 
 export interface PerkDef {
   id: PerkId;
@@ -26,11 +26,19 @@ export const PERKS: PerkDef[] = [
   { id: "lucky", icon: "🌈", name: "무지개 행운", get desc() { return `무지개 티켓이 ${Math.round(v("lucky") * 100)}%p 더 자주`; }, tint: "#e6dcff" },
   { id: "golden", icon: "🎫", name: "황금 냄새", get desc() { return `황금 티켓이 ${v("golden")}명 빨리 와요`; }, tint: "#fff0a8" },
   { id: "combo", icon: "⚡", name: "콤보 달인", get desc() { return `Perfect ${perfectRushNeed(TUNING.comboRushStreak, 1)}연속이면 질주`; }, tint: "#fff3c4" },
+  // 느긋한 줄은 카드에 더 나오지 않는다(RETIRED_PERKS). 예전 번들이 보낸 판을 알아보려고 남긴다
   { id: "patience", icon: "⏳", name: "느긋한 줄", get desc() { return `틈이 ${v("patience")}초 늦게 닫혀요`; }, tint: "#d4ecff" },
   { id: "phone", icon: "📱", name: "폰 삼매경", get desc() { return `폰 보는 사람이 ${Math.round(v("phone") * 100)}%p 늘어요`; }, tint: "#d9f3f0" },
   { id: "spare", icon: "💕", name: "비상 애교", get desc() { return "한 번 들켜도 봐줘요"; }, tint: "#ffdcec" },
   { id: "mist", icon: "🌫️", name: "저승 안개", get desc() { return "안개가 짙어 영혼들이 고개를 덜 돌려요"; }, tint: "#e3e0f5" },
+  { id: "dodge", icon: "🙈", name: "모르쇠", get desc() { return "눈치 바가 가득 차도 한 번 비워요"; }, tint: "#f3dcc4" },
+  { id: "magnet", icon: "🧲", name: "티켓 자석", get desc() { return "무지개 티켓이 어느 쪽이든 끌려와요"; }, tint: "#ffd9e0" },
+  { id: "breath", icon: "🌬️", name: "숨 고르기", get desc() { return `Perfect 뒤 눈치 바가 ${v("breath")}초 쉬어요`; }, tint: "#d6f0ff" },
+  { id: "guard", icon: "🧿", name: "액막이 부적", get desc() { return `방해꾼이 ${Math.round(v("guard") * 100)}% 덜 나와요`; }, tint: "#cfe0ff" },
 ];
+
+/** 카드에서 뺀 특전. 예전 번들의 판에는 들어 있을 수 있어 서버는 스테이지와 상관없이 받는다 */
+export const RETIRED_PERKS: readonly string[] = ["patience"];
 
 export const PERK_IDS = PERKS.map((p) => p.id);
 

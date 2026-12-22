@@ -24,7 +24,7 @@ export interface StageDef {
   rules: StageRules;
 }
 
-const COMMON: PerkId[] = ["calm", "eagle", "stamina", "lucky", "golden", "combo", "patience"];
+const COMMON: PerkId[] = ["calm", "eagle", "stamina", "lucky", "golden", "combo", "dodge", "magnet", "breath", "guard"];
 
 export const STAGES: StageDef[] = [
   {

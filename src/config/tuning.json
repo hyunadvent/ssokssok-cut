@@ -135,8 +135,13 @@
     "patience": { "value": 0.2, "max": 3 },
     "phone": { "value": 0.08, "max": 2 },
     "spare": { "value": 1, "max": 1 },
-    "mist": { "value": 0.15, "max": 3 }
+    "mist": { "value": 0.15, "max": 3 },
+    "dodge": { "value": 1, "max": 1 },
+    "magnet": { "value": 1, "max": 1 },
+    "breath": { "value": 0.1, "max": 2 },
+    "guard": { "value": 0.25, "max": 3 }
   },
+  "$perkNew": "patience(느긋한 줄)는 카드에서 뺐다(예전 번들의 판을 검증하려고 값만 남긴다). dodge(모르쇠): 눈치 바가 가득 차도 한 번 0으로. magnet(티켓 자석): 무지개 티켓을 어느 쪽으로 들어가도 줍는다. breath(숨 고르기): Perfect 뒤 눈치 바가 value초 늦게 차기 시작. guard(액막이 부적): 소매치기·도깨비·요원·새치기 NPC가 나올 확률을 단계마다 value만큼(원래 확률의 비율) 줄인다",
   "$perkCap": "max는 절대 최대 단계(서버 검증). 스테이지마다 stages[id].perkLevelCap까지만 오른다(1스테이지 2, 저승 3)",
   "$perkServer": "서버 검증: 튼튼한 다리 1단계마다 질주 1번에 perkStaminaMaxBlast명, 황금 냄새 1단계마다 줄 1개에 perkGoldenMaxBlast명까지 질주 인원을 더 인정한다",
   "perkStaminaMaxBlast": 12,

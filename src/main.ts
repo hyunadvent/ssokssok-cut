@@ -380,6 +380,12 @@ function onGameEvent(e: GameEvent) {
       track("pardon", { kind: e.kind, count: game.count });
       break;
     }
+    case "nunchiSaved":
+      sfx.aegyo();
+      ui.floatText("🙈 모르쇠!", ps.x, ps.y - 0.12, "perfect");
+      ui.updatePerks(game.perks, game.spentPerks); // 다 쓴 모르쇠는 흐리게 남긴다
+      track("perk_dodge", { count: game.count });
+      break;
     case "skillReady":
       sfx.combo();
       // 어깨빵은 화면을 가려 문구 없이 스킬 버튼이 뜨는 것으로 알린다

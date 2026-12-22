@@ -3,7 +3,7 @@
 import { Game, type Side } from "../../src/game/Game";
 import { abilityOptions } from "../../src/state/abilities";
 import { checkRun, applyOp, defaultProfile, type RunStats } from "../../src/state/model";
-import type { StageId } from "../../src/game/stages";
+import { STAGES, type StageId } from "../../src/game/stages";
 
 export interface SimResult {
   stats: RunStats;
@@ -281,4 +281,87 @@ export function kingRushDurations() {
     (x as unknown as { startRush: (s?: number, k?: string) => void }).startRush(7, "rainbow");
   }
   return out;
+}
+
+/** 새 특전(모르쇠·티켓 자석·숨 고르기·액막이 부적)의 효과를 실제 규칙으로 잰다 */
+export function newPerks() {
+  type Inner = { nunchi: number; persons: Map<number, { gaze: string; phone: boolean; nextGaze: string | null; dokkaebi: boolean }>; gaps: { slot: number; age: number; golden: boolean; rainbow: Side | null; thief: Side | null; kind: string }[]; makePerson(slot: number): { dokkaebi: boolean } };
+  const make = (perks: string[], stage: StageId = "queue", seed = 3) => {
+    const g = new Game({ ...abilityOptions("basic"), seed, stage });
+    g.perks = perks as typeof g.perks;
+    g.start();
+    return { g, i: g as unknown as Inner };
+  };
+  /** 앞에 폰 보는 사람 틈이 생길 때까지 돌린 뒤 그 틈으로 들어간다 */
+  const cut = (g: Game, i: Inner, side: Side, rainbow: Side | null = null) => {
+    for (let k = 0; k < 6000; k++) {
+      i.nunchi = 0;
+      g.update(1 / 60);
+      const t = i.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
+      if (!t || k < 40) continue;
+      const j = i.persons.get(t.slot - 1)!;
+      j.phone = true;
+      j.gaze = "phone";
+      j.nextGaze = null;
+      t.golden = false;
+      t.thief = null;
+      t.rainbow = rainbow;
+      const before = g.count;
+      g.tap(side);
+      if (g.count > before) return;
+    }
+  };
+  const fill = (g: Game, i: Inner) => {
+    for (let k = 0; k < 60 * 30 && g.phase === "playing"; k++) {
+      g.update(1 / 60);
+      if (k > 5 && g.spentPerks.length && i.nunchi < 0.05) break;
+    }
+  };
+  const dodgeRun = (perks: string[]) => {
+    const { g, i } = make(perks);
+    cut(g, i, "left");
+    fill(g, i);
+    const first = g.phase as string;
+    const nunchi = i.nunchi;
+    for (let k = 0; k < 60 * 60 && g.phase === "playing"; k++) g.update(1 / 60);
+    return { first, nunchi, second: g.phase as string };
+  };
+  const magnet = (perks: string[]) => {
+    const { g, i } = make(perks);
+    let n = 0;
+    g.on((e) => {
+      if (e.type === "rainbowTicket") n++;
+    });
+    cut(g, i, "left", "right");
+    return n;
+  };
+  /** Perfect로 들어간 뒤 앞에 틈이 있는 채로 바가 0.2까지 차는 데 걸린 시간 */
+  const breath = (n: number) => {
+    const { g, i } = make(Array(n).fill("breath"));
+    cut(g, i, "left");
+    cut(g, i, "left");
+    i.nunchi = 0;
+    let t = 0;
+    for (let k = 0; k < 6000 && i.nunchi < 0.2; k++) {
+      const ahead = i.gaps.some((x) => x.slot > g.playerSlot);
+      const before = i.nunchi;
+      g.update(1 / 60);
+      if (ahead || i.nunchi > before) t += 1 / 60;
+    }
+    return t;
+  };
+  const guard = (n: number) => {
+    const { i } = make(Array(n).fill("guard"), "underworld", 11);
+    let c = 0;
+    for (let k = 0; k < 40000; k++) if (i.makePerson(100000).dokkaebi) c++;
+    return c / 40000;
+  };
+  const d = dodgeRun(["dodge"]);
+  return {
+    pools: STAGES.every((s) => !s.perks.includes("patience") && ["dodge", "magnet", "breath", "guard"].every((p) => (s.perks as string[]).includes(p))),
+    dodge: { ...d, none: dodgeRun([]).first },
+    magnet: { with: magnet(["magnet"]), without: magnet([]) },
+    breath: [0, 1, 2].map(breath),
+    guard: [0, 1, 2, 3].map(guard),
+  };
 }

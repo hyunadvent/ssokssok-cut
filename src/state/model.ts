@@ -1,7 +1,7 @@
 import { titleBonusPct } from "./titles";
 import { THEMES } from "../game/themes";
 import { TUNING } from "../config/tuning";
-import { validPerks, rushAllowance } from "../game/perks";
+import { RETIRED_PERKS, validPerks, rushAllowance } from "../game/perks";
 import { COMMANDO_ID } from "./abilities";
 import { STAGES, type StageId, isStageId, stageDef, nextStage } from "../game/stages";
 import {
@@ -298,7 +298,7 @@ export function checkRun(r: RunStats): string | null {
   if (sc.slice(0, -1).some((v) => v < TUNING.stageLength)) return "stage_not_cleared";
   const path = runStages(r);
   const end = stageDef(path[path.length - 1]);
-  if (perks.some((p) => !(end.perks as string[]).includes(p))) return "bad_stage_perks";
+  if (perks.some((p) => !(end.perks as string[]).includes(p) && !RETIRED_PERKS.includes(p))) return "bad_stage_perks";
   if (r.perfects > normal) return "perfects_over_count";
   if (r.playTime < 1) {
     if (r.count > 3) return "too_fast";

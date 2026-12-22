@@ -362,7 +362,7 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   // 특전 사: 줄마다 특전을 두 번 고른다. 서버는 특전 개수 상한을 줄 수의 2배로 본다(가진 경우만)
   const cf = sim.perkFill("commando");
   check("특전 사: 첫 줄에서 카드가 두 번 뜬다(1/2, 2/2)", cf.offers[0] === 2 && cf.heads[0] === "1/2" && cf.heads[1] === "2/2" && cf.filled[0] === 2, cf);
-  check("특전 사: 1스테이지 특전 16단계가 8번째 줄(640명)에서 다 찬다", cf.filled[6] === 14 && cf.filled[7] === 16 && cf.filled[11] === 16 && cf.offers[8] === 0, cf);
+  check("특전 사: 1스테이지 특전 20단계가 10번째 줄(800명)에서 다 찬다", cf.filled[8] === 18 && cf.filled[9] === 20 && cf.filled[11] === 20 && cf.offers[10] === 0, cf);
   const bf = sim.perkFill("basic");
   check("기본 캐릭터는 줄마다 카드 한 번(12줄에 12개)", bf.offers.every((x) => x === 1) && bf.filled[11] === 12, bf);
   for (const seed of [1, 2, 3]) {
@@ -435,6 +435,17 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("⑨ 줄 수 상한을 넘으면 lines_over_count", r9b.reason === "lines_over_count", r9b);
   const r10 = sim.applyRun({ ...base, score: 300, count: 150, playTime: 120, linesCleared: 1, perks: ["mist"] });
   check("⑩ 1스테이지로 끝난 판에 저승 안개가 있으면 bad_stage_perks", r10.reason === "bad_stage_perks", r10);
+  const rOld = [sim.applyRun({ ...two, perks: ["patience", "patience"] }), sim.applyRun({ ...base, score: 300, count: 150, playTime: 120, linesCleared: 1, perks: ["patience"] })];
+  check("카드에서 뺀 느긋한 줄도 예전 번들의 판이면 인정", rOld.every((r) => r.ok), rOld);
+  const rNew = sim.applyRun({ ...two, perks: ["guard", "guard", "guard"] });
+  check("액막이 부적 3단계 판 인정", rNew.ok, rNew);
+  check("모르쇠 2단계는 bad_perks", sim.applyRun({ ...two, perks: ["dodge", "dodge"] }).reason === "bad_perks");
+  const np = sim.newPerks();
+  check("느긋한 줄은 어느 스테이지 카드에도 나오지 않고 새 특전 4종은 모두 나온다", np.pools, np);
+  check("모르쇠: 눈치 바가 가득 차도 한 번 비우고, 두 번째는 끝난다", np.dodge.first === "playing" && np.dodge.nunchi < 0.1 && np.dodge.second === "over" && np.dodge.none === "over", np.dodge);
+  check("티켓 자석: 반대쪽으로 들어가도 무지개 티켓을 줍는다", np.magnet.with === 1 && np.magnet.without === 0, np.magnet);
+  check("숨 고르기: Perfect 뒤 단계마다 0.1초 늦게 찬다", Math.abs(np.breath[1] - np.breath[0] - 0.1) < 0.03 && Math.abs(np.breath[2] - np.breath[0] - 0.2) < 0.03, np.breath);
+  check("액막이 부적: 단계마다 방해꾼이 25%씩 준다", np.guard.every((v, i) => Math.abs(v / np.guard[0] - (1 - 0.25 * i)) < 0.12), np.guard);
   const r10b = sim.applyRun({ ...two, perks: ["phone"] });
   check("⑩ 저승으로 끝난 판에 폰 삼매경이 있으면 bad_stage_perks", r10b.reason === "bad_stage_perks", r10b);
   // 실제 규칙으로 1스테이지 → 저승을 끝까지 쳐 본다(슬라이드로 귀신 틈 통과)

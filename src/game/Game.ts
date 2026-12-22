@@ -119,6 +119,8 @@ export type GameEvent =
   | { type: "themeChange"; prev: Theme; theme: Theme; next: Theme; time: TimeOfDay; timeChanged: boolean }
   | { type: "revive" }
   /** 애교부리기(아이템) 또는 판다 능력으로 들킨 걸 봐줌: duration초 동안 틈이 모두 닫히고 눈치 바가 멈춘다 */
+  /** 모르쇠 특전: 가득 찬 눈치 바를 한 번 비웠다 */
+  | { type: "nunchiSaved" }
   | { type: "pardon"; kind: PardonKind; side: Side | "center"; by: Person; duration: number }
   /** 스킬 게이지가 다 차서 스킬을 쓸 수 있게 됨 / 쓰지 않고 지나가 사라짐 */
   | { type: "skillReady"; skill: SkillKind }
@@ -271,6 +273,8 @@ export class Game {
   reviveT = 0;
   /** 눈치 바가 오르지 않고 지금 값에서 멈추는 남은 시간(특전을 고른 직후·질주가 끝난 직후) */
   nunchiHoldT = 0;
+  /** 숨 고르기 특전: Perfect 뒤 눈치 바가 쉬는 남은 시간 */
+  private breathT = 0;
   /** 초보 도움으로 되돌아온 뒤 남은 멈춤(초): 새 틈이 열리지 않고, 있던 틈과 첫 새치기 마감도 기다려 준다 */
   oopsHoldT = 0;
 
@@ -446,7 +450,7 @@ export class Game {
     } while (behind && behind.look.hair === look.hair && behind.look.topColor === look.topColor);
     const phone = r.chance(this.dv("phoneRatio") + this.perkValue("phone"));
     // 도깨비는 저승에서만 뽑는다(1스테이지는 난수를 더 뽑지 않아 난수 순서가 그대로다). 둘이 붙어 서지 않는다
-    const dk = this.rules.dokkaebiChance > 0 && r.chance(this.rules.dokkaebiChance) && !behind?.dokkaebi;
+    const dk = this.rules.dokkaebiChance > 0 && r.chance(this.rules.dokkaebiChance * this.badNpcMult) && !behind?.dokkaebi;
     return {
       id: this.nextId++,
       slot,
@@ -576,7 +580,7 @@ export class Game {
     const rainbow: Side | null = !golden && !safe && judge?.phone && this.rng.chance(TUNING.rainbowTicketChance + this.perkValue("lucky")) ? (this.rng.chance(0.5) ? "left" : "right") : null;
     // 소매치기: pickpocketFromCount명 이후, 판정자가 폰을 보는 초록 틈(티켓 없는 틈)에서 pickpocketChance 확률로 한쪽에 기다린다
     const thief: Side | null =
-      !golden && !safe && !rainbow && judge?.phone && this.rules.pickpocket && this.stageCount >= TUNING.pickpocketFromCount && this.rng.chance(TUNING.pickpocketChance) ? (this.rng.chance(0.5) ? "left" : "right") : null;
+      !golden && !safe && !rainbow && judge?.phone && this.rules.pickpocket && this.stageCount >= TUNING.pickpocketFromCount && this.rng.chance(TUNING.pickpocketChance * this.badNpcMult) ? (this.rng.chance(0.5) ? "left" : "right") : null;
     const gap: Gap = { id: this.nextId++, slot: s, age: 0, golden, rainbow, thief, kind, extraLife: 0 };
     this.gaps.push(gap);
     // 틈 뒷사람은 잠깐(기본 1초) 고개를 돌리지 않는다. 그 뒤로는 원래대로 무작위로 돌린다
@@ -708,7 +712,7 @@ export class Game {
     if (this.cutter) return;
     const teach = this.inTutorial && this.dkLessonDone && !this.cutLessonDone;
     if (this.inTutorial && !teach) return;
-    if (!teach && !this.rng.chance(this.rules.cutterChance)) return;
+    if (!teach && !this.rng.chance(this.rules.cutterChance * this.badNpcMult)) return;
     const p = this.playerSlot;
     const side: Side = this.rng.chance(0.5) ? "left" : "right";
     this.shiftRange(p + 1, Number.POSITIVE_INFINITY, 1);
@@ -792,6 +796,7 @@ export class Game {
     this.buffered = null;
     this.playerSlot = target.slot;
     this.nunchi = 0;
+    this.breathT = perfect ? this.perkValue("breath") : 0;
     this.nunchiActive = true;
     this.moveT = TUNING.moveSec;
     this.fillAhead();
@@ -840,6 +845,7 @@ export class Game {
     this.buffered = null;
     this.playerSlot = q;
     this.nunchi = 0;
+    this.breathT = this.perkValue("breath");
     this.nunchiActive = true;
     this.moveT = TUNING.moveSec;
     this.fillAhead();
@@ -992,6 +998,7 @@ export class Game {
     // 고개 돌리는 중에 들어가면 turnNunchi만큼 차되, 가득 찰 때까지 최소 시간은 남긴다
     const dk = target.kind === "dokkaebi";
     this.nunchi = dk ? TUNING.dokkaebiNunchi : turning ? Math.min(TUNING.turnNunchi, Math.max(0, 1 - TUNING.turnNunchiMinLeftSec / this.nunchiFill)) : 0;
+    this.breathT = perfect ? this.perkValue("breath") : 0;
     this.dokkaebiChain = dk;
     // 튜토리얼 첫 도깨비 틈: 눈치 바가 절반 찬 채로 멈추고 안내한다(앞 틈이 있을 때만)
     if (dk && this.inTutorial && !this.dokkaebiTaught && this.gaps.some((g) => g.slot > target.slot)) this.dkHold = true;
@@ -1006,15 +1013,15 @@ export class Game {
       this.pickpockets++;
       this.emit({ type: "pickpocket", side, slot: target.slot });
     }
-    // 무지개 티켓이 놓인 쪽으로 들어가면 줍는다
+    // 무지개 티켓이 놓인 쪽으로 들어가면 줍는다(티켓 자석 특전이면 어느 쪽이든)
     let rainbowRush = false;
-    if (!slide && target.rainbow && target.rainbow === side) {
+    if (!slide && target.rainbow && (target.rainbow === side || this.perkValue("magnet") > 0)) {
       this.rainbowTickets++;
       if (this.rainbowTickets >= TUNING.rainbowTicketNeed) {
         this.rainbowTickets = 0;
         rainbowRush = true;
       }
-      this.emit({ type: "rainbowTicket", side, slot: target.slot, count: rainbowRush ? TUNING.rainbowTicketNeed : this.rainbowTickets });
+      this.emit({ type: "rainbowTicket", side: target.rainbow, slot: target.slot, count: rainbowRush ? TUNING.rainbowTicketNeed : this.rainbowTickets });
     }
 
     // 새치기 NPC(지구 탈출): 내가 틈에 들어간 순간 누군가 내 바로 앞에 끼어든다. 요원 앞 틈 직후·애교 중·황금 틈은 빼고
@@ -1171,6 +1178,7 @@ export class Game {
     this.nunchi = 0;
     this.nunchiActive = false;
     this.nunchiHoldT = 0;
+    this.breathT = 0;
     this.crowd = 0;
     this.ghostRow = 0;
     // 폰 삼매경(1·3스테이지)과 저승 안개(저승)는 서로 짝이다: 새 세계에 없는 쪽은 그 단계만큼 짝으로 옮긴다(짝의 최대 단계까지)
@@ -1261,9 +1269,14 @@ export class Game {
     return perfectRushNeed(TUNING.perfectManStreak, perkLevel(this.perks, "combo"));
   }
 
-  /** 틈이 열려 있는 시간. 느긋한 줄 특전만큼 길다(렌더러도 이 값으로 깜빡임을 맞춘다) */
+  /** 방해꾼(소매치기·도깨비·요원·새치기 NPC)이 나올 확률에 곱하는 값. 액막이 부적 특전 1단계마다 value만큼 준다 */
+  private get badNpcMult(): number {
+    return Math.max(0, 1 - this.perkValue("guard"));
+  }
+
+  /** 틈이 열려 있는 시간(렌더러도 이 값으로 깜빡임을 맞춘다) */
   get gapLife(): number {
-    return this.dv("gapLifeSec") + this.perkValue("patience");
+    return this.dv("gapLifeSec");
   }
 
   /** 눈치 바가 가득 차는 시간. 침착함 특전 1단계마다 value만큼 느리다 */
@@ -1489,8 +1502,17 @@ export class Game {
       this.nunchiHoldT = Math.max(0, this.nunchiHoldT - dt);
     } else if (this.nunchiActive && this.gaps.some((g) => g.slot > this.playerSlot)) {
       // 앞에 틈이 하나도 없는 동안은 차지 않는다(틈 생성이 늦어져 손쓸 수 없이 끝나는 일 방지)
-      this.nunchi += dt / this.nunchiFill;
-      if (this.nunchi >= 1) {
+      // 숨 고르기 특전: Perfect 직후 잠깐은 바가 쉰다
+      if (this.breathT > 0) this.breathT = Math.max(0, this.breathT - dt);
+      else this.nunchi += dt / this.nunchiFill;
+      if (this.nunchi >= 1 && this.perkValue("dodge") > 0 && !this.spentPerks.includes("dodge")) {
+        // 모르쇠 특전: 한 번은 바를 비우고 넘어간다. 애교와 같이 Perfect 연속은 끊긴다
+        this.spentPerks.push("dodge");
+        this.nunchi = 0;
+        this.perfectStreak = 0;
+        this.mult = comboMultiplier(0);
+        this.emit({ type: "nunchiSaved" });
+      } else if (this.nunchi >= 1) {
         this.nunchi = 1;
         this.gameOver("nunchi", this.persons.get(this.playerSlot - 1) ?? null, "왜 새치기해요?");
         this.emit({ type: "nunchiOver", line: this.overLine });
