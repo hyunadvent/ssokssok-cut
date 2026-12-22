@@ -1611,6 +1611,9 @@ export function* sceneryJob(t: Theme, time: TimeOfDay = "day"): Generator<void, 
   // 화면 밖 넓은 바닥(보도 바깥)
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(60, SPAN * 2), toon(shade(st.side, -0.08)));
   outer.position.z = -0.01;
+  // 바닥은 다른 불투명 물체 뒤에, 바깥 바닥은 그보다 뒤에 그려 가려진 곳을 두 번 칠하지 않는다
+  ground.renderOrder = 1;
+  outer.renderOrder = 2;
   ground.add(outer);
   if (st.uw === "styx") {
     // 삼도천: 바닥은 다리 아래로 낮게 깔린 검은 강물이고, 옆으로 천천히 흘러간다(World가 텍스처를 민다)

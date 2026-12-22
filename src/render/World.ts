@@ -505,12 +505,38 @@ function hideFace(rig: CharacterRig) {
 const WARM_BUDGET_MS = 2;
 /** 한 프레임에 새로 만드는 인물 수(가까운 4칸 안은 제한 없음) */
 const MAKE_PER_FRAME = 4;
+
+/** 화질 단계별 해상도 배율(World.adaptQuality) */
+const QUALITY_RATIO = [1.5, 1.25, 1, 1, 1, 0.8];
+/** 화질을 판단하는 프레임 수, 그중 셈에서 빼는 느린 프레임 수, 바꾼 뒤 건너뛰는 프레임 수 */
+const QUALITY_WINDOW = 45;
+const QUALITY_DROP = 6;
+const QUALITY_SKIP = 20;
+const QUALITY_KEY = "ssk-quality";
+function saveQuality(q: number) {
+  try {
+    localStorage.setItem(QUALITY_KEY, JSON.stringify({ q, at: Date.now() }));
+  } catch {
+    /* 저장소를 못 쓰면 다음 실행에서 다시 맞춘다 */
+  }
+}
+/** 지난번 화질 단계. 하루가 지났으면 한 단계 높여 다시 시험한다(뜨거웠을 때 낮춘 화질이 계속 남지 않게) */
+function loadQuality(): number {
+  try {
+    const v = JSON.parse(localStorage.getItem(QUALITY_KEY) ?? "null") as { q?: number; at?: number } | null;
+    const q = Math.floor(Number(v?.q));
+    if (!v || !(q > 0)) return 0;
+    const old = Date.now() - (v.at ?? 0) > 86_400_000;
+    return Math.max(0, Math.min(QUALITY_RATIO.length - 1, old ? q - 1 : q));
+  } catch {
+    return 0;
+  }
+}
 const tmpColor = new THREE.Color();
 const tmpColor2 = new THREE.Color();
 const tmpV = new THREE.Vector3();
 const tmpV2 = new THREE.Vector3();
 const tmpV3 = new THREE.Vector3();
-const tmpSize2 = new THREE.Vector2();
 /** 꽃잎 재질이 처음부터 map을 갖게 해 셰이더가 바뀌지 않게 한다 */
 const MOTE_DUMMY = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
 MOTE_DUMMY.needsUpdate = true;
@@ -804,14 +830,14 @@ export class World {
   /** 동적 해상도를 바닥까지 내려도 느리면 이번 실행 동안 빛 번짐을 쉰다(설정값은 그대로) */
   private bloomRest = false;
   private shadowRest = false;
-  private slowShadow = 0;
+  /** 그림자 지도는 한 프레임 걸러 다시 그린다(사람을 한 번 더 그리는 일이라 비싸고, 1/30초 늦은 그림자는 눈에 띄지 않는다) */
+  private shadowTick = 0;
   private restShadow(on: boolean) {
     this.shadowRest = on;
-    this.renderer.shadowMap.autoUpdate = !on;
-    this.renderer.shadowMap.needsUpdate = true;
+    this.shadowTick = 0;
+    if (!on) this.renderer.shadowMap.needsUpdate = true;
     for (const l of [this.sun, this.warmSun!]) if (l) l.shadow.intensity = on ? 0 : 1;
   }
-  private slowFloor = 0;
 
   private applyGraphics(g: GraphicsSettings) {
     const r = this.renderer;
@@ -827,11 +853,12 @@ export class World {
           for (const mm of Array.isArray(m) ? m : m ? [m] : []) if (!seen.has(mm)) (seen.add(mm), (mm.needsUpdate = true));
         });
     }
-    // 설정에서 다시 켜면 쉬던 그림자도 다시 그린다(여전히 느리면 3초 뒤 다시 쉰다)
-    if (this.shadowRest) this.restShadow(false);
-    this.slowShadow = 0;
     this.bloomOn = g.bloom;
     if (g.bloom) this.ensureComposer();
+    // 설정에서 바꾸면 쉬던 그림자·빛 번짐도 다시 켜 본다(여전히 느리면 곧 다시 쉰다)
+    this.qualityDone = false;
+    this.slowFrom = 0;
+    if (this.quality > 2) this.setQuality(2);
   }
 
   private ensureComposer() {
@@ -839,7 +866,7 @@ export class World {
     const r = this.renderer;
     const size = r.getSize(new THREE.Vector2());
     // 안티앨리어싱을 유지하려고 다중 표본 렌더 타깃에 그린다. 밝은 부분이 1을 넘어도 잘리지 않게 반정밀 부동소수
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 });
     const c = new EffectComposer(r, rt);
     c.addPass(new RenderPass(this.scene, this.camera));
     // 가로등·호롱불·네온·반짝이처럼 흰색을 넘게 밝은 것(빛 스프라이트가 겹친 곳·발광체)만 은은하게 번진다.
@@ -895,12 +922,13 @@ export class World {
   }
 
   constructor(canvas: HTMLCanvasElement) {
-    // 캐릭터 외곽이 계단처럼 보이지 않게 안티앨리어싱을 늘 켜고, 해상도는 DPR 2까지 올린다.
-    // 느린 폰은 adaptResolution이 1까지 낮춘다.
+    // 캐릭터 외곽이 계단처럼 보이지 않게 안티앨리어싱을 늘 켜고, 해상도는 1.5배까지만 올린다(2배보다 픽셀 44% 적음).
+    // 느린 폰은 adaptQuality가 더 낮춘다.
     const dpr = window.devicePixelRatio || 1;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.maxRatio = Math.min(2, dpr);
-    this.ratio = this.maxRatio;
+    this.dpr = dpr;
+    this.quality = loadQuality();
+    this.ratio = this.ratioFor(this.quality);
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -921,7 +949,7 @@ export class World {
 
     // 해 그림자: 줄 선 사람만 드리우고 바닥·다리 바닥판이 받는다. 그림자 상자는 카메라 앞 줄을 따라간다
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.shadowMap.autoUpdate = true;
+    this.renderer.shadowMap.autoUpdate = false; // render()가 필요할 때만 갱신을 켠다
     for (const l of [this.sun, this.warmSun!]) {
       l.shadow.mapSize.set(1024, 1024);
       const c = l.shadow.camera;
@@ -935,7 +963,9 @@ export class World {
       l.shadow.bias = -0.0008;
       l.shadow.normalBias = 0.03;
     }
+    const q0 = this.quality;
     this.applyGraphics(graphics());
+    this.setQuality(q0); // 지난번에 이 기기에 맞춰 둔 화질로 시작한다
     onGraphics((g) => this.applyGraphics(g));
 
     setAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
@@ -1083,7 +1113,7 @@ export class World {
 
   private guideTarget(): { slot: number; guide: Side | "both" } | null {
     const g = this.game;
-    if (!g || g.phase !== "playing" || this.caughtSide || this.moveT < 1) return null;
+    if (!g || g.phase !== "playing" || this.caughtSide || this.moveT < 1 || !this.guideIds.size) return null;
     const target = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
     if (!target) return null;
     const sp = this.hintSprites.get(target.id);
@@ -1957,42 +1987,69 @@ export class World {
 
   // ───────── 매 프레임 ─────────
 
-  /** 동적 해상도: 프레임이 느리면 픽셀 비율을 0.1씩 낮추고(하한 1.0), 오래 여유 있으면 다시 올린다 */
-  private maxRatio = 1.5;
-  private ratio = 2;
-  private frameAvg = 16;
-  private fastFrames = 0;
-  private ratioCool = 0;
-  adaptResolution(frameMs: number) {
-    if (frameMs > 100) return; // 탭 전환·멈춤은 셈에서 뺀다
-    this.frameAvg += (frameMs - this.frameAvg) / 30;
-    if (this.ratioCool > 0) {
-      this.ratioCool--;
+  /**
+   * 화질 단계. 0 해상도 1.5배 → 1 1.25배 → 2 1배 → 3 빛 번짐 쉬기 → 4 그림자 쉬기 → 5 0.8배.
+   * 느리면 1~2초 안에 내려가고, 기기에 저장해 다음 실행은 그 단계에서 시작한다. 판 도중에는 다시 올리지 않는다(오르내리며 끊기지 않게).
+   */
+  private quality = 0;
+  private dpr = 1;
+  private ratio = 1;
+  private frameTimes = new Float32Array(QUALITY_WINDOW);
+  private frameN = -QUALITY_SKIP;
+  private ratioFor(q: number) {
+    return Math.min(this.dpr, QUALITY_RATIO[q]);
+  }
+  adaptQuality(frameMs: number) {
+    if (frameMs > 100 || this.qualityDone) return; // 탭 전환·멈춤은 셈에서 뺀다
+    if (this.frameN < 0) {
+      this.frameN++;
       return;
     }
-    // 해상도를 바닥까지 내렸는데도 3초 넘게 느리면 빛 번짐을 쉰다
-    if (this.bloomOn && this.bloomScene && !this.bloomRest && this.ratio <= 1 && this.frameAvg > 20) {
-      if (++this.slowFloor > 180) this.bloomRest = true;
-    } else this.slowFloor = 0;
-    // 그래도 느리면(빛 번짐이 없거나 이미 쉬는데 3초 더) 그림자도 쉰다. 셰이더를 다시 만들지 않게
-    // 그림자 기능은 켜 둔 채 그림자 지도 갱신(CPU가 사람을 한 번 더 그리는 일)만 멈추고 세기를 0으로 둔다
-    if (this.renderer.shadowMap.enabled && !this.shadowRest && this.ratio <= 1 && this.frameAvg > 20 && (this.bloomRest || !(this.bloomOn && this.bloomScene))) {
-      if (++this.slowShadow > 180) this.restShadow(true);
-    } else this.slowShadow = 0;
-    if (this.frameAvg > 18 && this.ratio > 1) {
-      this.setRatio(Math.max(1, this.ratio - 0.1));
-    } else if (this.frameAvg < 11) {
-      if (++this.fastFrames > 240 && this.ratio < this.maxRatio) this.setRatio(Math.min(this.maxRatio, this.ratio + 0.1));
-    } else this.fastFrames = 0;
+    this.frameTimes[this.frameN++] = frameMs;
+    if (this.frameN < QUALITY_WINDOW) return;
+    this.frameN = 0;
+    // 가끔 튄 프레임(테마 교체 등)은 화질로 풀 일이 아니므로 가장 느린 몇 개를 빼고 평균을 낸다
+    this.frameTimes.sort();
+    const keep = QUALITY_WINDOW - QUALITY_DROP;
+    let sum = 0;
+    for (let i = 0; i < keep; i++) sum += this.frameTimes[i];
+    const avg = sum / keep;
+    const last = QUALITY_RATIO.length - 1;
+    if (this.quality >= last) {
+      // 끝까지 낮췄는데 처음과 속도가 같으면 화질 탓이 아니다(저전력 모드의 30장 제한 등): 그림자·빛 번짐은 되살린다
+      this.qualityDone = true;
+      if (this.slowFrom && avg > this.slowFrom * 0.92) {
+        this.setQuality(2);
+        saveQuality(2);
+      }
+      return;
+    }
+    if (avg <= 19) return;
+    this.slowFrom ||= avg;
+    let q = this.quality + (avg > 27 && this.quality < 2 ? 2 : 1);
+    // 해도 달라지지 않는 단계는 건너뛴다(배율이 낮은 화면의 해상도, 낮 장면의 빛 번짐, 꺼 둔 그림자)
+    while (q < last && !this.qualityHelps(q)) q++;
+    this.setQuality(Math.min(q, last));
+    saveQuality(this.quality);
   }
-  private setRatio(r: number) {
-    this.ratio = Math.round(r * 10) / 10;
-    this.fastFrames = 0;
-    this.ratioCool = 90; // 바꾼 뒤 1.5초쯤은 다시 재지 않는다
-    this.frameAvg = 14;
-    const size = this.renderer.getSize(tmpSize2);
-    this.renderer.setPixelRatio(this.ratio);
-    this.renderer.setSize(size.x, size.y, false);
+  /** 처음 느리다고 잰 프레임 시간(ms) */
+  private slowFrom = 0;
+  /** 이번 실행에서는 더 조절하지 않는다 */
+  private qualityDone = false;
+  private qualityHelps(q: number): boolean {
+    if (q === 3) return this.bloomOn && this.bloomScene;
+    if (q === 4) return this.renderer.shadowMap.enabled;
+    return this.ratioFor(q) < this.ratio;
+  }
+  private setQuality(q: number) {
+    this.quality = q;
+    this.frameN = -QUALITY_SKIP; // 바꾼 직후 프레임은 재지 않는다
+    this.bloomRest = q >= 3;
+    if (this.shadowRest !== q >= 4) this.restShadow(q >= 4);
+    const ratio = this.ratioFor(q);
+    if (ratio === this.ratio) return;
+    this.ratio = ratio;
+    this.renderer.setPixelRatio(ratio); // 캔버스 크기도 함께 바뀐다
     this.syncComposer();
   }
 
@@ -3687,6 +3744,7 @@ export class World {
     });
     r.setPixelRatio(1);
     r.setSize(w, h, false);
+    if (!this.shadowRest) r.shadowMap.needsUpdate = true;
     r.render(this.scene, cam);
     const out = document.createElement("canvas");
     out.width = w;
@@ -3717,6 +3775,7 @@ export class World {
     this.scene.updateMatrixWorld();
     this.syncLampGlow();
     this.scene.matrixWorldAutoUpdate = false;
+    if (!this.shadowRest && this.shadowTick++ % 2 === 0) this.renderer.shadowMap.needsUpdate = true;
     if (this.bloomOn && this.bloomScene && !this.bloomRest && this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
     this.scene.matrixWorldAutoUpdate = true;

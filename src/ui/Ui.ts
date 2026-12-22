@@ -383,11 +383,64 @@ export class Ui {
     if (q === this.dangerK) return;
     this.dangerK = q;
     this.vignette.style.opacity = q > 0 ? String(0.25 + 0.75 * q) : "0";
-    this.vignette.style.animationDuration = `${0.62 - 0.32 * q}s`;
+    this.vignette.classList.toggle("on", q > 0);
+    this.vignette.style.setProperty("--throb", `${0.62 - 0.32 * q}s`);
+  }
+
+  private speedArt: { gold?: HTMLCanvasElement; rainbow?: HTMLCanvasElement } = {};
+
+  /** 집중선 그림을 화면 크기의 절반 해상도로 한 번만 그려 둔다. 크기가 그대로면 보이기만 바꾼다 */
+  private drawSpeedLines(rainbow: boolean) {
+    const key = rainbow ? "rainbow" : "gold";
+    let cv = this.speedArt[key];
+    const w = Math.max(1, Math.round(this.root.clientWidth * 0.7)); // 화면의 140% 크기를 절반 해상도로
+    const ht = Math.max(1, Math.round(this.root.clientHeight * 0.7));
+    if (!cv) {
+      cv = this.speedArt[key] = document.createElement("canvas");
+      this.speed.append(cv);
+    }
+    if (cv.width !== w || cv.height !== ht) {
+      cv.width = w;
+      cv.height = ht;
+      const c = cv.getContext("2d");
+      if (c) {
+        const cx = w / 2;
+        const cy = ht * 0.58;
+        const R = Math.hypot(w, ht);
+        const colors = rainbow ? ["255,90,90", "255,225,77", "76,217,100", "63,169,255", "155,107,255"] : ["255,244,190"];
+        const step = rainbow ? 5 : 9;
+        const n = 360 / step;
+        // 가운데가 진하고 가장자리가 옅은 부채꼴을 겹쳐 그린다
+        for (let i = 0; i < n; i++) {
+          c.fillStyle = `rgba(${colors[i % colors.length]},0.5)`;
+          const mid = ((i * step + 5 - 90) * Math.PI) / 180;
+          for (const half of [0.8, 0.5]) {
+            const a = (half * Math.PI) / 180;
+            c.beginPath();
+            c.moveTo(cx, cy);
+            c.lineTo(cx + Math.cos(mid - a) * R, cy + Math.sin(mid - a) * R);
+            c.lineTo(cx + Math.cos(mid + a) * R, cy + Math.sin(mid + a) * R);
+            c.fill();
+          }
+        }
+        // 가운데(줄과 캐릭터)는 비운다
+        c.globalCompositeOperation = "destination-in";
+        c.translate(cx, cy);
+        c.scale(w * 0.36, ht * 0.3);
+        const m = c.createRadialGradient(0, 0, 0.45, 0, 0, 1);
+        m.addColorStop(0, "rgba(0,0,0,0)");
+        m.addColorStop(1, "#000");
+        c.fillStyle = m;
+        c.fillRect(-10, -10, 20, 20);
+      }
+    }
+    if (this.speedArt.gold) this.speedArt.gold.hidden = rainbow;
+    if (this.speedArt.rainbow) this.speedArt.rainbow.hidden = !rainbow;
   }
 
   /** 질주 모드 집중선·금빛 테두리(무지개 질주는 무지개빛) */
   speedLines(on: boolean, rainbow = false) {
+    if (on) this.drawSpeedLines(rainbow);
     this.speed.classList.toggle("on", on);
     this.speed.classList.toggle("rainbow", on && rainbow);
   }
@@ -414,7 +467,7 @@ export class Ui {
   }
 
   /** 지난 프레임에 쓴 값(바뀐 것만 DOM에 쓴다) */
-  private hudPrev = { count: "", score: "", mult: -1, idle: false, danger: false, half: false, nunchi: -1, rush: -1 };
+  private hudPrev = { count: -1, score: -1, mult: -1, idle: false, danger: false, half: false, nunchi: -1, rush: -1 };
 
   update(g: Game) {
     const P = this.hudPrev;
@@ -425,12 +478,10 @@ export class Ui {
       }
       this.lastCount = g.count;
     }
-    const count = fmt(g.count);
-    if (count !== P.count) this.countEl.textContent = P.count = count;
+    if (g.count !== P.count) this.countEl.textContent = fmt((P.count = g.count));
     const uw = g.stage.id === "underworld";
     if (this.stageEl.hidden === uw) this.stageEl.hidden = !uw;
-    const score = `${fmt(g.score)}점`;
-    if (score !== P.score) this.scoreEl.textContent = P.score = score;
+    if (g.score !== P.score) this.scoreEl.textContent = `${fmt((P.score = g.score))}점`;
     const m = comboMultiplier(g.perfectStreak);
     if (m !== P.mult) {
       P.mult = m;
@@ -728,6 +779,9 @@ export class Ui {
 
   private pathSvg: SVGSVGElement | null = null;
   private pathKey = "";
+  /** 화살표 하나마다 [밑선, 선, 화살촉]. 움직일 때는 태그를 새로 만들지 않고 좌표만 바꾼다 */
+  private pathEls: SVGElement[][] = [];
+  private rootSize: [number, number] | null = null;
 
   /** 튜토리얼 이동 화살표: 화면 좌표(0..1) 점 네 개짜리 길을 곡선 화살표로 그린다(빈 배열이면 끈다) */
   guidePath(paths: { x: number; y: number }[][]) {
@@ -741,14 +795,18 @@ export class Ui {
     if (!paths.length) {
       if (this.pathKey !== "") {
         this.pathKey = "";
-        this.pathSvg.innerHTML = "";
+        this.pathEls = [];
+        this.pathSvg.replaceChildren();
       }
       return;
     }
-    const w = this.root.clientWidth;
-    const ht = this.root.clientHeight;
+    if (!this.rootSize) {
+      this.rootSize = [this.root.clientWidth, this.root.clientHeight];
+      window.addEventListener("resize", () => (this.rootSize = null), { once: true });
+    }
+    const [w, ht] = this.rootSize;
     const P = (p: { x: number; y: number }) => [Math.round(p.x * w), Math.round(p.y * ht)] as const;
-    let out = "";
+    const out: [string, string][] = [];
     for (const pts of paths) {
       const [a, b, c, d] = pts.map(P);
       // 한 번의 3차 곡선으로 이어 타원 호처럼 부드럽게 휘게 한다. 화살촉이 들어갈 만큼 끝을 조금 남긴다
@@ -758,11 +816,21 @@ export class Ui {
       const path = `M${a[0]} ${a[1]} C${b[0]} ${b[1]} ${c[0]} ${c[1]} ${e[0]} ${e[1]}`;
       const tip = (k: number) => `${Math.round(d[0] + Math.cos(ang + k) * -L)},${Math.round(d[1] + Math.sin(ang + k) * -L)}`;
       const head = `${d[0]},${d[1]} ${tip(0.6)} ${tip(-0.6)}`;
-      out += `<g class="gp"><path class="gp-under" d="${path}"/><path class="gp-line" d="${path}"/><polygon class="gp-head" points="${head}"/></g>`;
+      out.push([path, head]);
     }
-    if (out === this.pathKey) return;
-    this.pathKey = out;
-    this.pathSvg.innerHTML = out;
+    const key = out.join("|");
+    if (key === this.pathKey) return;
+    this.pathKey = key;
+    if (this.pathEls.length !== out.length) {
+      this.pathSvg.innerHTML = out.map(() => '<g class="gp"><path class="gp-under"/><path class="gp-line"/><polygon class="gp-head"/></g>').join("");
+      this.pathEls = [...this.pathSvg.children].map((g) => [...g.children] as SVGElement[]);
+    }
+    out.forEach(([path, head], i) => {
+      const [under, line, tip] = this.pathEls[i];
+      under.setAttribute("d", path);
+      line.setAttribute("d", path);
+      tip.setAttribute("points", head);
+    });
   }
 
   // ───────── 화면 ─────────

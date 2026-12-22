@@ -301,8 +301,8 @@ body {
 }
 
 @keyframes floatUp {
-  from { opacity: 1; margin-top: 0; }
-  to { opacity: 0; margin-top: -60px; }
+  from { opacity: 1; transform: translate(-50%, -50%); }
+  to { opacity: 0; transform: translate(-50%, calc(-50% - 60px)); }
 }
 
 .banner {
@@ -1072,13 +1072,25 @@ body {
   inset: 0;
   opacity: 0;
   background: radial-gradient(ellipse at center, rgba(240, 68, 82, 0) 55%, rgba(240, 68, 82, 0.55) 100%);
-  animation: throb 0.6s ease-in-out infinite;
   transition: opacity 0.2s;
 }
 
+/* 맥동은 투명도로만 한다(전체 화면 filter는 매 프레임 다시 칠해 휴대폰이 뜨거워진다) */
+.vignette::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: inherit;
+}
+
+.vignette.on::after {
+  animation: throb var(--throb, 0.6s) ease-in-out infinite;
+}
+
 @keyframes throb {
-  0%, 100% { filter: brightness(1); transform: scale(1); }
-  20% { filter: brightness(1.4); transform: scale(1.015); }
+  0%, 100% { opacity: 0; }
+  20% { opacity: 0.6; }
 }
 
 .icon-btn.light {
@@ -1422,6 +1434,9 @@ body {
   white-space: nowrap;
   word-break: keep-all;
   box-shadow: 0 4px 12px rgba(43, 51, 82, 0.4);
+}
+
+.tap-guide.on .tap-label {
   animation: guideBob 0.8s ease-in-out infinite;
 }
 
@@ -1447,6 +1462,9 @@ body {
   height: 80px;
   border-radius: 50%;
   border: 4px solid rgba(255, 255, 255, 0.9);
+}
+
+.tap-guide.on .tap-ring {
   animation: guideRing 1s ease-out infinite;
 }
 
@@ -1563,9 +1581,21 @@ body {
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.2s;
-  background: repeating-conic-gradient(from 0deg at 50% 58%, rgba(255, 244, 190, 0) 0deg 4deg, rgba(255, 244, 190, 0.9) 4.6deg 5.4deg, rgba(255, 244, 190, 0) 6deg 9deg);
-  -webkit-mask-image: radial-gradient(ellipse 36% 30% at 50% 58%, transparent 45%, #000 100%);
-  mask-image: radial-gradient(ellipse 36% 30% at 50% 58%, transparent 45%, #000 100%);
+}
+
+/* 집중선 그림은 Ui.drawSpeedLines가 한 번만 그려 두고, 여기서는 돌리기만 한다 */
+.speedlines canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.speedlines canvas[hidden] {
+  display: none;
+}
+
+.speedlines.on canvas {
   animation: speedSpin 0.24s steps(3) infinite;
 }
 
@@ -1814,21 +1844,28 @@ body {
   background: linear-gradient(90deg, #ff5a5a, #ffb020, #ffe14d, #4cd964, #3fa9ff, #9b6bff);
 }
 .banner.rainbow {
-  background: linear-gradient(90deg, #ff6b6b, #ffb020, #ffe14d, #5fe07a, #4fb4ff, #a07bff, #ff6b6b);
-  background-size: 200% 100%;
+  background: none;
+  isolation: isolate;
+  overflow: hidden;
   color: var(--color-text-strong);
-  animation: pulse 0.3s infinite alternate, rainbowSlide 1.2s linear infinite;
+  animation: pulse 0.3s infinite alternate;
 }
-.speedlines.rainbow {
-  background: repeating-conic-gradient(from 0deg at 50% 58%, rgba(255, 90, 90, 0) 0deg 4deg, rgba(255, 90, 90, 0.85) 4.6deg 5.4deg, rgba(255, 176, 32, 0) 6deg 9deg, rgba(255, 225, 77, 0.85) 9.6deg 10.4deg, rgba(76, 217, 100, 0) 11deg 14deg, rgba(76, 217, 100, 0.85) 14.6deg 15.4deg, rgba(63, 169, 255, 0) 16deg 19deg, rgba(63, 169, 255, 0.85) 19.6deg 20.4deg, rgba(155, 107, 255, 0) 21deg 24deg, rgba(155, 107, 255, 0.85) 24.6deg 25.4deg, rgba(155, 107, 255, 0) 26deg 30deg);
-  /* 전체 화면 필터 애니메이션은 휴대폰에서 무거워 쓰지 않는다 */
+.banner.rainbow::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: 400%;
+  background: linear-gradient(90deg, #ff6b6b, #ffb020, #ffe14d, #5fe07a, #4fb4ff, #a07bff, #ff6b6b);
+  background-size: 50% 100%;
+  animation: rainbowSlide 1.2s linear infinite;
 }
 .speedlines.rainbow::after {
   box-shadow: inset 0 0 70px 22px rgba(255, 120, 220, 0.55);
 }
 @keyframes rainbowSlide {
-  from { background-position: 0% 50%; }
-  to { background-position: 200% 50%; }
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
 }
 
 /* ───────── 줄 특전 고르기 ───────── */

@@ -1337,6 +1337,7 @@ function resize() {
   const w = window.innerWidth;
   const h = window.innerHeight;
   world.resize(w, h);
+  needRender = true;
   if (screen === "title" || screen === "result") frameShowcase();
 }
 window.addEventListener("resize", resize);
@@ -1376,7 +1377,31 @@ onBack(() => {
 });
 
 let last = performance.now();
+/** 다음에 그릴 시각(ms). 120Hz·90Hz 화면에서도 정한 횟수만 그려 발열을 줄인다 */
+let frameDue = 0;
+/** 멈춘 화면이라도 한 번은 그려야 한다(크기가 바뀌면 캔버스가 비워진다) */
+let needRender = true;
+let shownScreen: Screen = screen;
+let screenSince = 0;
+const FRAME_MS = 1000 / 60;
+/** 이만큼(ms) 일찍 온 화면 갱신은 제때 온 것으로 본다 */
+const FRAME_SLACK = 4;
+/** 게임 중에는 초당 60장, 움직임이 적은 처음·결과 화면과 게임 오버 팝업(연출이 끝난 뒤)은 30장 */
+function frameStep(now: number): number {
+  if (shownScreen !== screen) {
+    shownScreen = screen;
+    screenSince = now;
+  }
+  const calm = screen === "title" || screen === "result" || (screen === "over" && now - screenSince > 2500);
+  return calm ? FRAME_MS * 2 : FRAME_MS;
+}
 function frame(now: number) {
+  const step = frameStep(now);
+  if (now < frameDue - FRAME_SLACK && frameDue - now <= step) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  frameDue = Math.abs(now - frameDue) > step ? now + step : frameDue + step;
   const raw = now - last;
   const dt = Math.min(0.05, raw / 1000);
   last = now;
@@ -1448,8 +1473,13 @@ function frame(now: number) {
       }
     } else heartT = 0;
   }
-  world.render();
-  world.adaptResolution(raw);
+  // 멈춘 동안(광고·종료 확인)에는 이미 그린 화면이 그대로 남으므로 다시 그리지 않는다
+  if (!paused || needRender) {
+    needRender = false;
+    world.render();
+  }
+  // 화질은 실제로 플레이하는 동안의 속도로만 조절한다(30장으로 도는 화면을 느린 것으로 보지 않게)
+  if (!paused && screen === "play" && (game.phase === "playing" || game.phase === "rush")) world.adaptQuality(raw);
   if (perfHook) perfHook(raw, world.renderer.info.render.calls);
   if (followBubble) {
     if (followBubble.el.isConnected) {

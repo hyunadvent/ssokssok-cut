@@ -29,6 +29,7 @@ function createCtx(): boolean {
   master = ctx.createGain();
   master.gain.value = muted ? 0 : 0.5;
   master.connect(ctx.destination);
+  if (muted) void ctx.suspend().catch(() => {});
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -41,6 +42,7 @@ export function unlockAudio() {
     if (wantTitle) bgm.playTitle(); // 처음 화면에서 첫 터치로 오디오가 열렸다
   }
   if (!ctx) return;
+  if (muted) return void restMuted(); // 음소거 중에는 소리 장치를 재워 둔다(발열)
   if (ctx.state !== "running" && !document.hidden) {
     // iOS 웹뷰는 손을 뗄 때(touchend·click)의 resume만 받아 준다: 무음 한 조각을 같이 재생해 확실히 연다
     const s = ctx.createBufferSource();
@@ -53,9 +55,14 @@ export function unlockAudio() {
   }
 }
 
+/** 음소거면 소리 장치를 멈춘다. 켜 두면 소리가 없어도 계속 계산한다 */
+function restMuted() {
+  if (muted && ctx?.state === "running") void ctx.suspend().catch(() => {});
+}
+
 export function setAudioPaused(paused: boolean) {
   if (!ctx) return;
-  if (paused) void ctx.suspend();
+  if (paused || muted) void ctx.suspend();
   else void ctx.resume();
 }
 
@@ -70,6 +77,12 @@ export function setMuted(m: boolean) {
     localStorage.setItem(MUTE_KEY, m ? "1" : "0");
   } catch {
     /* noop */
+  }
+  // 소리를 켜는 터치 안에서 바로 다시 연다(iOS 웹뷰는 터치 밖의 resume을 막는다)
+  if (m) restMuted();
+  else {
+    void ctx?.resume().catch(() => {}); // 방금 요청한 suspend가 아직 끝나지 않았어도 되살린다
+    unlockAudio();
   }
 }
 
@@ -598,7 +611,7 @@ export const bgm = {
     if (bgmTimer === null) {
       if (fromStart) bgmStep = 0;
       bgmNext = t + 0.05;
-      bgmTimer = window.setInterval(bgmTick, 25);
+      bgmTimer = window.setInterval(bgmTick, 50);
       bgmTick();
     }
   },
@@ -622,7 +635,7 @@ export const bgm = {
   playTitle() {
     wantTitle = true;
     // 터치 전에도 장치를 만들어 시도한다(자동재생을 막는 웹뷰면 suspended로 남고 첫 터치 때 열린다)
-    if (!ctx && createCtx() && ctx!.state !== "running" && !document.hidden) void ctx!.resume().catch(() => {});
+    if (!ctx && createCtx() && !muted && ctx!.state !== "running" && !document.hidden) void ctx!.resume().catch(() => {});
     if (!ctx || !ensureBgmGain()) return;
     if (titleSong && bgmTimer !== null) return;
     const g = bgmGain!;
@@ -635,7 +648,7 @@ export const bgm = {
     g.gain.setValueAtTime(Math.min(g.gain.value, 0.0001), t);
     g.gain.linearRampToValueAtTime(TITLE_VOL * titleSong.vol, t + 0.12); // 첫 음부터 들리게(예전 1.5초 페이드는 첫 마디가 거의 안 들렸다)
     bgmNext = t + 0.05;
-    bgmTimer = window.setInterval(bgmTick, 25);
+    bgmTimer = window.setInterval(bgmTick, 50);
     bgmTick();
   },
   /** 황금 티켓 질주: 전용 곡으로 바로 바꾸고, 끝나면 원래 곡의 마디 처음으로 돌아간다 */
