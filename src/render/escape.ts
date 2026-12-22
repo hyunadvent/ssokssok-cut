@@ -84,6 +84,8 @@ export interface EscTex {
   towers?: THREE.CanvasTexture[];
 }
 
+/** 바닥 그림에 넣는 탐조등 빛의 세기(빛 판으로 깔 때와 같은 밝기로 맞춘 값) */
+const POOL_BAKE = 0.55;
 /** 카메라 쪽(뒤 위)을 보도록 눕힌 각도: 빛 번짐 판이 납작해 보이지 않게 */
 const CAM_TILT = -0.62;
 /** 옆에서 줄과 카메라를 함께 보도록 비스듬히 돌린 각도(왼쪽 s=-1이면 +) */
@@ -1675,6 +1677,23 @@ export function escGroundTexture(st: Style, groundW: number, tile: number): THRE
             x.stroke();
           }
         }
+        if (v >= 3) {
+          // 탑승 직전: 바닥이 탐조등 빛으로 환하다. 빛 판을 겹쳐 까는 대신 바닥 그림에 넣어 칠하는 비용을 없앤다.
+          // 이 구역 소품은 두 블록(= 무늬 한 장)마다 되풀이되어 자리가 맞는다: 무늬 이음매에 탐조등 탑, 가운데에 바닥 빛.
+          // screen: 노란 선처럼 이미 밝은 색은 덜 더해, 포화되어 빛 번짐이 생기지 않게 한다
+          x.globalCompositeOperation = "screen";
+          for (const s of [-1, 1])
+            for (const [u, cy, rad] of [[1.25, 0, 2.6], [1.25, H, 2.6], [1.7, H / 2 + 0.3 * PX, 2.2]] as const) {
+              const cx = X(s * u);
+              const g = x.createRadialGradient(cx, cy, 0, cx, cy, rad * PX);
+              g.addColorStop(0, `rgba(238,244,255,${0.9 * POOL_BAKE})`);
+              g.addColorStop(0.35, `rgba(238,244,255,${0.35 * POOL_BAKE})`);
+              g.addColorStop(1, "rgba(238,244,255,0)");
+              x.fillStyle = g;
+              x.fillRect(cx - rad * PX, cy - rad * PX, rad * PX * 2, rad * PX * 2);
+            }
+          x.globalCompositeOperation = "source-over";
+        }
       } else if (st.esc === "factory") {
         // 체크 철판
         const t = 0.5 * PX;
@@ -2287,7 +2306,7 @@ function chainFence(b: THREE.Group, s: number, T: EscTex, wire: boolean) {
 }
 
 /** 탐조등 탑(철골 + 위에서 줄 쪽으로 비추는 빛기둥) */
-function floodTower(b: THREE.Group, x: number, z: number, s: number) {
+function floodTower(b: THREE.Group, x: number, z: number, s: number, pool: boolean) {
   const steel = toon(0x8a8e98);
   const h = 4.0;
   for (const [dx, dz] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]] as const) put(b, GEO.cylLo, steel, [x + dx, h / 2, z + dz], [0.025, h, 0.025]);
@@ -2300,7 +2319,7 @@ function floodTower(b: THREE.Group, x: number, z: number, s: number) {
   for (const dy of [0.08, 0.32]) for (const dz of [-0.2, 0.2]) put(b, GEO.box, lamp, [x - s * 0.14 + s * dy * 0.34, h + dy, z + dz], [0.02, 0.18, 0.3], [0, 0, s * 0.35]);
   glowCard(b, x - s * 0.3, h + 0.2, z + 0.15, 2.6, FLOOD, 0.6);
   put(b, GEO.cone, basic(FLOOD, { additive: true, opacity: 0.07 }), [x - s * 0.7, h / 2 + 0.1, z], [0.95, h, 0.95], [0, 0, -s * 0.35]);
-  floorPool(b, x - s * 1.4, z, 2.6, FLOOD);
+  if (pool) floorPool(b, x - s * 1.4, z, 2.6, FLOOD);
 }
 
 /** 정비 차량(노란 견인차 + 주황 경광등) */
@@ -2673,18 +2692,16 @@ function* launchBlock(b: THREE.Group, st: Style, i: number, T: EscTex, r: () => 
       standSign(b, s * 2.1, -0.2, s, T);
       trafficCone(b, s * 1.65, 0.85);
     } else if (k === "drums") drums(b, s * 2.3, z);
-    else if (k === "flood") floodTower(b, s * 2.65, z, s);
+    else if (k === "flood") floodTower(b, s * 2.65, z, s, v < 3); // 탑승 직전 구역은 바닥 빛을 바닥 그림에 넣었다
     else if (k === "truck") tugTruck(b, s * 2.3, z, s, T);
     else if (k === "tank") fuelTank(b, s * 2.4, 0, T);
     else if (k === "weld") weldCart(b, s * 2.3, z, s);
     else containers(b, s * 2.55, z, r);
-    // 탑승 직전: 바닥이 탐조등 빛으로 환하다
-    if (v >= 3 && k !== "flood") floorPool(b, s * 1.7, 0.3, 2.2, FLOOD);
     yield;
   }
 }
 
-/** 지구 탈출 블록 하나(정적 메시를 합치기 전 단계). 부르는 쪽이 mergeStaticJob으로 합친다 */
+/** 지구 탈출 블록 하나(정적 메시를 합치기 전 단계). 부르는 쪽이 sceneryBatch.ts의 batchBlocksJob으로 합친다 */
 export function* escBlockJob(b: THREE.Group, st: Style, i: number, T: EscTex, r: () => number): Generator<void, void> {
   if (st.esc === "city") yield* cityBlock(b, st, i, T, r);
   else if (st.esc === "mountain") yield* mountainBlock(b, st, i, T, r);

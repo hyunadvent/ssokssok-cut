@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { isEscapeTheme, isUnderworldTheme, type Theme } from "../game/themes";
 import type { TimeOfDay } from "../game/Game";
 import { toon } from "./characters";
+import { batchBlocksJob, batchMaterials } from "./sceneryBatch";
 import { uwBlockJob, uwGroundTexture, uwLight, uwStyle, uwTextures, type UwKind, type UwTex } from "./underworld";
 import { escBlockJob, escGate, escGroundTexture, escKindOf, escLight, escStyle, escTextures, escVariantOf, type EscKind, type EscTex } from "./escape";
 
@@ -10,7 +10,7 @@ import { escBlockJob, escGate, escGroundTexture, escKindOf, escLight, escStyle, 
  * 테마별 배경(바닥·차단봉·가게·소품·입구). 길이 BLOCK짜리 블록 N개를 만들어 두고
  * World가 카메라를 따라 블록을 앞뒤로 돌려 쓴다(무한 스크롤).
  *
- * 성능: 블록 안의 정적 메시는 재질별로 합쳐 드로우콜을 줄이고, 결과는 테마별로 캐시한다.
+ * 성능: 테마의 텍스처를 아틀라스 한 장으로 모으고 블록 안의 정적 메시를 불투명·도려내기·반투명 셋으로 합친다(sceneryBatch.ts). 결과는 테마별로 캐시한다.
  * 텍스처는 캔버스에 직접 그린다(이미지 에셋 없음).
  */
 
@@ -209,89 +209,38 @@ export function put(parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: Mat,
 
 const VC_TOON = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: toon(0xffffff).gradientMap });
 
-/** 블록 안 정적 메시를 재질별로 합친다(userData.keep 표시된 것은 그대로 둔다) */
-/** 색인 지오메트리를 비색인으로 펼친 것을 원본별로 캐시한다(toNonIndexed는 JS 루프라 느리다) */
-const flatCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
-function flat(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  if (!g.index) return g;
-  let f = flatCache.get(g);
-  if (!f) flatCache.set(g, (f = g.toNonIndexed()));
-  return f;
-}
+/** 한쪽 면만 있는 얇은 지오메트리 */
+const OPEN_GEO = new Set<THREE.BufferGeometry>([GEO.plane, GEO.disc, GEO.awning]);
 
-function mergeStatic(block: THREE.Group): THREE.Group {
-  const job = mergeStaticJob(block);
-  let r = job.next();
-  while (!r.done) r = job.next();
-  return r.value;
-}
-
-/** 블록 안의 정적 메시를 재질별로 합친다. 메시 MERGE_CHUNK개·재질 묶음 하나마다 yield한다 */
-const MERGE_CHUNK = 14;
-export function* mergeStaticJob(block: THREE.Group): Generator<void, THREE.Group> {
-  block.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(block.matrixWorld).invert();
-  const buckets = new Map<Mat, { mat: Mat; geos: THREE.BufferGeometry[]; order: number }>();
-  const keep: THREE.Object3D[] = [];
-  const meshes: THREE.Mesh[] = [];
-  const m = new THREE.Matrix4();
-  block.traverse((o) => {
-    if (o === block) return;
-    if (o.userData.keep) {
-      keep.push(o);
-      return;
-    }
-    let p = o.parent;
-    while (p && p !== block) {
-      if (p.userData.keep) return;
-      p = p.parent;
-    }
-    const mesh = o as THREE.Mesh;
-    if (mesh.isMesh) meshes.push(mesh);
-  });
-  for (let k = 0; k < meshes.length; k++) {
-    const mesh = meshes[k];
-    let mat = mesh.material as Mat;
-    m.multiplyMatrices(inv, mesh.matrixWorld);
-    const g = flat(mesh.geometry).clone().applyMatrix4(m);
-    // 텍스처 없는 단색 툰 재질은 색을 정점에 구워 재질 하나로 모은다(드로우콜 절감)
-    const tm = mat as THREE.MeshToonMaterial;
-    if (tm.isMeshToonMaterial && !tm.map && tm.emissive.getHex() === 0 && tm.side === THREE.FrontSide) {
-      const n = g.getAttribute("position").count;
-      const arr = new Float32Array(n * 3);
-      const { r, g: gg, b } = tm.color;
-      for (let i = 0; i < n * 3; i += 3) {
-        arr[i] = r;
-        arr[i + 1] = gg;
-        arr[i + 2] = b;
-      }
-      g.setAttribute("color", new THREE.BufferAttribute(arr, 3));
-      mat = VC_TOON;
-    }
-    let bk = buckets.get(mat);
-    if (!bk) buckets.set(mat, (bk = { mat, geos: [], order: mesh.renderOrder }));
-    bk.geos.push(g);
-    if (k % MERGE_CHUNK === MERGE_CHUNK - 1) yield;
-  }
-  const out = new THREE.Group();
-  out.userData = { ...block.userData };
-  out.position.copy(block.position);
-  for (const b of buckets.values()) {
-    const geo = b.geos.length === 1 ? b.geos[0] : mergeGeometries(b.geos, false);
-    for (const g of b.geos) if (g !== geo) g.dispose();
-    const mesh = new THREE.Mesh(geo, b.mat);
-    mesh.renderOrder = b.order;
-    out.add(mesh);
-    if (b.geos.length > 8) yield;
-  }
-  for (const k of keep) {
-    // keep 대상은 블록 기준 위치를 유지한 채 옮긴다
-    const wm = new THREE.Matrix4().multiplyMatrices(inv, k.matrixWorld);
-    k.removeFromParent();
-    wm.decompose(k.position, k.quaternion, k.scale);
-    out.add(k);
-  }
-  return out;
+/** 작은 부품용 거친 지오메트리(가까이서도 몇 픽셀 차이라 눈에 띄지 않는다) */
+const SMALL = {
+  ball: new THREE.SphereGeometry(1, 10, 7),
+  ballLo: new THREE.SphereGeometry(1, 7, 5),
+  cyl: new THREE.CylinderGeometry(1, 1, 1, 10),
+  cylLo: new THREE.CylinderGeometry(1, 1, 1, 6),
+  wire: new THREE.CylinderGeometry(1, 1, 1, 3),
+};
+/** 빛 번짐 판: 네 귀퉁이는 늘 투명하므로 팔각형으로 잘라 칠하는 넓이를 22% 줄인다 */
+const GLOW_CARD = (() => {
+  const a = 0.485;
+  const t = a * Math.tan(Math.PI / 8);
+  const pts = [[a, -t], [a, t], [t, a], [-t, a], [-a, t], [-a, -t], [-t, -a], [t, -a]];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pts.flatMap(([x, y]) => [x, y, 0]), 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(pts.flatMap(() => [0, 0, 1]), 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(pts.flatMap(([x, y]) => [x + 0.5, y + 0.5]), 2));
+  g.setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7]);
+  return g;
+})();
+function detail(g: THREE.BufferGeometry, m: THREE.Matrix4, mat: THREE.Material): THREE.BufferGeometry {
+  if (g === GEO.plane) return glowTex && (mat as THREE.MeshBasicMaterial).map === glowTex ? GLOW_CARD : g;
+  const e = m.elements;
+  const r = Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[8], e[9], e[10]));
+  if (g === GEO.ball) return r < 0.13 && Math.hypot(e[4], e[5], e[6]) < 0.13 ? SMALL.ball : g;
+  if (g === GEO.ballLo) return r < 0.055 ? SMALL.ballLo : g;
+  if (g === GEO.cyl) return r < 0.1 ? SMALL.cyl : g;
+  if (g === GEO.cylLo) return r < 0.01 ? SMALL.wire : r < 0.03 ? SMALL.cylLo : g;
+  return g;
 }
 
 // ───────── 테마 스타일 ─────────
@@ -995,13 +944,10 @@ function lamp(b: THREE.Group, st: Style, x: number, z: number) {
   put(b, GEO.ball, basic(st.night ? 0xfff4c8 : 0xfff6dc), [x, 2.55, z], [0.17, 0.2, 0.17]);
   put(b, GEO.cone, pole, [x, 2.78, z], [0.2, 0.14, 0.2]);
   if (st.night) {
-    const g = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0xffd98a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    g.position.set(x, 2.55, z);
-    g.scale.setScalar(2.3);
-    g.userData.keep = true;
-    b.add(g);
-    const pool = put(b, GEO.disc, basic(0xffd98a, { map: glow(), additive: true, opacity: 0.85 }), [x, 0.03, z], 2.2, [-Math.PI / 2, 0, 0]);
-    pool.userData.keep = true;
+    // 카메라를 보는 빛 번짐 + 바닥 빛 웅덩이(둘 다 블록의 반투명 묶음에 합쳐진다)
+    const g = put(b, GEO.plane, basic(0xffd98a, { map: glow(), additive: true }), [x, 2.55, z], 2.3);
+    g.userData.billboard = true;
+    put(b, GEO.disc, basic(0xffd98a, { map: glow(), additive: true, opacity: 0.85 }), [x, 0.03, z], 2.2, [-Math.PI / 2, 0, 0]);
   }
 }
 
@@ -1082,7 +1028,7 @@ function wreath(b: THREE.Group, x: number, z: number, c: number, r: () => number
 function balloonBunch(b: THREE.Group, x: number, z: number, colors: number[], r: () => number) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
-  g.userData.keep = true;
+  // 다발째 흔들리므로 따로 합쳐진다(다발마다 그리기 호출 하나)
   g.userData.sway = r() * 6;
   put(g, GEO.cylLo, toon(0x6a6a7a), [0, 0.1, 0], [0.08, 0.2, 0.08]);
   for (let k = 0; k < 5; k++) {
@@ -1096,13 +1042,12 @@ function balloonBunch(b: THREE.Group, x: number, z: number, colors: number[], r:
     line.position.set(bx / 2, (by + 0.2) / 2, bz / 2);
     line.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     g.add(line);
-    const bal = put(g, GEO.ball, toon(colors[(k + Math.floor(r() * 5)) % colors.length]), [bx, by, bz], [0.17, 0.2, 0.17]);
-    put(bal, GEO.ballLo, basic(0xffffff, { opacity: 0.7 }), [-0.35, 0.35, 0.6], 0.22);
+    const col = colors[(k + Math.floor(r() * 5)) % colors.length];
+    const bal = put(g, GEO.ball, toon(col), [bx, by, bz], [0.17, 0.2, 0.17]);
+    // 반짝이는 점: 풍선 색 30% + 흰빛 70%를 미리 섞어 불투명으로 그린다
+    put(bal, GEO.ballLo, toon(new THREE.Color(col).multiplyScalar(0.3).getHex(), new THREE.Color(0.7, 0.7, 0.7).getHex()), [-0.35, 0.35, 0.6], 0.22);
   }
-  // 다발째 흔들리므로 다발 안에서만 하나로 합친다(16개 → 2개 드로우콜)
-  const merged = mergeStatic(g);
-  merged.userData.keep = true;
-  b.add(merged);
+  b.add(g);
 }
 
 function cart(b: THREE.Group, x: number, z: number, st: Style) {
@@ -1389,18 +1334,17 @@ function* buildTexturesJob(st: Style, t: Theme): Generator<void, ThemeTex> {
   return { facades, heights, signs, blades, stripes, scallops };
 }
 
+/** 블록 하나를 합치기 전 상태로 만든다 */
 function* buildBlockJob(st: Style, i: number, tex: ThemeTex): Generator<void, THREE.Group> {
   const b = new THREE.Group();
   const r = rng(i * 7919 + st.lane);
   if (st.uw && tex.uw) {
     yield* uwBlockJob(b, st, i, tex.uw, r);
-    yield;
-    return yield* mergeStaticJob(b);
+    return b;
   }
   if (st.esc && tex.esc) {
     yield* escBlockJob(b, st, i, tex.esc, r);
-    yield;
-    return yield* mergeStaticJob(b);
+    return b;
   }
   stanchions(b, st);
   for (const s of [-1, 1]) {
@@ -1444,8 +1388,7 @@ function* buildBlockJob(st: Style, i: number, tex: ThemeTex): Generator<void, TH
     // 벽 앞 작은 화분
     if ((i + (s > 0 ? 0 : 1)) % 3 === 0) flowerPot(b, s * (WALL - 0.2), -BLOCK * 0.38, st.trims[(i + 2) % st.trims.length]);
   }
-  yield;
-  return yield* mergeStaticJob(b);
+  return b;
 }
 
 /** 줄 맨 앞 목적지 입구 */
@@ -1596,13 +1539,16 @@ export function* sceneryJob(t: Theme, time: TimeOfDay = "day"): Generator<void, 
   if (hit) return hit;
   const st = styleAt(t, time);
   const tex = yield* buildTexturesJob(st, t);
-  const blocks: THREE.Group[] = [];
+  const raw: THREE.Group[] = [];
   for (let i = 0; i < BLOCKS; i++) {
     const b = yield* buildBlockJob(st, i, tex);
     b.userData.baseZ = -i * BLOCK;
-    blocks.push(b);
+    raw.push(b);
     yield;
   }
+  const { blocks, sources } = yield* batchBlocksJob(raw, { anisotropy: aniso, open: OPEN_GEO, detail });
+  dropSources(sources);
+  yield;
   const gt = groundTexture(st);
   const reps = (SPAN * 2) / GROUND_TILE;
   gt.repeat.set(1, reps);
@@ -1632,6 +1578,19 @@ export function* sceneryJob(t: Theme, time: TimeOfDay = "day"): Generator<void, 
   return sc;
 }
 
+/** 아틀라스에 옮겨 그린 원본 텍스처와 그 재질을 버린다(모든 테마가 같이 쓰는 것은 남긴다) */
+function dropSources(sources: THREE.Texture[]) {
+  const drop = new Set(sources);
+  if (glowTex) drop.delete(glowTex);
+  if (swirlTex) drop.delete(swirlTex);
+  for (const c of [basicCache, mapCache] as Map<string, THREE.MeshBasicMaterial | THREE.MeshToonMaterial>[])
+    for (const [k, m] of c) if (m.map && drop.has(m.map)) c.delete(k);
+  for (const t of drop) {
+    const c = t.image as HTMLCanvasElement;
+    c.width = c.height = 0;
+  }
+}
+
 /** 한 번에 다 만든다(첫 화면 등 멈춰도 되는 때만) */
 export function buildScenery(t: Theme, time: TimeOfDay = "day"): Scenery {
   const job = sceneryJob(t, time);
@@ -1652,12 +1611,8 @@ export function materialVariants(): THREE.Material[] {
   const dummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   dummy.needsUpdate = true;
   dummy.userData.shared = true;
-  const list: THREE.Material[] = [VC_TOON, toon(0xffffff), toon(0xffffff, 0x222222)];
-  for (const side of [THREE.FrontSide, THREE.DoubleSide]) {
-    for (const alphaTest of [0, 0.5]) {
-      for (const emissive of [0, 0.28]) list.push(toonMap(dummy, { side, alphaTest, emissive }));
-    }
-  }
+  const b = batchMaterials(dummy);
+  const list: THREE.Material[] = [b.solid, b.cut, b.blend, VC_TOON, toon(0xffffff), toonMap(dummy)];
   for (const map of [undefined, dummy]) {
     for (const alphaTest of [0, 0.5]) {
       list.push(basic(0xffffff, { map, alphaTest }));

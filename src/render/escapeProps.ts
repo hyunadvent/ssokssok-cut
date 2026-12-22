@@ -767,7 +767,8 @@ const TICKER =
   "◆ 국제우주청 발표: 거대 운석 지구 충돌 확실   ◆ 시민 여러분은 침착하게 우주선 탑승 줄로 이동하세요   ◆ 새치기 금지! 검은 정장 요원이 지켜보고 있습니다   ◆ 탑승은 줄 선 순서대로   ";
 
 /** 전광판 본 화면(남은 시간만 1초마다 다시 그린다) */
-function drawNews(x: CanvasRenderingContext2D, w: number, h: number, left: number, blink: boolean) {
+/** 바뀌지 않는 화면(남은 시간 숫자와 LIVE 점 깜빡임은 작은 판이 따로 그린다) */
+function drawNews(x: CanvasRenderingContext2D, w: number, h: number) {
   const bg = x.createLinearGradient(0, 0, 0, h);
   bg.addColorStop(0, "#0b1a3a");
   bg.addColorStop(1, "#163a78");
@@ -838,7 +839,7 @@ function drawNews(x: CanvasRenderingContext2D, w: number, h: number, left: numbe
   x.fillText("속보", 125, 74);
   x.textAlign = "left";
   x.font = `700 30px ${FONT}`;
-  x.fillStyle = blink ? "#ff4a4a" : "#7a1a1a";
+  x.fillStyle = "#ff4a4a";
   x.beginPath();
   x.arc(240, 72, 10, 0, Math.PI * 2);
   x.fill();
@@ -860,19 +861,12 @@ function drawNews(x: CanvasRenderingContext2D, w: number, h: number, left: numbe
   x.fillText("시민 여러분은 우주선 탑승 줄로 대피하세요", 52, 298);
 
   // 남은 시간
-  const hh = Math.floor(left / 3600);
-  const mm = Math.floor((left % 3600) / 60);
-  const ss = Math.floor(left % 60);
-  const p2 = (n: number) => String(n).padStart(2, "0");
   x.fillStyle = "rgba(0,0,0,0.35)";
   rrect(x, 32, 352, 460, 66, 8);
   x.fill();
   x.fillStyle = "#cfe0ff";
   x.font = `700 30px ${FONT}`;
   x.fillText("충돌까지", 52, 386);
-  x.fillStyle = "#ff6a5a";
-  x.font = `700 40px ${FONT}`;
-  x.fillText(`${p2(hh)}:${p2(mm)}:${p2(ss)}`, 200, 387);
 
   // 아래 자막 띠의 왼쪽 꼬리표(글자 흐름은 따로 움직이는 판이 그린다)
   x.fillStyle = "#e5282e";
@@ -882,6 +876,18 @@ function drawNews(x: CanvasRenderingContext2D, w: number, h: number, left: numbe
   x.textAlign = "center";
   x.fillText("긴급 뉴스", 100, h - 32);
   x.textAlign = "left";
+}
+
+/** 화면에서 남은 시간 숫자가 놓이는 자리(화면 캔버스 px) */
+const CLOCK = { x: 192, y: 356, w: 292, h: 58 };
+function drawClock(x: CanvasRenderingContext2D, screen: HTMLCanvasElement, left: number) {
+  const p2 = (n: number) => String(Math.floor(n)).padStart(2, "0");
+  x.drawImage(screen, CLOCK.x, CLOCK.y, CLOCK.w, CLOCK.h, 0, 0, CLOCK.w, CLOCK.h);
+  x.fillStyle = "#ff6a5a";
+  x.textAlign = "left";
+  x.textBaseline = "middle";
+  x.font = `700 40px ${FONT}`;
+  x.fillText(`${p2(left / 3600)}:${p2((left % 3600) / 60)}:${p2(left % 60)}`, 200 - CLOCK.x, 387 - CLOCK.y);
 }
 
 /**
@@ -937,7 +943,7 @@ export function buildNewsTV(): { root: THREE.Group; update(dt: number): void; di
   const CH = 565;
   let left = 72 * 3600;
   let blink = true;
-  const screenTex = canvasTex(CW, CH, (x, w, h) => drawNews(x, w, h, left, blink));
+  const screenTex = canvasTex(CW, CH, (x, w, h) => drawNews(x, w, h));
   texs.push(screenTex);
   const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, toneMapped: false });
   mats.push(screenMat);
@@ -945,6 +951,22 @@ export function buildNewsTV(): { root: THREE.Group; update(dt: number): void; di
   screen.position.set(0, CY, 0.11);
   screen.scale.set(SW, SH, 1);
   root.add(screen);
+  // 자주 바뀌는 것만 작은 판으로 덮는다: 남은 시간(1초마다 작은 텍스처만 다시 올림), LIVE 점(어두운 점을 보였다 숨김)
+  const at = (px: number, py: number): [number, number, number] => [(px / CW - 0.5) * SW, CY + (0.5 - py / CH) * SH, 0.116];
+  const clockTex = canvasTex(CLOCK.w, CLOCK.h, (x) => drawClock(x, screenTex.image as HTMLCanvasElement, left));
+  texs.push(clockTex);
+  const clockMat = new THREE.MeshBasicMaterial({ map: clockTex, toneMapped: false });
+  mats.push(clockMat);
+  const clock = new THREE.Mesh(G.plane, clockMat);
+  clock.position.set(...at(CLOCK.x + CLOCK.w / 2, CLOCK.y + CLOCK.h / 2));
+  clock.scale.set((CLOCK.w / CW) * SW, (CLOCK.h / CH) * SH, 1);
+  const dotMat = new THREE.MeshBasicMaterial({ color: 0x7a1a1a, toneMapped: false });
+  mats.push(dotMat);
+  const dot = new THREE.Mesh(G.disc, dotMat);
+  dot.position.set(...at(240, 72));
+  dot.scale.setScalar((10.6 / CW) * SW);
+  dot.visible = !blink;
+  root.add(clock, dot);
 
   // 아래 자막 흐름: 긴 글자 띠를 반복 텍스처로 두고 offset만 움직인다
   const TW = 4096;
@@ -985,24 +1007,32 @@ export function buildNewsTV(): { root: THREE.Group; update(dt: number): void; di
 
   let t = 0;
   let redraw = 0;
+  let clockDirty = false;
   return {
     root,
     update(dt: number) {
       t += dt;
-      tickTex.offset.x = (tickTex.offset.x + dt * 0.035) % 1;
-      // 1초마다 남은 시간·LIVE 점을 다시 그린다(초당 1번 업로드)
       redraw += dt;
       if (redraw >= 0.5) {
         redraw = 0;
         blink = !blink;
-        if (blink) left = Math.max(0, left - 1);
-        const c = screenTex.image as HTMLCanvasElement;
-        drawNews(c.getContext("2d")!, CW, CH, left, blink);
-        screenTex.needsUpdate = true;
+        dot.visible = !blink;
+        if (blink) {
+          left = Math.max(0, left - 1);
+          clockDirty = true;
+        }
+      }
+      if (!root.visible) return; // 아직 숨어 있는 동안에는 시간만 흐른다
+      tickTex.offset.x = (tickTex.offset.x + dt * 0.035) % 1;
+      if (clockDirty) {
+        clockDirty = false;
+        drawClock((clockTex.image as HTMLCanvasElement).getContext("2d")!, screenTex.image as HTMLCanvasElement, left);
+        clockTex.needsUpdate = true;
       }
       // 화면 미세 깜빡임 + 경광등 번갈아
       const fl = 0.94 + Math.sin(t * 31) * 0.03 + Math.sin(t * 7) * 0.03;
       screenMat.color.setScalar(fl);
+      clockMat.color.setScalar(fl);
       const on = Math.sin(t * 6) > 0;
       beacons[0].visible = beaconGlows[0].visible = on;
       beacons[1].visible = beaconGlows[1].visible = !on;

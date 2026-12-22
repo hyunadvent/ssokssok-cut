@@ -1063,7 +1063,7 @@ function* hallBlock(b: THREE.Group, st: Style, i: number, T: UwTex, r: () => num
   }
 }
 
-/** 저승 블록 하나(정적 메시를 합치기 전 단계). 부르는 쪽이 mergeStaticJob으로 합친다 */
+/** 저승 블록 하나(정적 메시를 합치기 전 단계). 부르는 쪽이 sceneryBatch.ts의 batchBlocksJob으로 합친다 */
 export function* uwBlockJob(b: THREE.Group, st: Style, i: number, T: UwTex, r: () => number): Generator<void, void> {
   if (st.uw === "styx") yield* styxBlock(b, i, T, r);
   else if (st.uw === "yeomra") yield* courtBlock(b, i, T, r);
