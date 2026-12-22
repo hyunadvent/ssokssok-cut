@@ -7,7 +7,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { graphics, onGraphics, type GraphicsSettings } from "./graphics";
-import { ARM_REST, LAMP_CENTER, PLAYER_SKINS, buildCharacter, disposeRig, setDetail, setExpression, tickRig, toon, type CharacterRig } from "./characters";
+import { ARM_REST, LAMP_CENTER, PLAYER_SKINS, buildCharacter, disposeRig, makeBlobs, npcKits, setExpression, setLod, tickRig, toon, trimParts, type CharacterRig, type KitMode, type Lod } from "./characters";
 import { buildMeteor, buildNewsTV, buildYeomra } from "./escapeProps";
 import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, sceneryJob, sceneryKey, setAnisotropy, trimSceneryCache, type SceneLight, type Scenery } from "./scenery";
 
@@ -23,8 +23,19 @@ const slotZ = (s: number) => -s * SP;
 export function setLineSpacing(v: number) {
   SP = v;
 }
-/** 플레이어 앞 몇 칸까지 외곽선·그림자를 그릴지(틈과 판정자는 이 안에서 생긴다) */
-const DETAIL_SLOTS = 6; // 외곽선·그림자를 그리는 앞쪽 칸 수(틈·판정자는 앞 2~8칸 안에 생긴다)
+/**
+ * 사람 모델 단계를 바꾸는 거리(카메라 앞 깊이). 게임 카메라에서 앞 n칸 사람의 깊이는 약 7.1 + 1.19n이다.
+ * 3칸까지 가까운 모델, 6칸까지 중간 모델, 7칸부터 먼 모델. 칸 번호가 아니라 화면에 보이는 거리로 정해 카메라가 다가가는 동안 하나씩 바뀐다.
+ * 외곽선은 먼 모델로 바뀌기 전에 이미 가늘어져 있다(characters의 LINE_FADE)
+ */
+const LOD_NEAR = 11.2;
+const LOD_FAR = 14.9;
+/** 경계에서 왔다 갔다 하지 않게 가까운 쪽으로 돌아올 때는 이만큼 더 가까워야 한다 */
+const LOD_HYST = 0.2;
+function lodFor(depth: number, cur: Lod): Lod {
+  if (depth > LOD_FAR - (cur === 2 ? LOD_HYST : 0)) return 2;
+  return depth > LOD_NEAR - (cur >= 1 ? LOD_HYST : 0) ? 1 : 0;
+}
 /** 이보다 앞은 안개에 완전히 묻혀 그리지 않는다 */
 const FAR_SLOTS = 11; // 이보다 먼 사람은 안개 속이라 그리지 않는다
 /** 저승에서 남은 인원이 이만큼 이하면 염라대왕이 보이기 시작한다 */
@@ -495,10 +506,10 @@ const STROLLER_GEO = {
   box: new THREE.BoxGeometry(1, 1, 1),
 };
 
-/** 뒤에서만 보이는 인물의 얼굴 메시를 끈다(드로우콜 절감) */
+/** 뒤에서만 보이는 인물의 얼굴을 접는다 */
 function hideFace(rig: CharacterRig) {
   const f = rig.face;
-  f.eyes.visible = f.happy.visible = f.brows.visible = f.mouth.visible = f.mouthO.visible = false;
+  f.eyes.visible = f.happy.visible = f.brows.visible = f.browsShock.visible = f.mouth.visible = f.mouthO.visible = f.mouthFlat.visible = false;
 }
 
 /** 다음 테마 만들기에 프레임마다 쓰는 시간(ms) */
@@ -537,18 +548,11 @@ const SOUL_FLOAT = 0.24;
 /** 리그를 띄운다: 발밑 그림자는 바닥에 남긴다 */
 function floatRig(rig: CharacterRig, y: number) {
   rig.root.position.y = y;
-  let sh = rig.root.userData.shadowMesh as THREE.Object3D | undefined;
-  if (sh === undefined) {
-    sh = rig.detail.find((o) => o.userData.shadow);
-    rig.root.userData.shadowMesh = sh ?? null;
-  }
-  if (sh) {
-    const s = rig.root.scale.y || 1;
-    sh.position.y = 0.012 - y / s;
-    // 높이 뜰수록 그림자가 작고 옅어진다
-    const k = Math.max(0.35, 1 - y * 0.9);
-    sh.scale.setScalar(0.7 * k);
-  }
+  const s = rig.root.scale.y || 1;
+  rig.blob.position.y = 0.012 - y / s;
+  // 높이 뜰수록 그림자가 작고 옅어진다
+  const k = Math.max(0.35, 1 - y * 0.9);
+  rig.blob.scale.setScalar(0.7 * k);
 }
 
 interface Flyer {
@@ -568,15 +572,16 @@ interface Bird {
   t: number;
 }
 const BIRD_SEC = 1.3;
+/** 새 지오메트리·외곽선 재질은 모든 새가 같이 쓴다 */
+const BIRD_BALL = new THREE.SphereGeometry(1, 10, 7);
+const BIRD_LINE = new THREE.MeshBasicMaterial({ color: 0x2a1c20, side: THREE.BackSide });
 function makeBird(): { obj: THREE.Group; wings: THREE.Object3D[] } {
   const obj = new THREE.Group();
-  const ball = new THREE.SphereGeometry(1, 12, 8);
-  const line = new THREE.MeshBasicMaterial({ color: 0x2a1c20, side: THREE.BackSide });
   const part = (color: number, pos: [number, number, number], scale: [number, number, number], parent: THREE.Object3D = obj) => {
-    const m = new THREE.Mesh(ball, toon(color));
+    const m = new THREE.Mesh(BIRD_BALL, toon(color));
     m.position.set(...pos);
     m.scale.set(...scale);
-    const l = new THREE.Mesh(ball, line);
+    const l = new THREE.Mesh(BIRD_BALL, BIRD_LINE);
     l.scale.setScalar(1.14);
     m.add(l);
     parent.add(m);
@@ -624,6 +629,14 @@ export class World {
   private playerSkinId = "basic";
   private flyers: Flyer[] = [];
   private birds: Bird[] = [];
+  /** 날아간 새는 두었다가 다시 쓴다 */
+  private birdPool: { obj: THREE.Group; wings: THREE.Object3D[] }[] = [];
+  /** 모든 사람의 발밑 둥근 그림자(그리기 호출 하나) */
+  private blobs = makeBlobs(96);
+  /** 줄 선 사람 모양을 미리 만들어 올리는 일. 끝나면 null */
+  private kitJob: Generator<THREE.BufferGeometry | null> | null = null;
+  private kitsDone = false;
+  private kitWait = 0;
   // 어깨빵 돌진 연출: 속도선, 발밑 흙먼지, 앞쪽 충격파 고리
   private shoveT = SHOVE_FX_SEC;
   private shoving = false;
@@ -935,6 +948,8 @@ export class World {
       l.shadow.bias = -0.0008;
       l.shadow.normalBias = 0.03;
     }
+    this.scene.add(this.blobs);
+    this.scene.onBeforeRender = () => this.syncBlobs();
     this.applyGraphics(graphics());
     onGraphics((g) => this.applyGraphics(g));
 
@@ -1328,7 +1343,6 @@ export class World {
       this.scene.remove(kit);
       this.exclaim.visible = prev.ex;
       disposeRig(rig);
-      bird.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     };
     r.compileAsync(this.scene, this.camera).catch(() => undefined).then(done);
   }
@@ -1341,7 +1355,7 @@ export class World {
     this.clearStaggers();
     for (const f of this.flyers) this.release(f.rig);
     this.flyers = [];
-    for (const b of this.birds) this.scene.remove(b.obj);
+    for (const b of this.birds) this.dropBird(b);
     this.birds = [];
     this.shoveT = SHOVE_FX_SEC;
     this.shoving = false;
@@ -1528,7 +1542,7 @@ export class World {
         break;
       }
       case "skillBird": {
-        const { obj, wings } = makeBird();
+        const { obj, wings } = this.birdPool.pop() ?? makeBird();
         const x = (e.side === "left" ? -1 : 1) * 0.95;
         obj.position.set(x, 1.4, this.pz);
         this.scene.add(obj);
@@ -1864,12 +1878,20 @@ export class World {
   private obtain(per: Person): CharacterRig {
     // 지오메트리·재질은 공유하므로 인물 하나는 가벼운 Object3D 묶음이다.
     // 화면 밖(뒤로 지나간) 인물은 release로 장면에서 빼서 개수를 일정하게 유지한다.
+    // 모양은 미리 만든 묶음에서 고른다. 바로 앞뒤 사람과 같은 모양은 피한다
+    const avoid: string[] = [];
+    for (const d of [-1, 1]) {
+      const near = this.game.persons.get(per.slot + d);
+      const nv = near && this.views.get(near.id);
+      if (nv) avoid.push(nv.rig.kit);
+    }
     const cutter = !!per.cutter;
     const rig = buildCharacter(per.look, cutter ? [CUTTER_TOPS[per.id % CUTTER_TOPS.length]] : this.theme.topColors, undefined, {
       soul: this.uw,
       dokkaebi: this.uw && per.dokkaebi,
       agent: this.esc && per.dokkaebi,
       angry: cutter,
+      avoid,
     });
     if (cutter) this.dressCutter(rig, per.cutter === "left" ? -1 : 1);
     this.scene.add(rig.root);
@@ -1906,6 +1928,7 @@ export class World {
     if (!v) return;
     this.views.delete(id);
     setExpression(v.rig, "shock", STAGGER_SEC);
+    setLod(v.rig, 1); // 스쳐 지나가는 0.45초라 중간 모델이면 된다
     let sp: THREE.Sprite | null = null;
     if (huh) {
       sp = new THREE.Sprite(HUH_MAT);
@@ -2084,6 +2107,7 @@ export class World {
     const g = this.game;
     this.time += dt;
     this.stepWarm();
+    this.stepKits();
     if (this.pendingTheme && this.warmed.has(sceneryKey(this.pendingTheme.theme, this.pendingTheme.time))) {
       this.applyTheme(this.pendingTheme.theme, this.pendingTheme.time);
       this.prewarmNext();
@@ -2364,6 +2388,57 @@ export class World {
     }
   }
 
+  /** 카메라 앞 깊이(모델 단계를 고르는 거리). 카메라 뒤면 음수 */
+  private viewDepth(p: THREE.Vector3): number {
+    const e = this.camera.matrixWorldInverse.elements;
+    return -(e[2] * p.x + e[6] * p.y + e[10] * p.z + e[14]);
+  }
+
+  /** 발밑 그림자를 한 묶음으로 모은다(렌더러가 장면 행렬을 갱신한 바로 뒤에 부른다) */
+  private syncBlobs() {
+    const m = this.blobs;
+    let n = 0;
+    for (const o of this.scene.children) {
+      const b = o.visible ? (o.userData.blob as THREE.Object3D | undefined) : undefined;
+      if (b?.visible && n < m.instanceMatrix.count) m.setMatrixAt(n++, b.matrixWorld);
+    }
+    m.count = n;
+    if (n) m.instanceMatrix.needsUpdate = true;
+  }
+
+  /** 모양 묶음을 올리는 데만 쓰는 작은 장면(삼각형 하나만 그린다) */
+  private kitScene = new THREE.Scene();
+  private kitMesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(undefined, new THREE.MeshBasicMaterial());
+  /**
+   * 줄 선 사람 모양을 프레임마다 조금씩 만들고 GPU에 올린다. 지금 스테이지 것부터 만들고, 이어서 다른 스테이지 것도 만들어 둔다.
+   * 판 도중에는 드문드문 해서 렉이 되지 않게 한다
+   */
+  private stepKits() {
+    if (this.kitsDone) return;
+    const busy = this.game.phase === "playing" || this.game.phase === "rush";
+    if (busy && ++this.kitWait < 8) return;
+    this.kitWait = 0;
+    this.kitJob ??= (function* (first: KitMode): Generator<THREE.BufferGeometry | null> {
+      yield* npcKits(first);
+      yield* npcKits("special");
+      yield* npcKits(first === "soul" ? "queue" : "soul");
+    })(this.uw ? "soul" : "queue");
+    const r = this.kitJob.next();
+    if (r.done) {
+      this.kitsDone = true;
+      this.kitJob = null;
+      trimParts();
+      return;
+    }
+    if (!r.value) return;
+    // 그리기 직전에 지오메트리의 모든 속성이 올라간다: 삼각형 하나만 1×1 픽셀에 그린다
+    r.value.setDrawRange(0, 3);
+    this.kitMesh.geometry = r.value;
+    this.kitMesh.frustumCulled = false;
+    this.kitScene.add(this.kitMesh);
+    this.pixelRender(this.kitScene);
+  }
+
   private syncPersons(dt: number) {
     const g = this.game;
     const seen = new Set<number>();
@@ -2395,13 +2470,14 @@ export class World {
         const rig = this.obtain(per);
         v = { rig, z: tz, bob: Math.random() * 10, dk: (this.uw || this.esc) && per.dokkaebi };
         this.views.set(per.id, v);
+        rig.root.position.set(0, 0, tz);
       }
       seen.add(per.id);
-      // 거리별 상세도: 가까운 줄(틈·판정자가 생기는 범위)은 전부, 그 너머는 외곽선·그림자 없이, 안개 너머는 그리지 않는다
+      // 거리별 모델: 가까운 줄은 자세히, 멀어질수록 가볍게, 안개 너머는 그리지 않는다
       const rel = per.slot - g.playerSlot;
       // 타이틀·결과에서는 바로 뒷사람 머리가 플레이어 머리에 겹쳐 모자처럼 보이므로 잠깐 비켜 둔다
       v.rig.root.visible = rel <= FAR_SLOTS && !(this.sc > 0.5 && rel <= 1) && per.slot <= this.yeomraCut;
-      setDetail(v.rig, rel <= DETAIL_SLOTS);
+      setLod(v.rig, lodFor(this.viewDepth(v.rig.root.position), v.rig.lod));
       // 걸어가기(틈 생성·메우기)
       const walking = Math.abs(tz - v.z) > 0.04;
       v.z += (tz - v.z) * Math.min(1, dt / 0.09);
@@ -3189,7 +3265,8 @@ export class World {
       for (let i = 0; i < FLY_LINE; i++) {
         const slot = g.playerSlot + FAR_SLOTS + 1 + i;
         const rig = buildCharacter(looks[i % looks.length], this.theme.topColors);
-        setDetail(rig, false);
+        setLod(rig, 2);
+        hideFace(rig); // 카메라가 앞에서 지나가므로 얼굴을 그리면 모두 카메라를 쳐다보는 것처럼 보인다
         rig.root.position.set(Math.sin(slot * 12.9898) * 0.06, 0, slotZ(slot));
         rig.root.rotation.y = Math.PI;
         this.scene.add(rig.root);
@@ -3253,7 +3330,10 @@ export class World {
     f.t += dt;
     const k = Math.min(1, Math.max(0, (f.t - FLY_HOLD) / FLY_SEC));
     const e = k * k * (3 - 2 * k);
-    for (const r of f.rigs) tickRig(r, dt);
+    for (const r of f.rigs) {
+      tickRig(r, dt);
+      setLod(r, lodFor(this.viewDepth(r.root.position), r.lod));
+    }
     if (k >= 1) {
       const done = f.done;
       this.endFly();
@@ -3420,7 +3500,7 @@ export class World {
   /** 분노한 추격 군중: 새치기할수록 길어지고, 눈치 바가 찰수록 다가온다. 화면 하단 영역에만 보인다. */
   private syncCrowd(dt: number) {
     const g = this.game;
-    // 화면에 세우는 군중은 4명까지(1명당 드로우콜 약 10개). 규칙상 군중 수(g.crowd)는 그대로다
+    // 화면에 세우는 군중은 4명까지. 규칙상 군중 수(g.crowd)는 그대로다
     const want = Math.min(4, g.crowd);
     while (this.crowd.length < want) {
       const i = this.crowd.length;
@@ -3439,8 +3519,8 @@ export class World {
       // 가운데 줄(플레이어 바로 뒤)은 비워 둔다: 카메라와 플레이어 사이를 막지 않고 양옆에서 몰려든다
       const row = i < 4 ? 0 : 1;
       rig.root.scale.setScalar(0.85);
-      // 발밑 그림자는 화면 밖이라 그리지 않는다(root의 첫 자식은 몸이라 직접 찾는다)
-      for (const o of rig.detail) if (o.userData.shadow) o.visible = false;
+      // 발밑 그림자는 화면 밖이라 그리지 않는다
+      rig.blob.visible = false;
       // 군중은 뒤통수만 보이므로 얼굴 메시도 끈다(공유 카드에서 돌려세울 때만 다시 켠다)
       hideFace(rig);
       const anger = new THREE.Sprite(ANGER_MAT);
@@ -3462,6 +3542,8 @@ export class World {
     this.crowdDist += (wantDist - this.crowdDist) * Math.min(1, dt * 4);
     const dist = this.crowdDist;
     for (const c of this.crowd) {
+      // 다가오면 카메라에 붙어 크게 보이므로 가까운 모델, 물러나 있으면(화면 끝) 중간 모델
+      setLod(c.rig, dist < 1.1 ? 0 : 1);
       c.phase += dt * (6 + this.crowdNear * 8);
       const jump = Math.abs(Math.sin(c.phase)) * (0.08 + this.crowdNear * 0.15);
       c.rig.root.position.set(c.ox, jump, this.camZ + dist + c.row * 0.7);
@@ -3475,6 +3557,11 @@ export class World {
       c.anger.scale.setScalar(0.26 + beat * beat * 0.1 + this.crowdNear * 0.06);
       tickRig(c.rig, dt);
     }
+  }
+
+  private dropBird(b: Bird) {
+    this.scene.remove(b.obj);
+    this.birdPool.push({ obj: b.obj, wings: b.wings });
   }
 
   private updateBirds(dt: number) {
@@ -3491,7 +3578,7 @@ export class World {
     }
     this.birds = this.birds.filter((b) => {
       if (b.t < BIRD_SEC) return true;
-      this.scene.remove(b.obj);
+      this.dropBird(b);
       return false;
     });
   }
@@ -3684,6 +3771,7 @@ export class World {
       c.rig.root.rotation.y = Math.PI;
       c.rig.headPivot.rotation.set(-0.05, 0, 0);
       setExpression(c.rig, "angry");
+      setLod(c.rig, 0);
     });
     r.setPixelRatio(1);
     r.setSize(w, h, false);
