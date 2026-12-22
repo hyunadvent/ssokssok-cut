@@ -915,9 +915,9 @@ export class Ui {
             <span class="item-desc">새치기하다 들켜도 애교로 한 번 넘어가요.</span>
             <button class="btn sm secondary" data-item-buy></button>
           </div>
-          <button class="btn secondary stage-open" data-stages hidden></button>
           <button class="btn" data-start>시작하기</button>
           <div class="btn-row">
+            <button class="btn secondary stage-open" data-stages hidden></button>
             <button class="btn secondary" data-rank>랭킹 보기</button>
           </div>
           <p class="title-best" data-best></p>
@@ -990,7 +990,9 @@ export class Ui {
       }
       const ttl = titleFor(profile.bestCount).name;
       const uwt = underworldTitleFor(profile.stageBest.underworld ?? 0);
-      $("[data-best]").textContent = profile.bestScore > 0 ? `${ttl}${uwt ? ` · ${uwt.name}` : ""} · 최고 ${fmt(profile.bestScore)}점 · ${fmt(profile.bestCount)}명` : "첫 새치기에 도전해 보세요";
+      // 줄이 바뀌어도 칭호·점수 가운데가 끊기지 않게 항목 안의 빈칸은 붙여 둔다
+      const bestParts = [ttl, uwt?.name, `최고 ${fmt(profile.bestScore)}점`, `${fmt(profile.bestCount)}명`];
+      $("[data-best]").textContent = profile.bestScore > 0 ? bestParts.flatMap((x) => (x ? [x.replace(/ /g, "\u00a0")] : [])).join("\u00a0· ") : "첫 새치기에 도전해 보세요";
       // 스테이지 선택 버튼: 처음 1000명을 넘겨 다음 세계를 연 사람에게만 보인다(숨겨진 발견 요소)
       const sp = $<HTMLButtonElement>("[data-stages]");
       const open = STAGES.filter((s) => s.playable && profile.unlockedStages.includes(s.id));
@@ -1003,7 +1005,7 @@ export class Ui {
           /* noop */
         }
         const cur = STAGES.find((s) => s.id === profile.selectedStage) ?? STAGES[0];
-        sp.innerHTML = `<span>스테이지 선택</span><small>스테이지${cur.order} · ${cur.name}</small>${fresh ? `<em class="stage-new">NEW</em>` : ""}`;
+        sp.innerHTML = `<span>스테이지 선택</span><small>${cur.order} · ${cur.name}</small>${fresh ? `<em class="stage-new">NEW</em>` : ""}`;
       }
       const adfree = opts.price("adFree");
       const af = $("[data-adfree]");

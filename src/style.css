@@ -2185,17 +2185,41 @@ body {
   padding: 6px var(--space-3) var(--space-2);
 }
 
+/* 버튼은 낮게 그리되(캐릭터가 설 자리), 누르는 영역은 위아래로 넓혀 44px를 지킨다 */
 .title-card .btn {
-  min-height: 48px;
-}
-
-.title-card .btn-row .btn {
+  position: relative;
   min-height: 44px;
 }
 
-.title-best {
+.title-card .btn-row .btn,
+.title-card .item-row .btn.sm {
+  min-height: 40px;
+}
+
+.title-card .btn-row .btn::before,
+.title-card .item-row .btn.sm::before,
+.ret-chip::before {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+/* 칩은 테두리 2px만큼 더 넓힌다 */
+.ret-chip::before {
+  inset: -6px 0;
+}
+
+/* 스테이지 선택과 랭킹 보기: 한 줄에 반씩 */
+.title-card .btn-row .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 var(--space-1);
+}
+
+.card .title-best {
   margin: var(--space-2) 0 0;
   text-align: center;
+  text-wrap: balance;
 }
 
 /* 게임 오버: 왜 끝났는지(시선 그림 + 한 줄) */
@@ -2278,10 +2302,13 @@ body {
   align-items: center;
   justify-content: center;
   gap: 0;
-  margin-bottom: var(--space-2);
-  line-height: 1.25;
+  line-height: 1.2;
 }
 .stage-open small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
   color: var(--color-text-subtle);
@@ -2506,8 +2533,9 @@ body {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
+  gap: var(--space-2) 6px;
+  /* 폭이 좁은 폰(320px)에서도 칩 두 개가 한 줄에 들어가게 화면 여백을 조금 넘겨 쓴다 */
+  margin: var(--space-2) -18px 0;
   pointer-events: auto;
 }
 
@@ -2540,11 +2568,12 @@ body {
 }
 
 .ret-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 44px;
-  padding: 0 10px 0 5px;
+  gap: 4px;
+  min-height: 38px;
+  padding: 0 8px 0 4px;
   border: 2px solid #fff;
   border-radius: 999px;
   background: linear-gradient(180deg, #fff 0%, var(--pt-peach) 100%);
@@ -2630,6 +2659,14 @@ body {
 .ret-pips i.on {
   background: var(--pt-mint-deep);
   box-shadow: none;
+}
+
+/* 아주 좁은 폰(320px급): 칩을 한 줄로 두고, 안내 문구를 접어 캐릭터 자리를 남긴다 */
+@media (max-width: 340px) {
+  .ret-chip[data-goals] > svg,
+  .screen:has(.title-card) .tagline {
+    display: none;
+  }
 }
 
 @keyframes retFlame {
