@@ -15,7 +15,8 @@ import { ADMOB_TEST_REWARDED, PLAY_CONFIG } from "./play.config";
  */
 
 const native = Capacitor.isNativePlatform();
-const adId = (id: string) => (id && !import.meta.env.DEV ? id : ADMOB_TEST_REWARDED);
+/** 개발 서버는 늘 테스트 광고, 그 밖에는 콘솔 광고 단위. 비어 있으면 그 광고를 쓰지 않는다 */
+const adId = (id: string) => (import.meta.env.DEV ? ADMOB_TEST_REWARDED : id);
 
 export const AD_IDS = {
   rewardedContinue: adId(PLAY_CONFIG.admob.rewardedContinue),
