@@ -175,7 +175,6 @@ function checkGoals() {
     g.done = true;
     popped = true;
     world.clearGoal(g.kind);
-    haptic("confetti");
     sfx.milestone();
     ui.milestone(g.kind === "best" ? "신기록!" : `칭호 달성: ${g.label}`);
   }
@@ -186,7 +185,6 @@ function checkGoals() {
     if (st.at <= profile.bestCount || rookieShown.has(i)) continue;
     rookieShown.add(i);
     const show = () => {
-      haptic("confetti");
       sfx.milestone();
       ui.milestone(`첫 ${fmt(st.at)}명 돌파! +${fmt(st.coins)}코인`);
     };
@@ -207,7 +205,6 @@ function onGameEvent(e: GameEvent) {
       tutCuts++;
       // 문구는 착지한 플레이어 머리 위에 띄운다. 카메라가 따라온 뒤의 화면 좌표라 앞사람·눈치 바를 가리지 않는다
       const land = world.restScreen(1.75);
-      haptic(e.perfect ? "success" : "tickMedium");
       const streak = game.perfectStreak;
       sfx.cut(streak);
       const comboUp = e.perfect && TUNING.comboSteps.some((c) => c.streak === streak);
@@ -227,12 +224,10 @@ function onGameEvent(e: GameEvent) {
       if (e.nearMiss) {
         visSlowT = Math.max(visSlowT, TUNING.nearMissSlowSec);
         sfx.nearMiss();
-        haptic("basicMedium");
         ui.floatText(`간발! +${TUNING.nearMissBonus}`, land.x, land.y - 0.07, "near");
       }
       if (e.perfect && TUNING.perfectMilestones.includes(streak)) {
-        // 연속 Perfect 축하는 화면을 가려 문구 없이 소리와 진동으로만 알린다
-        haptic("confetti");
+        // 연속 Perfect 축하는 화면을 가려 문구 없이 소리로만 알린다
         sfx.milestone();
       }
       checkGoals();
@@ -240,7 +235,6 @@ function onGameEvent(e: GameEvent) {
     }
     case "oops": {
       // 초보 도움: 보는 쪽으로 가려다 헛걸음으로 되돌아오고, 그 사람이 보는 쪽과 눌러야 할 쪽을 알려 준다
-      haptic("error");
       sfx.ignored();
       world.nudge(e.side);
       const look = e.side === "left" ? "왼쪽" : "오른쪽";
@@ -277,7 +271,6 @@ function onGameEvent(e: GameEvent) {
       ui.speedLines(true, e.kind === "rainbow");
       break;
     case "rushBlast":
-      haptic("tap");
       sfx.blast(game.rushCount - rushFrom - 1);
       checkGoals();
       break;
@@ -286,7 +279,6 @@ function onGameEvent(e: GameEvent) {
       const r = act({ t: "pickpocket" });
       const stolen = r.ok ? -r.coins : 0;
       runStolen += stolen;
-      haptic("error");
       sfx.ignored();
       const at = world.restScreen(1.75);
       ui.floatText(stolen > 0 ? `소매치기! -${fmt(stolen)}코인` : "소매치기! 지갑이 비어 있었어요", at.x, Math.max(0.12, at.y - 0.12), "stolen");
@@ -294,8 +286,7 @@ function onGameEvent(e: GameEvent) {
       break;
     }
     case "rainbowTicket":
-      // 문구 없이 소리·진동과 HUD 티켓 칸으로 알린다(앞사람을 가리지 않게)
-      haptic("success");
+      // 문구 없이 소리와 HUD 티켓 칸으로 알린다(앞사람을 가리지 않게)
       sfx.milestone();
       break;
     case "rushEnd": {
@@ -314,7 +305,6 @@ function onGameEvent(e: GameEvent) {
       break;
     }
     case "cutterIn": {
-      haptic("tickWeak");
       sfx.ignored();
       const p = world.project(e.person.slot, 2.0);
       ui.floatText("새치기!", p.x, p.y, "broken");
@@ -322,14 +312,12 @@ function onGameEvent(e: GameEvent) {
     }
     case "cutterFling": {
       if (game.phase === "over") break;
-      haptic("basicMedium");
       sfx.nearMiss();
       const ps2 = world.playerScreen();
       ui.floatText("저리 가요!", ps2.x, ps2.y - 0.1, "near");
       break;
     }
     case "cutterCaught": {
-      haptic("error");
       bgm.gameOver();
       sfx.caught();
       slowT = 0.7;
@@ -372,7 +360,6 @@ function onGameEvent(e: GameEvent) {
       break;
     }
     case "pardon": {
-      haptic("success");
       sfx.aegyo();
       const ms = Math.round(e.duration * 1000) + 300;
       // 새치기당한 사람은 이미 제쳐져 플레이어 바로 뒤(화면 아래 끝)에 있다. 말풍선은 플레이어 발밑 쪽에 띄운다
@@ -392,7 +379,6 @@ function onGameEvent(e: GameEvent) {
       break;
     }
     case "skillReady":
-      haptic("success");
       sfx.combo();
       // 어깨빵은 화면을 가려 문구 없이 스킬 버튼이 뜨는 것으로 알린다
       if (e.skill !== "shove") ui.floatText("파랑새 마법 준비!", ps.x, ps.y - 0.12, "perfect");
@@ -401,9 +387,8 @@ function onGameEvent(e: GameEvent) {
       ui.floatText("어깨빵이 사라졌어요", ps.x, ps.y - 0.12, "broken");
       break;
     case "skillShove": {
-      haptic("confetti");
       sfx.rushStart();
-      // 문구는 띄우지 않는다: 앞에 줄 선 사람들 얼굴을 가린다. 돌진 연출·소리·진동으로만 알린다
+      // 문구는 띄우지 않는다: 앞에 줄 선 사람들 얼굴을 가린다. 돌진 연출과 소리로만 알린다
       if (e.perfect) {
         // 두목 어깨빵(늘)과 틈이 생긴 직후의 건달 어깨빵은 Perfect 새치기로 친다: 착지한 머리 위에 Perfect만 짧게
         const land = world.restScreen(1.75);
@@ -418,13 +403,11 @@ function onGameEvent(e: GameEvent) {
       break;
     }
     case "skillBird":
-      haptic("success");
       sfx.perfect(3);
       ui.floatText("파랑새 마법! 다들 새를 봐요", ps.x, ps.y - 0.14, "perfect");
       track("skill", { kind: "bird", turned: e.turned.length });
       break;
     case "perkOffer":
-      haptic("success");
       sfx.combo();
       ui.perkOffer(e.offer, game.perks, e.duration, e.round, e.of);
       break;
@@ -432,14 +415,12 @@ function onGameEvent(e: GameEvent) {
       ui.perkPick(e.side);
       ui.updatePerks(game.perks, game.spentPerks);
       if (e.perk) {
-        haptic("confetti");
         sfx.milestone();
       }
       track("perk_pick", { perk: e.perk ?? "", level: e.level, count: game.count });
       break;
     case "themeChange":
       // 멈추지 않고 바로 다음 테마 줄로 이어진다. 안내는 화면 위쪽에 잠깐만 띄운다
-      haptic("confetti");
       sfx.arrival();
       ui.arrival(e.prev.arrivalTitle, e.prev.arrivalGoods, e.timeChanged ? `${e.theme.name} · ${TIME_LABEL[e.time]}` : e.theme.name);
       track("line_arrival", { theme: e.prev.id, count: game.count });
@@ -509,7 +490,6 @@ function useSkill() {
   }
   if (game.stage.centerAction === "slide") {
     if (game.phase !== "playing" && game.phase !== "rush") return;
-    haptic("tickWeak");
     game.tapCenter();
     return;
   }
@@ -539,7 +519,6 @@ const STX = { hit: 1.2, dark: 2.0, swap: 2.2, light: 2.4 } as const;
 const STAGE_CARD_SEC = 4;
 
 function onStageClear(from: StageDef, to: StageDef | null) {
-  haptic("confetti");
   sfx.milestone();
   track("stage_clear", { stage: from.id, count: game.count });
   if (!to) {
@@ -567,7 +546,6 @@ function updateStageTransition(dt: number) {
   stx.t += dt;
   const t = stx.t - stx.d;
   if (prev < STX.hit && t >= STX.hit) {
-    haptic("error");
     sfx.caught();
     ui.flash();
   }
@@ -662,7 +640,6 @@ function yeomraTalk(): () => void {
         const p = world.yeomraScreen() ?? { x: 0.5, y: 0.22 };
         els.push(ui.sayKing(text, p.x, p.y, ms));
       }
-      if (who === "king") haptic("tickWeak");
     }, TALK_AT[i] * 1000),
   );
   return () => {
@@ -914,7 +891,6 @@ function startCountdown(sec = COUNT_SEC, ready = false) {
   countT = sec;
   ui.countdown(Math.ceil(sec), ready ? "준비" : undefined);
   sfx.countdown(Math.ceil(sec));
-  haptic("tickWeak");
 }
 
 function updateCountdown(dt: number) {
@@ -926,7 +902,6 @@ function updateCountdown(dt: number) {
     countT = 0;
     ui.countdown(0);
     sfx.countdown(0);
-    haptic("tickMedium");
     // 첫 틈은 "시작!" 글자가 위로 날아간 뒤(0.4초) 생긴다. 10초 마감은 시작 시점부터 그대로 센다
     if (screen === "play") {
       game.start(0.4);
@@ -938,7 +913,6 @@ function updateCountdown(dt: number) {
   } else if (now !== before) {
     ui.countdown(now);
     sfx.countdown(now);
-    haptic("tickWeak");
   }
 }
 
@@ -1468,7 +1442,6 @@ function frame(now: number) {
       if (heartT <= 0) {
         const k = (danger - 0.6) / 0.4;
         sfx.heartbeat(k);
-        haptic("tickWeak");
         heartT = 0.62 - 0.32 * k;
       }
     } else heartT = 0;
