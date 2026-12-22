@@ -82,12 +82,17 @@ export function perfectRushNeed(base: number, comboLevel: number): number {
   return Math.max(PERFECT_RUSH_MIN, base - TUNING.perks.combo.value * comboLevel);
 }
 
+/** 피닉스의 주인이 한 판에 되살아날 수 있는 최대 횟수: 처음 1번 + rechargeCount명마다 1번 */
+export function phoenixRushes(count: number): number {
+  return 1 + Math.floor(Math.max(0, count) / Math.max(1, TUNING.phoenix.rechargeCount));
+}
+
 /**
  * 한 판 질주로 제친 인원의 상한(게임의 isScorePlausible과 서버 checkRun이 같이 쓴다).
  * 황금 티켓은 줄마다 200명, 콤보 질주는 1번에 comboRushMaxBlast명, 무지개 질주는 1번에 rainbowRushMaxBlast명.
  * 특전: 튼튼한 다리는 질주 1번마다, 황금 냄새는 줄마다 더 인정한다.
  */
-export function rushAllowance(linesCleared: number, perfects: number, rainbowRushes: number, perks: readonly string[], perfectRush = false, extraRushSec = 0): number {
+export function rushAllowance(linesCleared: number, perfects: number, rainbowRushes: number, perks: readonly string[], perfectRush = false, extraRushSec = 0, phoenix = 0): number {
   // 예전 번들은 연속 기준이 1 적다(콤보 5, 퍼펙트맨 4). 그 판도 거절하지 않게 상한은 1 적은 기준으로 센다
   const combo = TUNING.perks.combo.value * perkLevel(perks, "combo");
   const streak = Math.max(2, TUNING.comboRushStreak - 1 - combo);
@@ -96,9 +101,10 @@ export function rushAllowance(linesCleared: number, perfects: number, rainbowRus
   // 퍼펙트맨 질주: Perfect perfectManStreak번(콤보 달인 특전이면 그만큼 적게)마다 1번(콤보 질주와 겹치면 실제로는 한 번이지만, 상한이라 둘 다 센다)
   const pmStreak = Math.max(2, TUNING.perfectManStreak - 1 - combo);
   const pmRushes = perfectRush ? Math.floor(perfects / pmStreak) : 0;
-  const rushes = lines + combos + rainbowRushes + pmRushes;
+  const rushes = lines + combos + rainbowRushes + pmRushes + phoenix;
   return (
-    lines * 200 +
+    // 피닉스 부활 질주는 황금 티켓 질주와 길이가 같다
+    (lines + phoenix) * 200 +
     combos * TUNING.comboRushMaxBlast +
     pmRushes * TUNING.perfectManMaxBlast +
     rainbowRushes * TUNING.rainbowRushMaxBlast +

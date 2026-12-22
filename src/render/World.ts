@@ -1591,8 +1591,20 @@ export class World {
         this.burst(0xffffff, true);
         this.punch = Math.max(this.punch, 0.6);
         break;
+      case "phoenix":
+        // 피닉스 부활: 날개를 활짝 펴고 불기둥이 선다. 바로 이어 rushStart가 온다
+        this.player.wings?.flare();
+        setExpression(this.player, "happy", 1);
+        for (const v of this.views.values()) if (v.rig.state.expr === "angry") setExpression(v.rig, "normal");
+        this.exclaim.visible = false;
+        this.shake = 0.14;
+        this.squash = 1;
+        break;
+      case "phoenixReady":
+        this.burst(0xff8a1e);
+        break;
       case "rushStart":
-        this.burst(0xffd23f, e.kind === "rainbow");
+        this.burst(e.kind === "phoenix" ? 0xff8a1e : 0xffd23f, e.kind === "rainbow");
         this.punch = 1;
         break;
       case "caught":
@@ -2247,6 +2259,7 @@ export class World {
     }
     const walking = (this.caughtSide ? this.caughtMoveT < 1 : this.moveT < 1) || (!this.caughtSide && Math.abs(slotZ(g.playerSlot) - this.pz) > 0.02);
     this.animateWalk(this.player, walking, 1.6);
+    this.player.wings?.setFast(g.phase === "rush");
     tickRig(this.player, dt);
     if (this.shoving) {
       // 어깨빵: 앞쪽 팔은 몸에 붙여 어깨를 세우고, 뒤쪽 팔은 뒤로 젖힌다
@@ -2278,7 +2291,7 @@ export class World {
       gm.opacity = 0.25 + Math.sin(this.time * 20) * 0.1;
       // 무지개 질주: 몸을 감싼 빛이 무지개색으로 바뀌어 간다
       if (g.rushKind === "rainbow") gm.color.setHSL((this.time * 1.5) % 1, 1, 0.6);
-      else gm.color.setHex(0xffd23f);
+      else gm.color.setHex(g.rushKind === "phoenix" ? 0xff9a2a : 0xffd23f);
       this.glow.position.set(this.px, 0.6, this.pz);
     } else {
       this.glow.visible = false;

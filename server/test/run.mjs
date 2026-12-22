@@ -382,6 +382,26 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
     basic: sim.checkRun({ ...synth, character: "basic" }),
   });
   check("안 가진 퍼펙트맨으로 적어 보낸 판은 상한을 늘리지 않는다", sim.serverVerdict({ ...synth, character: "perfect" }, false) === "rush_too_long");
+  // 피닉스의 주인: 어떤 까닭으로 끝나도 한 번 되살아나 황금 티켓과 같은 길이(5초)로 질주하고, 1000명을 더 제치면 다시 쓴다
+  for (const [reason, stage] of [["caught", "queue"], ["caught", "underworld"], ["nunchi", "queue"], ["closed", "queue"], ["ghost", "underworld"], ["slideCaught", "underworld"], ["cutter", "escape"]]) {
+    const px = sim.phoenixCase(reason, stage);
+    check(`피닉스 부활(${stage} ${reason}): 끝나지 않고 황금 질주`, px.first.phase === "rush" && px.first.kind === "phoenix" && px.first.seen[0] === reason && px.first.rushSec === sim.ticketRushSec && px.first.charge === 0 && px.first.caughtEvents === 0, px);
+    check(`피닉스 부활(${stage} ${reason}): 충전 전에는 그대로 끝난다`, px.second.phase === "over" && px.second.reason === reason && px.second.revives === 1, px);
+    if (reason !== "closed") check(`피닉스 부활(${stage} ${reason}): 1000명을 더 제치면 다시 부활`, px.charged.before < 1 && px.charged.after === 1 && px.charged.ready === 1 && px.third.phase === "rush" && px.third.revives === 2, px);
+  }
+  const noPx = sim.phoenixCase("caught", "queue", "basic");
+  check("기본 캐릭터는 부활하지 않는다", noPx.first.phase === "over" && noPx.first.seen.length === 0, noPx);
+  let pxRushes = 0;
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const px = sim.simulate("phoenix", seed, 400);
+    pxRushes += px.rushes.phoenix ?? 0;
+    check(`피닉스의 주인 자동 플레이 판 인정(seed ${seed})`, sim.serverVerdict(px.stats) === null, { reason: sim.serverVerdict(px.stats), ...px.stats, rushes: px.rushes });
+  }
+  check("피닉스 질주가 실제로 났다", pxRushes > 0, pxRushes);
+  const pxSynth = { mode: "normal", score: 400, count: 380, rushCount: 350, playTime: 60, linesCleared: 0, perfects: 0, rainbowRushes: 0, perks: [] };
+  check("피닉스 부활 질주 몫만큼 상한이 늘어난다", sim.checkRun({ ...pxSynth, character: "phoenix" }) === null && sim.checkRun({ ...pxSynth, character: "basic" }) === "rush_too_long");
+  check("안 가진 피닉스의 주인으로 적어 보낸 판은 상한을 늘리지 않는다", sim.serverVerdict({ ...pxSynth, character: "phoenix" }, false) === "rush_too_long");
+  check("피닉스의 주인: 20,000코인으로 산다", sim.buyCharacter("phoenix", 20000).ok && sim.buyCharacter("phoenix", 20000).coins === 0 && !sim.buyCharacter("phoenix", 19999).ok);
   // 안 가진 캐릭터를 적어 보내면 그 능력은 인정하지 않는다
   const pm1 = sim.simulate("perfect", 1);
   check("안 가진 퍼펙트맨 판은 능력 없이 본다", sim.serverVerdict(pm1.stats, false) === sim.checkRun({ ...pm1.stats, character: undefined }), {

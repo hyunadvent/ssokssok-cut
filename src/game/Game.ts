@@ -2,7 +2,7 @@ import { TUNING, diff, nunchiFillSec, comboMultiplier, gapLifeSec, stageDiffCoun
 import { Rng } from "./rng";
 import { THEMES, PERSONAS, GHOST_LINES, SLIDE_LINES, CUTTER_LINES, themeById, type Theme } from "./themes";
 import { type StageDef, type StageId, stageDef, nextStage } from "./stages";
-import { type PerkId, perkLevel, perfectRushNeed, perkMax, rollPerkOffer, rushAllowance } from "./perks";
+import { type PerkId, perkLevel, perfectRushNeed, perkMax, phoenixRushes, rollPerkOffer, rushAllowance } from "./perks";
 
 /**
  * 쏙쏙 새치기 게임 규칙(렌더링과 분리된 순수 로직).
@@ -80,8 +80,8 @@ export interface Gap {
   extraLife: number;
 }
 
-/** 질주 종류: 황금 티켓 / Perfect 연속(콤보) / 무지개 티켓 / 퍼펙트맨(Perfect perfectManStreak 연속) */
-export type RushKind = "golden" | "combo" | "rainbow" | "perfect";
+/** 질주 종류: 황금 티켓 / Perfect 연속(콤보) / 무지개 티켓 / 퍼펙트맨(Perfect perfectManStreak 연속) / 피닉스의 주인 부활 */
+export type RushKind = "golden" | "combo" | "rainbow" | "perfect" | "phoenix";
 
 export type GameEvent =
   | { type: "start" }
@@ -121,6 +121,10 @@ export type GameEvent =
   /** 애교부리기(아이템) 또는 판다 능력으로 들킨 걸 봐줌: duration초 동안 틈이 모두 닫히고 눈치 바가 멈춘다 */
   /** 모르쇠 특전: 가득 찬 눈치 바를 한 번 비웠다 */
   | { type: "nunchiSaved" }
+  /** 피닉스의 주인: 끝날 판에서 되살아남(바로 뒤에 kind가 phoenix인 rushStart가 온다). reason: 끝날 뻔한 까닭 */
+  | { type: "phoenix"; reason: OverReason; by: Person | null }
+  /** 피닉스의 주인: 부활한 뒤 phoenix.rechargeCount명을 제쳐 부활을 다시 쓸 수 있음 */
+  | { type: "phoenixReady" }
   | { type: "pardon"; kind: PardonKind; side: Side | "center"; by: Person; duration: number }
   /** 스킬 게이지가 다 차서 스킬을 쓸 수 있게 됨 / 쓰지 않고 지나가 사라짐 */
   | { type: "skillReady"; skill: SkillKind }
@@ -166,6 +170,8 @@ export interface GameOptions {
   scoreMult?: number;
   /** 황금 티켓 질주·콤보 질주에 더하는 초(황금왕) */
   kingRushSec?: number;
+  /** 피닉스의 주인: 어떤 이유로든 판이 끝날 때 되살아나 황금 질주를 한다. phoenix.rechargeCount명을 더 제치면 다시 쓸 수 있다 */
+  phoenix?: boolean;
   /** 시작 스테이지(기본 queue) */
   stage?: StageId;
   /** 튜토리얼이 켜진 스테이지(저승: 처음 tutorialCuts번의 틈을 보통·귀신 번갈아 낸다) */
@@ -249,6 +255,16 @@ export class Game {
   playTime = 0;
   revived = false;
 
+  /** 피닉스의 주인이 마지막으로 되살아났을 때의 누적 인원(부활을 쓸 수 있으면 null). 스테이지를 넘어도 이어진다 */
+  private phoenixAt: number | null = null;
+  /** 이번 판에 피닉스로 되살아난 횟수 */
+  phoenixRevives = 0;
+  /** 피닉스 부활 준비 정도 0~1(1이면 쓸 수 있음). 피닉스의 주인이 아니면 null */
+  get phoenixCharge(): number | null {
+    if (!this.opts.phoenix) return null;
+    return this.phoenixAt == null ? 1 : Math.min(1, (this.count - this.phoenixAt) / Math.max(1, TUNING.phoenix.rechargeCount));
+  }
+
   overReason: OverReason | null = null;
   /** 들킨 판에서 내가 들어가려던 쪽(보는 쪽으로 들어갔을 때만, 결과 팝업의 '왜 들켰는지' 안내용) */
   overSide: Side | null = null;
@@ -328,6 +344,7 @@ export class Game {
       perkPicks: Math.max(1, Math.floor(opts.perkPicks ?? 1)),
       scoreMult: opts.scoreMult ?? 1,
       kingRushSec: opts.kingRushSec ?? 0,
+      phoenix: opts.phoenix ?? false,
       stage: opts.stage ?? "queue",
       tutorialStages: opts.tutorialStages ?? [],
       oops: Math.max(0, Math.floor(opts.oops ?? 0)),
@@ -697,7 +714,7 @@ export class Game {
     if (!judge) return;
     const pardon = this.usePardon(judge);
     if (!pardon) {
-      this.gameOver("slideCaught", judge, this.rng.pick(SLIDE_LINES));
+      if (!this.gameOver("slideCaught", judge, this.rng.pick(SLIDE_LINES))) return;
       this.emit({ type: "caught", side: "center", by: judge, line: this.overLine, how: "slide" });
       return;
     }
@@ -881,7 +898,7 @@ export class Game {
         this.emit({ type: "tapIgnored", side });
         return;
       }
-      this.gameOver("cutter", cut, this.rng.pick(CUTTER_LINES));
+      if (!this.gameOver("cutter", cut, this.rng.pick(CUTTER_LINES))) return;
       this.emit({ type: "cutterCaught", side, by: cut, line: this.overLine });
       return;
     }
@@ -914,11 +931,8 @@ export class Game {
       // 면죄부: 틈으로 들어갔다가 들켰지만 애교로 넘어간다(아래에서 새치기는 그대로 성공 처리)
       pardon = this.usePardon(judge);
       if (!pardon) {
-        if (ghost) this.gameOver("ghost", judge, this.rng.pick(GHOST_LINES));
-        else {
-          this.gameOver("caught", judge, this.rng.pick(this.theme.protests));
-          this.overSide = side;
-        }
+        if (!this.gameOver(ghost ? "ghost" : "caught", judge, this.rng.pick(ghost ? GHOST_LINES : this.theme.protests))) return;
+        if (!ghost) this.overSide = side;
         this.emit({ type: "caught", side, by: judge, line: this.overLine, how: ghost ? "ghost" : "side" });
         return;
       }
@@ -1129,6 +1143,11 @@ export class Game {
    * 이번 이동이 넘긴 초과 인원은 끝난 스테이지에 남는다. 클리어는 줄 도착 1번으로 친다(특전 카드 1장)
    */
   private checkStageClear() {
+    // 제친 인원이 바뀌는 모든 이동이 여기를 지난다: 피닉스 부활 재충전도 함께 본다
+    if (this.phoenixAt != null && this.count - this.phoenixAt >= TUNING.phoenix.rechargeCount) {
+      this.phoenixAt = null;
+      this.emit({ type: "phoenixReady" });
+    }
     if (this.clearedThisStage || this.stageCount < TUNING.stageLength || this.phase === "over" || this.phase === "stageClear") return;
     this.clearedThisStage = true;
     this.stagesCleared++;
@@ -1331,7 +1350,8 @@ export class Game {
 
   // ───────────────────────── 게임 오버 / 이어하기 ─────────────────────────
 
-  private gameOver(reason: OverReason, by: Person | null, line: string) {
+  /** 판을 끝낸다. 피닉스의 주인이 되살아나면 끝나지 않고 false를 돌려준다(부르는 쪽은 들킴 처리를 하지 않는다) */
+  private gameOver(reason: OverReason, by: Person | null, line: string): boolean {
     this.phase = "over";
     this.overReason = reason;
     this.overBy = by;
@@ -1339,12 +1359,36 @@ export class Game {
     this.buffered = null;
     this.dkHold = false;
     this.cutHold = false;
+    if (this.opts.phoenix && this.phoenixAt == null) {
+      this.phoenixRise(reason, by);
+      return false;
+    }
+    return true;
+  }
+
+  /** 피닉스의 주인: 불꽃과 함께 되살아나 황금 티켓과 같은 길이의 황금 질주를 한다 */
+  private phoenixRise(reason: OverReason, by: Person | null) {
+    this.phoenixAt = this.count;
+    this.phoenixRevives++;
+    this.recover();
+    this.moveT = 0;
+    this.emit({ type: "phoenix", reason, by });
+    this.startRush(TUNING.ticketRushSec, "phoenix");
   }
 
   /** 리워드 광고 이어하기(한 판에 1회) */
   revive(): boolean {
     if (this.phase !== "over" || this.revived) return false;
     this.revived = true;
+    this.recover();
+    this.spawnT = TUNING.reviveNoGapSec; // 광고에서 돌아와 숨 돌릴 틈(기본 1초)은 새 틈이 생기지 않는다
+    this.reviveT = TUNING.reviveNoGapSec; // 같은 시간 동안 눈치 바도 멈춘다
+    this.emit({ type: "revive" });
+    return true;
+  }
+
+  /** 끝난 판을 이어 갈 수 있게 되돌린다(광고 이어하기·피닉스 부활 공통) */
+  private recover() {
     if (this.overBy) {
       // 들킨 상대는 일단 폰을 보게 해서 바로 다시 들키지 않게
       this.overBy.gaze = "phone";
@@ -1373,17 +1417,13 @@ export class Game {
     this.overSide = null;
     this.overBy = null;
     this.phase = "playing";
-    this.spawnT = TUNING.reviveNoGapSec; // 광고에서 돌아와 숨 돌릴 틈(기본 1초)은 새 틈이 생기지 않는다
-    this.reviveT = TUNING.reviveNoGapSec; // 같은 시간 동안 눈치 바도 멈춘다
-    this.emit({ type: "revive" });
-    return true;
   }
 
   /** 시간 대비 과도한 기록은 리더보드에 제출하지 않는다(서버 검증이 없으므로) */
   isScorePlausible(): boolean {
     const normal = this.count - this.rushCount;
     if (this.playTime < 1) return this.count <= 3;
-    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= rushAllowance(this.linesCleared, this.perfects, this.rainbowRushes, this.perks, this.opts.perfectRush, this.opts.kingRushSec);
+    return normal / this.playTime <= TUNING.maxCutsPerSec && this.rushCount <= rushAllowance(this.linesCleared, this.perfects, this.rainbowRushes, this.perks, this.opts.perfectRush, this.opts.kingRushSec, this.opts.phoenix ? phoenixRushes(this.count) : 0);
   }
 
   // ───────────────────────── 매 프레임 ─────────────────────────
@@ -1488,7 +1528,7 @@ export class Game {
     if (this.stageCount === 0) {
       this.idleT += dt;
       if (this.idleT >= TUNING.firstMoveSec) {
-        this.gameOver("closed", null, "여기까지만 받을게요~ 다음에 또 오세요!");
+        if (!this.gameOver("closed", null, "여기까지만 받을게요~ 다음에 또 오세요!")) return;
         this.emit({ type: "closed", line: this.overLine });
         return;
       }
@@ -1514,7 +1554,7 @@ export class Game {
         this.emit({ type: "nunchiSaved" });
       } else if (this.nunchi >= 1) {
         this.nunchi = 1;
-        this.gameOver("nunchi", this.persons.get(this.playerSlot - 1) ?? null, "왜 새치기해요?");
+        if (!this.gameOver("nunchi", this.persons.get(this.playerSlot - 1) ?? null, "왜 새치기해요?")) return;
         this.emit({ type: "nunchiOver", line: this.overLine });
       }
     }

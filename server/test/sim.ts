@@ -1,5 +1,6 @@
 // 서버 테스트용 자동 플레이: 실제 게임 규칙(src/game/Game.ts)으로 캐릭터 능력을 써 가며 한 판을 돌리고,
 // 그 결과가 서버 검증(src/state/model.ts의 checkRun·applyOp)을 통과하는지 본다. esbuild로 묶어 run.mjs에서 부른다.
+import { TUNING } from "../../src/config/tuning";
 import { Game, type Side } from "../../src/game/Game";
 import { abilityOptions } from "../../src/state/abilities";
 import { checkRun, applyOp, defaultProfile, type RunStats } from "../../src/state/model";
@@ -364,4 +365,84 @@ export function newPerks() {
     breath: [0, 1, 2].map(breath),
     guard: [0, 1, 2, 3].map(guard),
   };
+}
+
+/** 끝나는 까닭 하나를 일부러 일으킨다(피닉스의 주인 부활 확인용) */
+function endBy(g: Game, reason: string) {
+  for (let i = 0; i < 60 * 60 && (g.phase === "playing" || (g.phase === "rush" && g.rushKind !== "phoenix")); i++) {
+    if (g.perkOffer) g.tap("left");
+    if (reason !== "closed") {
+      g.idleT = 0; // 기다리는 동안 마감으로 끝나지 않게
+      const t = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
+      const j = t && g.persons.get(t.slot - 1);
+      if (reason === "nunchi") {
+        g.nunchiActive = true;
+        g.nunchi = 0.999;
+      } else if (reason === "cutter") {
+        g.persons.get(g.playerSlot + 1)!.cutter = "left";
+        g.tap("left");
+      } else if (t && j) {
+        // 우는 귀신·슬라이딩은 지금 규칙에서 꺼져 있어 끝내는 함수를 바로 부른다
+        if (reason === "ghost" || reason === "slideCaught") (g as unknown as { gameOver(r: string, by: unknown, l: string): boolean }).gameOver(reason, j, "");
+        else if (reason === "caught" && !j.phone && !j.nextGaze && (j.gaze === "left" || j.gaze === "right")) g.tap(j.gaze);
+        else if (i % 30 === 0 && !j.nextGaze) {
+          // 원하는 틈이 아니면 제대로 새치기해 앞으로 나아간다
+          g.tap(j.gaze === "left" ? "right" : "left");
+        }
+      }
+    }
+    g.update(1 / 60);
+  }
+}
+
+/**
+ * 피닉스의 주인: 그 까닭으로 끝날 때 되살아나 황금 질주를 하는지, 충전 전에는 그대로 끝나는지,
+ * 광고로 이어한 뒤 rechargeCount명을 채우면 다시 되살아나는지
+ */
+export function phoenixCase(reason: string, stage: StageId = "queue", character = "phoenix") {
+  const g = new Game({ ...abilityOptions(character), seed: 5, stage });
+  const seen: string[] = [];
+  let rushSec = 0;
+  let ready = 0;
+  let caughtEvents = 0;
+  g.on((e) => {
+    if (e.type === "phoenix") seen.push(e.reason);
+    if (e.type === "rushStart" && e.kind === "phoenix") rushSec = e.duration;
+    if (e.type === "phoenixReady") ready++;
+    if (e.type === "caught" || e.type === "nunchiOver" || e.type === "closed" || e.type === "cutterCaught") caughtEvents++;
+  });
+  const settle = () => {
+    for (let i = 0; i < 900 && (g.phase === "rush" || g.perkOffer); i++) {
+      if (g.perkOffer) g.tap("left");
+      g.update(1 / 60);
+    }
+  };
+  g.start();
+  endBy(g, reason);
+  const first = { phase: g.phase, kind: g.rushKind, seen: [...seen], rushSec, charge: g.phoenixCharge, caughtEvents };
+  settle();
+  if (g.phase === "playing") endBy(g, reason);
+  const second = { phase: g.phase, reason: g.overReason, revives: g.phoenixRevives };
+  g.revive();
+  // 그사이 제친 인원은 빼고, 다시 쓰기까지 딱 1명 남긴다
+  const need = TUNING.phoenix.rechargeCount;
+  g.count += need - 1 - Math.round((g.phoenixCharge ?? 0) * need);
+  // 한 명만 더 제치면 다시 준비된다
+  const before = g.phoenixCharge;
+  (g as unknown as { startRush(): void }).startRush();
+  g.tap("left");
+  const charged = { before, after: g.phoenixCharge, ready };
+  settle();
+  endBy(g, reason);
+  return { first, second, charged, third: { phase: g.phase, revives: g.phoenixRevives } };
+}
+
+export const ticketRushSec = TUNING.ticketRushSec;
+
+/** 코인 coins개를 가진 프로필로 캐릭터를 산다 */
+export function buyCharacter(id: string, coins: number) {
+  const p = defaultProfile();
+  p.coins = coins;
+  const r = applyOp(p, { t: "buy", kind: "character", item: id });
+  return { ok: r.ok && p.unlocked.includes(id), coins: p.coins };
 }

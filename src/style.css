@@ -1650,6 +1650,11 @@ body {
   background: #ff9f1a;
   animation: guideNudge 0.7s ease-in-out infinite;
 }
+/* 피닉스 부활은 판 내내 준비된 채라 흔들지 않는다 */
+.skill-chip.phoenix.ready {
+  background: #e8541c;
+  animation: none;
+}
 .skill-chip.ready .skill-pips i {
   background: #fff;
 }

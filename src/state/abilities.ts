@@ -2,6 +2,8 @@ import { TUNING } from "../config/tuning";
 
 /** 특전 사 캐릭터 id(서버 검증도 이 값으로 특전 개수 상한을 두 배로 본다) */
 export const COMMANDO_ID = "commando";
+/** 피닉스의 주인 캐릭터 id(서버 검증도 이 값으로 부활 질주를 인정한다) */
+export const PHOENIX_ID = "phoenix";
 
 /**
  * 캐릭터 능력 → 게임 옵션. DOM·SDK를 가져오지 않아 서버 테스트(자동 플레이)에서도 쓴다.
@@ -19,6 +21,8 @@ export function abilityOptions(id: string) {
     perkPicks: id === COMMANDO_ID ? 2 : 1,
     // 황금왕: 점수 비율 보너스, 황금 티켓 질주·콤보 질주 시간 추가
     scoreMult: id === "king" ? 1 + Math.max(0, TUNING.goldKing.scoreBonus) : 1,
+    // 피닉스의 주인: 판이 끝날 때 되살아나 황금 질주
+    phoenix: id === PHOENIX_ID,
     kingRushSec: id === "king" ? Math.max(0, TUNING.goldKing.rushBonusSec) : 0,
   };
 }

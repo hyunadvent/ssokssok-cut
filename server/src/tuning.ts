@@ -41,7 +41,7 @@ export async function latestTuning(env: Env, t: number): Promise<{ v: number; o:
  * 예전 번들(20261217-13 등)이 모르는 항목. 예전 번들은 모르는 항목이 하나라도 있으면 덮어쓰기 전체를 버리고 기본값으로 돌아가므로,
  * 키 버전(k)을 보내지 않는 요청에는 이 항목을 빼고 내려준다. 새 항목을 tuning.json에 더할 때마다 다음 k로 올리고 여기에 적는다
  */
-const KEYS_SINCE: Record<string, number> = { retention: 2, goldKing: 2, retryCountSec: 3, overSkipSec: 3, event: 3, ledger: 3, perfectNunchiSec: 4, beginner: 5 };
+const KEYS_SINCE: Record<string, number> = { retention: 2, goldKing: 2, retryCountSec: 3, overSkipSec: 3, event: 3, ledger: 3, perfectNunchiSec: 4, beginner: 5, phoenix: 7 };
 /** perks 안에 나중에 생긴 특전. 예전 번들은 모르는 특전이 있으면 덮어쓰기 전체를 버리므로 그 항목만 뺀다 */
 const PERKS_SINCE: Record<string, number> = { dodge: 6, magnet: 6, breath: 6, guard: 6 };
 

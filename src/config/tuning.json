@@ -161,6 +161,8 @@
     "allClearCoins": 100,
     "goalTargets": { "runs": 3, "cuts": 300, "perfects": 20, "rush": 50, "rainbow": 1, "lines": 2, "bestRatio": 0.6, "bestMin": 50, "bestMax": 600 }
   },
+  "$phoenix": "피닉스의 주인: 판이 끝날 때 한 번 되살아나 황금 티켓과 같은 길이의 황금 질주를 한다. rechargeCount: 되살아난 뒤 이만큼 더 제치면 부활을 다시 쓸 수 있다",
+  "phoenix": { "rechargeCount": 1000 },
   "$goldKing": "황금왕: 출석으로만 해금(코인·결제로 못 산다). unlockDays일 연속 출석하면 해금(쉬어 가기권으로 이어진 날은 연속으로 치지 않는다). scoreBonus: 점수 비율 보너스(0.2 = 20%). rushBonusSec: 황금 티켓 질주·콤보 질주(Perfect 연속) 시간에 더하는 초. rushBlastPerSec: 서버 검증에서 늘어난 질주 1초에 인정하는 인원",
   "goldKing": { "unlockDays": 7, "scoreBonus": 0.2, "rushBonusSec": 1.0, "rushBlastPerSec": 40 },
   "$retry": "빠른 다시 하기: 결과 화면 '다시 하기'로 시작하면(튜토리얼 없는 판) 카운트다운을 retryCountSec초로 줄인다. overSkipSec: 들킨 뒤 이 시간이 지나면 화면을 눌러 연출을 건너뛰고 바로 팝업으로 넘어간다",

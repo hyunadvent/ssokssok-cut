@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { makePhoenixWings, type PhoenixWings } from "./phoenix";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Look } from "../game/Game";
 
@@ -744,6 +745,8 @@ export interface CharacterRig {
   state: { blinkT: number; blink: number; expr: Expression; exprT: number; seed: number; rest: number; eyeY: number };
   /** 황금왕 왕관 별빛(시간: sparkT) */
   sparkles?: THREE.Sprite[];
+  /** 피닉스의 주인 불꽃 날개 */
+  wings?: PhoenixWings;
   sparkT?: number;
 }
 
@@ -754,11 +757,14 @@ export interface PlayerSkin {
   bottom: number;
   hair: number;
   shoe: number;
-  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss" | "perfect" | "king" | "commando";
+  extra?: "cat" | "panda" | "muscle" | "thug" | "wizard" | "boss" | "perfect" | "king" | "commando" | "phoenix";
 }
 
 /** 팔 기본 자세(살짝 벌림) */
 export const ARM_REST = 0.16;
+
+/** 색에 더하면 조명을 덜 받아 살짝 스스로 빛나 보인다(피닉스의 주인 머리·금테) */
+const SELF_LIT = 0x1000000;
 
 /** 카메라가 보지 않는 레이어(뼈대로만 쓰는 메시) */
 const HIDDEN_LAYER = 31;
@@ -937,7 +943,7 @@ class RigSkeleton extends THREE.Skeleton {
     kit.pal.forEach((p, i) => {
       const hex = sets[p.set]?.[p.slot] ?? (i === 0 ? 0x8fa8e0 : 0xff00ff);
       tmpColor.setHex(hex).toArray(data, (PAL_AT + i) * 4);
-      data[(PAL_AT + i) * 4 + 3] = p.set === SET.screen || p.set === SET.face ? 0 : 1;
+      data[(PAL_AT + i) * 4 + 3] = p.set === SET.screen || p.set === SET.face ? 0 : hex >= SELF_LIT ? 0.45 : 1;
     });
     this.boneMatrices = data;
     this.boneTexture = new THREE.DataTexture(data, BONE_TEX, BONE_TEX, THREE.RGBAFormat, THREE.FloatType);
@@ -990,6 +996,7 @@ export function disposeRig(rig: CharacterRig) {
   sk.dispose();
   // 별빛 재질은 인물마다 복제했다(그림은 같이 쓴다)
   for (const sp of rig.sparkles ?? []) sp.material.dispose();
+  rig.wings?.dispose();
   if (!kit) return;
   kit.refs--;
   const idle = [...kits.values()].filter((k) => !k.keep && k.refs <= 0);
@@ -1112,7 +1119,10 @@ function headParts(style: string, soul = false): Built {
         p.add("hair", G.ball, [0, -0.32, 0.17], [0.15, 0, 0], [0.26, 0.3, 0.12], 1.08);
         for (const s of [-1, 1]) p.add("hair", G.ball, [s * 0.28, -0.2, 0.09], [0, 0, s * 0.1], [0.08, 0.2, 0.12], 1.12);
         break;
+      case "phoenix":
       case "short":
+        // 피닉스의 주인: 기본 머리에 얇은 금테(뒤로 갈수록 살짝 내려온다)
+        if (style === "phoenix") p.add("acc", G.headband, [0, 0.21, 0.004], [Math.PI / 2 + 0.08, 0, 0], [0.835, 0.835, 0.55], 1.02);
         p.add("hair", G.hairTop, [0, 0, 0], [0, 0, 0], 1, 1);
         p.add("hair", hairBack(Math.PI * 0.6), [0, 0, 0], [0, 0, 0], 1, 1);
         bangs(p, 4);
@@ -1765,7 +1775,8 @@ function shapeOf(look: Look, player: PlayerSkin | undefined, opts: BuildOpts): S
     const key = `${player ? "p" : "n"}:${soul ? "soul:" : ""}${style}${soul ? "" : `:${top}:${bottom}`}`;
     return { key, style, extra, top, bottom, player: !!player, soul, dk, ag };
   };
-  if (player) return mk(extra ? 0 : 1, 0);
+  // 피닉스의 주인은 기본 캐릭터와 같은 옷(후드티)을 입는다
+  if (player) return mk(extra && extra !== "phoenix" ? 0 : 1, 0);
   if (dk) return mk(0, 1);
   if (ag) return mk(0, 0);
   if (soul) return mk(0, 0);
@@ -1927,6 +1938,11 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     colors.gem = 0x3d8bff;
     colors.gem2 = 0x22c47a;
     colors.lining = 0xff5a6a;
+  }
+  if (extra === "phoenix") {
+    colors.hair = hairC + SELF_LIT;
+    colors.shine = 0xffe27a + SELF_LIT;
+    colors.acc = 0xffd54a + SELF_LIT;
   }
   if (extra === "thug") colors.dark = 0x15151c;
   if (extra === "perfect") {
@@ -2101,6 +2117,14 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     });
   }
 
+  // 피닉스의 주인: 등 뒤 불꽃 날개(몸을 따라 움직인다)
+  let wings: PhoenixWings | undefined;
+  if (extra === "phoenix") {
+    wings = makePhoenixWings();
+    wings.obj.position.y = LIFT;
+    body.add(wings.obj);
+  }
+
   // 영혼: 머리 위 호롱불(몸 뼈대) + 오른손 호롱불(들여다볼 때만) + 우는 귀신 긴 머리(줄 선 영혼만)
   const extraBones: THREE.Object3D[] = [];
   let soulParts: CharacterRig["soul"];
@@ -2197,6 +2221,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     kit: kit.key,
     state: { blinkT: 1 + (seed % 37) / 10, blink: 0, expr: "normal", exprT: 0, seed, rest: player || extra ? 0 : ((seed * 2654435761) >>> 0) % REST_FACES, eyeY: 1 },
     sparkles,
+    wings,
   };
   rig.soul = soulParts;
   if (style === "cap" || style === "beanie") rig.hat = true;
@@ -2300,6 +2325,7 @@ function sparkleMaterial(): THREE.SpriteMaterial {
 /** 매 프레임: 눈 깜빡임·표정 복귀 */
 export function tickRig(rig: CharacterRig, dt: number) {
   const st = rig.state;
+  rig.wings?.tick(dt);
   if (rig.sparkles) {
     // 별빛마다 박자를 엇갈려 잠깐 커졌다 사라진다(빙글 돌며)
     const t = (rig.sparkT = (rig.sparkT ?? 0) + dt);
@@ -2340,4 +2366,5 @@ export const PLAYER_SKINS: Record<string, PlayerSkin> = {
   commando: { id: "commando", skin: 0x303238, top: 0xcdb89c, bottom: 0xcdb89c, hair: 0x24252b, shoe: 0x9a8360, extra: "commando" },
   wizard: { id: "wizard", skin: 0xffe4d2, top: 0x6a4be0, bottom: 0x4b33b8, hair: 0x8a5a3c, shoe: 0x3b2a6e, extra: "wizard" },
   king: { id: "king", skin: 0xffe4d2, top: 0xffc531, bottom: 0xfff3dc, hair: 0x7fd0ff, shoe: 0x8a1f2a, extra: "king" },
+  phoenix: { id: "phoenix", skin: 0xffe4d2, top: 0x25262e, bottom: 0x1b1c23, hair: 0xffa51f, shoe: 0x17171c, extra: "phoenix" },
 };

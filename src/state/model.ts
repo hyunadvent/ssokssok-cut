@@ -1,8 +1,8 @@
 import { titleBonusPct } from "./titles";
 import { THEMES } from "../game/themes";
 import { TUNING } from "../config/tuning";
-import { RETIRED_PERKS, validPerks, rushAllowance } from "../game/perks";
-import { COMMANDO_ID } from "./abilities";
+import { RETIRED_PERKS, validPerks, phoenixRushes, rushAllowance } from "../game/perks";
+import { COMMANDO_ID, PHOENIX_ID } from "./abilities";
 import { STAGES, type StageId, isStageId, stageDef, nextStage } from "../game/stages";
 import {
   ALL_CLEAR,
@@ -100,6 +100,15 @@ export const CHARACTERS: CharacterDef[] = [
   { id: "boss", name: "건달두목", price: 12000, desc: "두목이 지나가신다", ability: "7번 새치기하면 ‘두목 어깨빵’! 틈 없이도 5명을 날리는 Perfect" },
   { id: "perfect", name: "퍼펙트맨", price: 15000, desc: "타이밍은 내 전문이에요", ability: "Perfect 5번 연속마다 2초 황금 질주!" },
   { id: COMMANDO_ID, name: "특전 사", price: 15000, desc: "특전은 두 배로 챙겨요", ability: "줄마다 특전을 두 번 골라요" },
+  {
+    id: PHOENIX_ID,
+    name: "피닉스의 주인",
+    price: 20000,
+    desc: "불꽃은 꺼지지 않아요",
+    get ability() {
+      return `판이 끝날 때 부활해 황금 질주! ${TUNING.phoenix.rechargeCount.toLocaleString("ko-KR")}명 더 제치면 또 부활`;
+    },
+  },
 ];
 
 /** 애교부리기: 코인 가격과 최대 보유 수 */
@@ -305,7 +314,7 @@ export function checkRun(r: RunStats): string | null {
   } else if (normal / r.playTime > TUNING.maxCutsPerSec) return "too_fast";
   // 질주 인원 상한: 황금 티켓(줄마다)·콤보 질주·무지개 질주·특전(perks.ts의 rushAllowance, 게임과 같은 기준)
   const king = r.character === KING_ID;
-  if (r.rushCount > rushAllowance(r.linesCleared, r.perfects, rainbow, perks, r.character === "perfect", king ? TUNING.goldKing.rushBonusSec : 0)) return "rush_too_long";
+  if (r.rushCount > rushAllowance(r.linesCleared, r.perfects, rainbow, perks, r.character === "perfect", king ? TUNING.goldKing.rushBonusSec : 0, r.character === PHOENIX_ID ? phoenixRushes(r.count) : 0)) return "rush_too_long";
   // 줄 도착은 스테이지마다 arrivalCount명마다, 스테이지 클리어(stageLength명)도 1번으로 친다
   const lines = sc.reduce((a, v) => a + Math.floor(v / TUNING.arrivalCount) + (v >= TUNING.stageLength ? 1 : 0), 0);
   if (r.linesCleared > lines + 1) return "lines_over_count";

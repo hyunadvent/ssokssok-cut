@@ -235,6 +235,22 @@ export class Ui {
     }
   }
 
+  private phoenixKey = "";
+  /** 피닉스의 주인: 부활을 쓸 수 있는지, 다시 채우는 중이면 5칸 중 얼마나 찼는지(스킬 칩 자리를 같이 쓴다) */
+  private updatePhoenix(g: Game) {
+    const c = g.phoenixCharge;
+    const key = c == null ? "" : c >= 1 ? "on" : String(Math.floor(c * 5));
+    if (key === this.phoenixKey) return;
+    this.phoenixKey = key;
+    this.skillKey = "";
+    this.skillEl.classList.toggle("phoenix", c != null);
+    if (c == null) return;
+    this.skillEl.hidden = false;
+    this.skillEl.classList.toggle("ready", c >= 1);
+    this.skillName.textContent = c >= 1 ? "부활 준비" : "부활";
+    this.skillPips.innerHTML = c >= 1 ? "" : Array.from({ length: 5 }, (_, i) => `<i class="${i < Math.floor(c * 5) ? "on" : ""}"></i>`).join("");
+  }
+
   /** 스킬 캐릭터: 게이지(● 5칸)와 준비됐을 때 안내 */
   private updateSkill(g: Game) {
     const skill = g.opts.skill;
@@ -250,7 +266,7 @@ export class Ui {
     const key = skill ? `${skill}:${g.skillCharge}:${ready}:${g.phase}:${hasGap}:${picking}` : "";
     if (key === this.skillKey) return;
     this.skillKey = key;
-    this.skillEl.hidden = !skill;
+    this.skillEl.hidden = !skill && !g.opts.phoenix;
     if (!skill) {
       this.skillPrompt.hidden = this.skillBtn.hidden = true;
       return;
@@ -289,7 +305,7 @@ export class Ui {
     const key = `c:${show}:${armed}:${hot}:${skill}:${g.skillCharge}`;
     if (key === this.skillKey) return;
     this.skillKey = key;
-    this.skillEl.hidden = !skill;
+    this.skillEl.hidden = !skill && !g.opts.phoenix;
     if (skill) {
       const max = g.skillChargeMax;
       this.skillName.textContent = g.skillName;
@@ -501,6 +517,7 @@ export class Ui {
       P.nunchi = nk;
       this.nunchiFill.style.transform = `scaleX(${nk})`;
     }
+    this.updatePhoenix(g);
     this.updateSkill(g);
     this.updateRainbow(g);
     if (this.perkEl && g.perkOffer) {
