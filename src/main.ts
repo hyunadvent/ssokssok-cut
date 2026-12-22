@@ -4,7 +4,7 @@ import { REBIRTH_TALK_SEC, setLineSpacing } from "./render/World";
 import { Game, type GameEvent, type Side } from "./game/Game";
 import { TUNING } from "./config/tuning";
 import { World } from "./render/World";
-import { MOTION_FPS, graphics } from "./render/graphics";
+import { MOTION_FPS, WAIT_FPS, graphics } from "./render/graphics";
 import { Ui } from "./ui/Ui";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfile, profile, themeOrder } from "./state/profile";
 import { act, initSync, onSynced } from "./state/sync";
@@ -470,6 +470,7 @@ function tap(side: Side) {
   if (stageWait && world.flying) world.skipFly();
   if (screen === "play" && skipGameOver()) return;
   if (screen !== "play" || paused || countT > 0 || rulesOpen || stageWait) return; // 카운트다운·안내·시작 대기 중 입력은 무시
+  wakeFrame();
   ui.flashHint(side);
   game.tap(side);
 }
@@ -492,6 +493,7 @@ for (const type of ["touchend", "click", "keydown"] as const) window.addEventLis
  */
 function useSkill() {
   if (screen !== "play" || paused || countT > 0 || rulesOpen || stx || stageWait) return;
+  wakeFrame();
   // 지구 탈출: 내 앞에 끼어든 새치기 NPC가 있으면 가운데 버튼은 그 NPC를 날린다(없으면 스킬)
   if (game.stage.centerAction === "fling" && game.cutter) {
     game.tapCenter();
@@ -1394,14 +1396,25 @@ let screenSince = 0;
 const CALM_MS = 1000 / 30;
 /** 이만큼(ms) 일찍 온 화면 갱신은 제때 온 것으로 본다 */
 const FRAME_SLACK = 4;
-/** 게임 중에는 그래픽 설정(화면 움직임)에서 고른 횟수까지, 움직임이 적은 처음·결과 화면, 게임 오버 팝업(연출이 끝난 뒤), 특전 고르기는 30장 */
+/** 이 시각(ms)까지는 고른 횟수를 다 쓴다(움직임이 끝난 직후까지) */
+let motionUntil = 0;
+const MOTION_LINGER_MS = 100;
+/** 터치하면 다음 화면 갱신에 바로 그린다(덜 그리던 중이라도 이동이 늦게 보이지 않게) */
+function wakeFrame() {
+  frameDue = 0;
+  motionUntil = performance.now() + MOTION_LINGER_MS;
+}
+/** 게임 중에는 그래픽 설정(화면 움직임)에서 고른 횟수까지(틈을 기다리는 동안은 WAIT_FPS까지), 움직임이 적은 처음·결과 화면, 게임 오버 팝업(연출이 끝난 뒤), 특전 고르기는 30장 */
 function frameStep(now: number): number {
   if (shownScreen !== screen) {
     shownScreen = screen;
     screenSince = now;
   }
   const calm = screen === "title" || screen === "result" || (screen === "over" && now - screenSince > 2500) || (screen === "play" && !!game.perkOffer);
-  return calm ? CALM_MS : 1000 / MOTION_FPS[graphics().motion];
+  if (calm) return CALM_MS;
+  const fps = MOTION_FPS[graphics().motion];
+  if (game.phase === "rush" || world.moving) motionUntil = now + MOTION_LINGER_MS;
+  return 1000 / (screen === "play" && now > motionUntil ? Math.min(fps, WAIT_FPS) : fps);
 }
 function frame(now: number) {
   const step = frameStep(now);

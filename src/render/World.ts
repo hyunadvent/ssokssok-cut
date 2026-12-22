@@ -2454,6 +2454,26 @@ export class World {
     }
   }
 
+  /** 플레이어·카메라가 크게 움직이는 중인지. 아니면(줄에서 틈을 기다리면) main이 화면을 덜 자주 그린다. 제친 사람의 작은 반응은 세지 않는다 */
+  get moving(): boolean {
+    return (
+      this.moveT < 1 ||
+      this.nudgeT < 1 ||
+      !!this.caughtSide ||
+      this.aegyoT < this.aegyoDur ||
+      this.soulFall < 1 ||
+      this.rebirthT >= 0 ||
+      this.kickT >= 0 ||
+      !!this.stroller ||
+      !!this.fly ||
+      this.punch > 0 ||
+      this.shake > 0.02 ||
+      this.rushFov > 0.02 ||
+      Math.abs(this.camZ - this.pz) > 0.1 ||
+      Math.abs(slotZ(this.game.playerSlot) - this.pz) > 0.02
+    );
+  }
+
   /** 카메라 앞 깊이(모델 단계를 고르는 거리). 카메라 뒤면 음수 */
   private viewDepth(p: THREE.Vector3): number {
     const e = this.camera.matrixWorldInverse.elements;

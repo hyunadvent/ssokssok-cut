@@ -7,6 +7,9 @@ export type Motion = "smooth" | "normal" | "saver";
 /** 게임 중 초당 최대로 그리는 횟수(화면에는 숫자를 보여 주지 않는다). 폰 화면이 더 느리면 그 속도까지만 그린다 */
 export const MOTION_FPS: Record<Motion, number> = { smooth: 90, normal: 60, saver: 30 };
 
+/** 줄에서 틈을 기다리는 동안(플레이어·카메라가 멈춰 있을 때) 초당 최대로 그리는 횟수 */
+export const WAIT_FPS = 60;
+
 export interface GraphicsSettings {
   shadow: boolean;
   bloom: boolean;
