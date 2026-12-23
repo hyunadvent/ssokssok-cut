@@ -1458,8 +1458,6 @@ let frameDue = 0;
 let needRender = true;
 let shownScreen: Screen = screen;
 let screenSince = 0;
-/** 움직임이 적은 화면에서 한 장을 그리는 간격(초당 30장) */
-const CALM_MS = 1000 / 30;
 /** 이만큼(ms) 일찍 온 화면 갱신은 제때 온 것으로 본다 */
 const FRAME_SLACK = 4;
 /** 이 시각(ms)까지는 고른 횟수를 다 쓴다(움직임이 끝난 직후까지) */
@@ -1470,17 +1468,16 @@ function wakeFrame() {
   frameDue = 0;
   motionUntil = performance.now() + MOTION_LINGER_MS;
 }
-/** 게임 중에는 그래픽 설정(화면 움직임)에서 고른 횟수까지(틈을 기다리는 동안은 WAIT_FPS까지), 움직임이 적은 처음·결과 화면, 게임 오버 팝업(연출이 끝난 뒤), 특전 고르기는 30장 */
+/** 그래픽 설정(화면 움직임)에서 고른 횟수까지. 틈을 기다리는 동안과 움직임이 적은 처음·결과 화면, 게임 오버 팝업(연출이 끝난 뒤), 특전 고르기는 WAIT_FPS(60장)까지. 60장보다 덜 그리는 것은 절전(30장)뿐이다 */
 function frameStep(now: number): number {
   if (shownScreen !== screen) {
     shownScreen = screen;
     screenSince = now;
   }
   const calm = screen === "title" || screen === "result" || (screen === "over" && now - screenSince > 2500) || (screen === "play" && !!game.perkOffer);
-  if (calm) return CALM_MS;
   const fps = MOTION_FPS[graphics().motion];
   if (game.phase === "rush" || game.phase === "rise" || world.moving) motionUntil = now + MOTION_LINGER_MS;
-  return 1000 / (screen === "play" && now > motionUntil ? Math.min(fps, WAIT_FPS) : fps);
+  return 1000 / (calm || (screen === "play" && now > motionUntil) ? Math.min(fps, WAIT_FPS) : fps);
 }
 function frame(now: number) {
   const step = frameStep(now);
@@ -1565,8 +1562,8 @@ function frame(now: number) {
     needRender = false;
     world.render();
   }
-  // 화질은 실제로 플레이하는 동안의 속도로만 조절한다(30장으로 도는 화면을 느린 것으로 보지 않게)
-  if (!paused && step < CALM_MS - 1 && screen === "play" && (game.phase === "playing" || game.phase === "rush")) world.adaptQuality(raw);
+  // 화질은 실제로 플레이하는 동안의 속도로만 조절한다(절전 30장을 느린 것으로 보지 않게)
+  if (!paused && graphics().motion !== "saver" && screen === "play" && (game.phase === "playing" || game.phase === "rush")) world.adaptQuality(raw);
   if (perfHook) perfHook(raw, world.renderer.info.render.calls);
   if (followBubble) {
     if (followBubble.el.isConnected) {
