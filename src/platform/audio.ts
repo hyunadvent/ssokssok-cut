@@ -187,6 +187,28 @@ export const sfx = {
     tone(130, 0.9, "sine", 0.26, 0, 620);
     [523, 784, 1047].forEach((f, i) => tone(f, 0.45, "triangle", 0.15, 0.4 + i * 0.1));
   },
+  /** 시네마컷: 우주선 문이 스르륵 */
+  shipDoor() {
+    noise(0.35, 0.14, 500);
+    tone(330, 0.3, "triangle", 0.12, 0, 520);
+  },
+  /** 우주선 발사: 낮게 울리다 점점 높아지는 분사음 */
+  shipLaunch() {
+    noise(2.8, 0.34, 140);
+    noise(2.4, 0.2, 420, 0.4);
+    tone(48, 2.6, "sawtooth", 0.14, 0, 130);
+  },
+  /** 우주의 별빛 */
+  twinkle() {
+    [1047, 1319, 1568, 2093, 1568, 2637].forEach((f, i) => tone(f, 0.6, "sine", 0.07, i * 0.22));
+  },
+  /** 착륙: 분사음이 잦아들다 '쿵' */
+  shipLanding() {
+    noise(1.8, 0.24, 300);
+    tone(120, 1.6, "sawtooth", 0.09, 0, 55);
+    tone(90, 0.4, "sine", 0.35, 1.8, 40);
+    noise(0.4, 0.25, 220, 1.8);
+  },
   arrival() {
     [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, i === 5 ? 0.5 : 0.14, "triangle", 0.22, i * 0.11));
   },
@@ -216,7 +238,7 @@ interface Song {
   leadVol: number;
   rush: boolean;
   /** 리듬 모양: 기본(우드블록 걸음) · 저승(목탁·풍경) · 탈출(쿵쿵 달리는 북) */
-  drums?: "main" | "temple" | "drive";
+  drums?: "main" | "temple" | "drive" | "space";
 }
 
 const C = [48, 52, 55], Am = [45, 48, 52], F = [41, 45, 48], G = [43, 47, 50], Dm = [38, 41, 45], Em = [40, 43, 47];
@@ -315,8 +337,30 @@ const ESCAPE: Song = {
   bass: [[0, 0], [2, 12], [4, 0], [6, 12], [8, 0], [10, 12], [12, 0], [14, 12]],
 };
 
+/** 화성 줄: 라장조로 둥실둥실 걷는 신기한 곡. 약한 중력처럼 통통 튀는 베이스와 반짝이는 높은 음 */
+const Dmaj = [38, 42, 45], Bm3 = [35, 38, 42], G3 = [43, 47, 50], A3 = [33, 37, 40], Em3 = [40, 43, 47], Bb3 = [34, 38, 41];
+const MARS: Song = {
+  bpm: 128,
+  lead: "triangle",
+  leadVol: 0.2,
+  rush: false,
+  drums: "space",
+  chords: [[Dmaj], [Bb3], [G3], [A3], [Dmaj], [Bm3], [Em3, G3], [A3]],
+  melody: [
+    [[0, 74], [3, 78], [6, 81], [8, 86, 4], [12, 81], [14, 78]],
+    [[0, 77, 4], [4, 74], [6, 77], [8, 82, 4], [12, 86, 4]],
+    [[0, 83], [3, 79], [6, 74], [8, 79, 4], [12, 83], [14, 86]],
+    [[0, 85, 6], [6, 81], [8, 76, 4], [12, 73, 4]],
+    [[0, 74], [3, 78], [6, 81], [8, 86], [10, 90], [12, 88, 4]],
+    [[0, 86], [3, 83], [6, 78], [8, 83, 4], [12, 78], [14, 74]],
+    [[0, 76], [2, 79], [4, 83, 4], [8, 86], [10, 83], [12, 79, 4]],
+    [[0, 81, 4], [4, 85], [6, 88], [8, 86, 8]],
+  ],
+  bass: [[0, 0], [3, 12], [6, 7], [8, 0], [11, 12], [14, 7]],
+};
+
 /** 스테이지별 게임 곡 */
-const STAGE_SONGS: Record<string, Song> = { queue: MAIN, underworld: UNDERWORLD, escape: ESCAPE };
+const STAGE_SONGS: Record<string, Song> = { queue: MAIN, underworld: UNDERWORLD, escape: ESCAPE, mars: MARS };
 
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -413,6 +457,12 @@ function scheduleStep(s: Song, t: number, i: number) {
       voice(dest, 2349, t + 0.02, 0.7, "sine", 0.018, 0.004);
     }
     if (st === 4 || st === 12) hat(dest, t, 0.03, 0.08);
+  } else if (s.drums === "space") {
+    // 화성: 느긋한 킥 두 번 + 물방울 같은 '뾱' + 드문 별빛
+    if (st === 0 || st === 8) kick(dest, t, 0.24);
+    if (st === 4 || st === 12) voice(dest, 980, t, 0.06, "sine", 0.07, 0.002);
+    if (st % 4 === 2) hat(dest, t, 0.03);
+    if (st === 10 && bar % 2 === 1) for (const [k, f] of [2093, 2637, 3136].entries()) voice(dest, f, t + k * 0.07, 0.3, "sine", 0.018, 0.004);
   } else if (s.drums === "drive") {
     // 탈출: 4박 쿵쿵 + 2·4박 스네어 + 16분 하이햇으로 쫓기는 느낌
     if (st % 4 === 0) kick(dest, t, 0.32);

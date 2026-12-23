@@ -103,12 +103,12 @@ const FLASH = 0xdce8ff; // 손전등
 const FLOOD = 0xeef4ff; // 발사장 탐조등
 
 /** 변형 번호에 맞는 값(배열보다 크면 마지막 값) */
-function vp<T>(v: number, arr: readonly T[]): T {
+export function vp<T>(v: number, arr: readonly T[]): T {
   return arr[Math.min(v, arr.length - 1)];
 }
 
 /** 결정적 난수(텍스처 안에서만 쓴다) */
-function lcg(seed: number) {
+export function lcg(seed: number) {
   let s = seed >>> 0 || 1;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -263,7 +263,7 @@ export function escStyle(id: EscKind, light: SceneLight, v = 0): Style {
 // ───────── 텍스처 도우미 ─────────
 
 /** 사선 줄무늬 텍스처(반복). 바리케이드·경고 띠용 */
-function hazardTexture(a: string, b: string): THREE.CanvasTexture {
+export function hazardTexture(a: string, b: string): THREE.CanvasTexture {
   return canvasTex(
     128,
     128,
@@ -310,7 +310,7 @@ function hazardColumn(x: CanvasRenderingContext2D, px: number, w: number, H: num
 }
 
 /** 앞을 가리키는 화살표(캔버스 위쪽이 앞) */
-function upArrow(x: CanvasRenderingContext2D, cx: number, cy: number, s: number) {
+export function upArrow(x: CanvasRenderingContext2D, cx: number, cy: number, s: number) {
   x.beginPath();
   x.moveTo(cx, cy - s);
   x.lineTo(cx + s * 0.8, cy);
@@ -324,7 +324,7 @@ function upArrow(x: CanvasRenderingContext2D, cx: number, cy: number, s: number)
 }
 
 /** 가로 간판(테두리 + 큰 글씨 + 작은 글씨) */
-function plateTexture(text: string, sub: string, w: number, h: number, bg: string, fg: string, edge: string): THREE.CanvasTexture {
+export function plateTexture(text: string, sub: string, w: number, h: number, bg: string, fg: string, edge: string): THREE.CanvasTexture {
   return canvasTex(w, h, (x) => {
     x.fillStyle = edge;
     rrect(x, 0, 0, w, h, 14);
@@ -1776,17 +1776,17 @@ export function escGroundTexture(st: Style, groundW: number, tile: number): THRE
 // ───────── 소품 ─────────
 
 /** 빛 번짐 판(가산 혼합, 카메라 쪽으로 기울임). 같은 색·세기는 블록 안에서 하나로 합쳐진다 */
-function glowCard(b: THREE.Group, x: number, y: number, z: number, size: number, color: number, opacity = 0.6) {
+export function glowCard(b: THREE.Group, x: number, y: number, z: number, size: number, color: number, opacity = 0.6) {
   put(b, GEO.plane, basic(color, { map: glow(), additive: true, opacity }), [x, y, z], [size, size, 1], [CAM_TILT, 0, 0]);
 }
 
 /** 바닥에 깔린 빛 웅덩이 */
-function floorPool(b: THREE.Group, x: number, z: number, size: number, color: number) {
+export function floorPool(b: THREE.Group, x: number, z: number, size: number, color: number) {
   put(b, GEO.disc, basic(color, { map: glow(), additive: true, opacity: 0.35 }), [x, 0.025, z], size, [-Math.PI / 2, 0, 0]);
 }
 
 /** ry만큼 돌린 판의 앞(법선) 쪽으로 d만큼 옮긴 위치 */
-function nudge(x: number, y: number, z: number, ry: number, d: number): [number, number, number] {
+export function nudge(x: number, y: number, z: number, ry: number, d: number): [number, number, number] {
   return [x + Math.sin(ry) * d, y, z + Math.cos(ry) * d];
 }
 

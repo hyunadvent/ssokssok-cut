@@ -229,7 +229,68 @@ export const ESCAPE_THEMES: Theme[] = [
   esc(ESC_LAUNCH, "spaceport", "우주선 정거장"),
 ];
 
-export const ALL_THEMES: Theme[] = [...THEMES, ...UNDERWORLD_THEMES, ...ESCAPE_THEMES];
+/** 화성(4스테이지) 구역 4곳(사막 → 바위 협곡 → 얼음 지대 → 화성 기지). topColors는 이주민 우주복·작업복 색 */
+const MARS_DESERT: Omit<Theme, "id" | "name"> = {
+  price: 0,
+  decor: "sign",
+  arrivalTitle: "모래 언덕 통과!",
+  arrivalGoods: "산소통 1개 지급",
+  sky: 0xd89a6a,
+  ground: 0xb8623a,
+  sidewalk: 0xa85430,
+  propColors: [0xf2f2f2, 0xff8a3c, 0x5ad0ff, 0x8a4a2a],
+  accent: 0xff8a3c,
+  topColors: [0xf2f2f2, 0xff8a3c, 0x3a8cff, 0x5ac8a0, 0xffc83c, 0xb48cff, 0xe0e8f0, 0xff6a8a, 0x2a4a7a, 0x8ad0e8],
+  protests: ["화성까지 와서 새치기예요?!", "산소 아껴야 하는데 화나게 하네!", "기지 자리 얼마 안 남았어요!", "7개월 날아와서 줄 섰다고요!"],
+};
+const MARS_ROCK: Omit<Theme, "id" | "name"> = {
+  ...MARS_DESERT,
+  arrivalTitle: "협곡 통과!",
+  arrivalGoods: "탐사 로버 시승권",
+  sky: 0xa8604a,
+  ground: 0x7a3e2a,
+  sidewalk: 0x6a3424,
+  accent: 0xffb43c,
+  protests: ["협곡 길 좁아요, 밀지 마세요!", "바위 뒤로 숨어도 다 보여요!", "저도 기지 들어가고 싶어요!", "우주요원님, 여기 새치기요!"],
+};
+const MARS_ICE: Omit<Theme, "id" | "name"> = {
+  ...MARS_DESERT,
+  arrivalTitle: "얼음 지대 통과!",
+  arrivalGoods: "발열 양말 획득",
+  sky: 0x8ea8c8,
+  ground: 0xc8dcec,
+  sidewalk: 0xa8c0d8,
+  accent: 0x7ae0ff,
+  protests: ["영하 60도에서 기다렸어요!", "발 얼겠는데 새치기라니!", "얼음판에서 뛰지 마세요!", "따뜻한 기지는 순서대로예요!"],
+};
+const MARS_BASE: Omit<Theme, "id" | "name"> = {
+  ...MARS_DESERT,
+  arrivalTitle: "검문소 통과!",
+  arrivalGoods: "기지 출입 번호표 확인",
+  sky: 0x5a3a4a,
+  ground: 0x8a4a34,
+  sidewalk: 0x7a4230,
+  accent: 0x6ae8ff,
+  protests: ["정원 다 차면 책임질 거예요?", "출입증 순서대로예요!", "문 앞까지 와서 새치기라니!", "제 자리 뺏지 마세요!"],
+};
+
+export const MARS_THEMES: Theme[] = [
+  esc(MARS_DESERT, "marsdesert", "착륙장 모래벌판"),
+  esc(MARS_DESERT, "marsdesert2", "붉은 모래 언덕"),
+  esc(MARS_DESERT, "marsdesert3", "모래 폭풍 지대"),
+  esc(MARS_ROCK, "marsrock", "붉은 바위 협곡"),
+  esc(MARS_ROCK, "marsrock2", "운석 구덩이 길"),
+  esc(MARS_ROCK, "marsrock3", "수정 동굴 절벽"),
+  esc(MARS_ICE, "marsice", "얼음 지대 입구"),
+  esc(MARS_ICE, "marsice2", "푸른 빙하 골짜기"),
+  esc(MARS_ICE, "marsice3", "극지방 오로라 길"),
+  esc(MARS_BASE, "marsbase", "기지 외곽"),
+  esc(MARS_BASE, "marsbase2", "유리 온실 구역"),
+  esc(MARS_BASE, "marsbase3", "산소 발전 구역"),
+  esc(MARS_BASE, "marsbase4", "기지 정문"),
+];
+
+export const ALL_THEMES: Theme[] = [...THEMES, ...UNDERWORLD_THEMES, ...ESCAPE_THEMES, ...MARS_THEMES];
 
 export function themeById(id: string): Theme | undefined {
   return ALL_THEMES.find((t) => t.id === id);
@@ -243,6 +304,11 @@ export function isUnderworldTheme(t: Theme): boolean {
 /** 지구 탈출 줄인지(배경을 탈출 줄 모양으로, 특별 판정자를 요원으로 그린다) */
 export function isEscapeTheme(t: Theme): boolean {
   return ESCAPE_THEMES.includes(t);
+}
+
+/** 화성 줄인지(배경을 화성으로, 특별 판정자를 우주요원으로 그린다) */
+export function isMarsTheme(t: Theme): boolean {
+  return MARS_THEMES.includes(t);
 }
 
 /** 새치기 NPC를 날리지 않고 다음 틈으로 가다가 붙잡혔을 때 */

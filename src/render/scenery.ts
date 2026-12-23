@@ -1,10 +1,11 @@
 import * as THREE from "three";
-import { isEscapeTheme, isUnderworldTheme, type Theme } from "../game/themes";
+import { isEscapeTheme, isMarsTheme, isUnderworldTheme, type Theme } from "../game/themes";
 import type { TimeOfDay } from "../game/Game";
 import { toon } from "./characters";
 import { batchBlocksJob, batchMaterials } from "./sceneryBatch";
 import { uwBlockJob, uwGroundTexture, uwLight, uwStyle, uwTextures, type UwKind, type UwTex } from "./underworld";
 import { escBlockJob, escGate, escGroundTexture, escKindOf, escLight, escStyle, escTextures, escVariantOf, type EscKind, type EscTex } from "./escape";
+import { marsBlockJob, marsGate, marsGroundTexture, marsLight, marsOf, marsStyle, marsTextures, type MarsKind, type MarsTex } from "./mars";
 
 /**
  * 테마별 배경(바닥·차단봉·가게·소품·입구). 길이 BLOCK짜리 블록 N개를 만들어 두고
@@ -245,8 +246,8 @@ function detail(g: THREE.BufferGeometry, m: THREE.Matrix4, mat: THREE.Material):
 
 // ───────── 테마 스타일 ─────────
 
-type Ground = "paver" | "carpet" | "park" | "night" | "tile" | "water" | "court" | "hall" | "esc";
-type Kind = "shops" | "booths" | "restroom" | "uw" | "esc";
+type Ground = "paver" | "carpet" | "park" | "night" | "tile" | "water" | "court" | "hall" | "esc" | "mars";
+type Kind = "shops" | "booths" | "restroom" | "uw" | "esc" | "mars";
 
 export interface Style {
   kind: Kind;
@@ -256,6 +257,9 @@ export interface Style {
   esc?: EscKind;
   /** 지구 탈출 줄의 구역 안 변형(0부터. 테마 id 끝 숫자 2→1, 3→2, 4→3) */
   escV?: number;
+  /** 화성 줄(사막·바위 협곡·얼음 지대·기지)과 구역 안 변형 */
+  mars?: MarsKind;
+  marsV?: number;
   ground: Ground;
   lane: number;
   laneEdge: number;
@@ -288,6 +292,8 @@ const DAY: SceneLight = {
 
 function styleFor(t: Theme): Style {
   if (t.id === "styx" || t.id === "yeomra" || t.id === "rebirth") return uwStyle(t.id, uwLight(t.id));
+  const mk = marsOf(t.id);
+  if (mk) return marsStyle(mk.kind, marsLight(mk.kind, mk.v), mk.v);
   const ek = escKindOf(t.id);
   if (ek) {
     const v = escVariantOf(t.id);
@@ -409,6 +415,7 @@ function styleFor(t: Theme): Style {
 function groundTexture(st: Style): THREE.CanvasTexture {
   if (st.uw) return uwGroundTexture(st, GROUND_W, GROUND_TILE);
   if (st.esc) return escGroundTexture(st, GROUND_W, GROUND_TILE);
+  if (st.mars) return marsGroundTexture(st, GROUND_W, GROUND_TILE);
   const PX = 64; // 1유닛당 픽셀
   const W = GROUND_W * PX;
   const H = Math.round(GROUND_TILE * PX);
@@ -1238,6 +1245,8 @@ interface ThemeTex {
   uw?: UwTex;
   /** 지구 탈출 줄 전용 텍스처 */
   esc?: EscTex;
+  /** 화성 줄 전용 텍스처 */
+  mars?: MarsTex;
   facades: THREE.CanvasTexture[];
   heights: number[];
   signs: Map<string, THREE.CanvasTexture>;
@@ -1296,6 +1305,10 @@ function* buildTexturesJob(st: Style, t: Theme): Generator<void, ThemeTex> {
     const uw = yield* uwTextures(st.uw);
     return { uw, facades: [], heights, signs: new Map(), blades: new Map(), stripes: new Map(), scallops: new Map() };
   }
+  if (st.mars) {
+    const mars = yield* marsTextures(st.mars, st.marsV ?? 0);
+    return { mars, facades: [], heights, signs: new Map(), blades: new Map(), stripes: new Map(), scallops: new Map() };
+  }
   if (st.esc) {
     const esc = yield* escTextures(st.esc, st.escV ?? 0);
     return { esc, facades: [], heights, signs: new Map(), blades: new Map(), stripes: new Map(), scallops: new Map() };
@@ -1340,6 +1353,10 @@ function* buildBlockJob(st: Style, i: number, tex: ThemeTex): Generator<void, TH
   const r = rng(i * 7919 + st.lane);
   if (st.uw && tex.uw) {
     yield* uwBlockJob(b, st, i, tex.uw, r);
+    return b;
+  }
+  if (st.mars && tex.mars) {
+    yield* marsBlockJob(b, st, i, tex.mars, r);
     return b;
   }
   if (st.esc && tex.esc) {
@@ -1487,8 +1504,8 @@ const dusky = (c: number, k: number, to = 0x23264a) => mixHex(c, to, k);
 
 function styleAt(t: Theme, time: TimeOfDay): Style {
   const st = styleFor(t);
-  // 저승·지구 탈출은 늘 같은 밤(시간대가 없다)
-  if (st.uw || st.esc) return st;
+  // 저승·지구 탈출·화성은 시간대가 없다
+  if (st.uw || st.esc || st.mars) return st;
   const light = timeLight(st.light, time, st.night);
   if (time === "day" || st.night) return { ...st, light };
   if (time === "dusk") {
@@ -1522,6 +1539,7 @@ export function sceneryKey(t: Theme, time: TimeOfDay): string {
   // 저승·지구 탈출은 시간대와 관계없이 한 장면을 쓴다(미리 만든 배경을 다시 만들지 않게)
   if (isUnderworldTheme(t)) return `${t.id}:uw`;
   if (isEscapeTheme(t)) return `${t.id}:esc`;
+  if (isMarsTheme(t)) return `${t.id}:mars`;
   return `${t.id}:${time}`;
 }
 
@@ -1572,7 +1590,7 @@ export function* sceneryJob(t: Theme, time: TimeOfDay = "day"): Generator<void, 
     ground,
     light: st.light,
     particles: p ? { tex: particleTexture(p.shape), colors: p.colors, size: p.size, fall: p.fall, sway: p.sway } : null,
-    makeGate: () => (st.esc ? escGate(st, t) : buildGate(st, t)),
+    makeGate: () => (st.esc ? escGate(st, t) : st.mars ? marsGate(st, t) : buildGate(st, t)),
   };
   cache.set(key, sc);
   return sc;

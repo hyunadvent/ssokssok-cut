@@ -1,6 +1,7 @@
 import "./styles/base.css";
 import "./style.css";
 import { REBIRTH_TALK_SEC, setLineSpacing } from "./render/World";
+import { TRIP_CAPTIONS, TRIP_SEC, TRIP_SOUNDS } from "./render/marsTrip";
 import { Game, type GameEvent, type Side } from "./game/Game";
 import { TUNING } from "./config/tuning";
 import { World } from "./render/World";
@@ -11,7 +12,7 @@ import { act, initSync, onSynced } from "./state/sync";
 import { applyPendingTuning, fetchRemoteTuning, loadCachedTuning } from "./state/remoteTuning";
 import { THEMES } from "./game/themes";
 import { nextTitle, nextUnderworldTitle, titleBonusPct, titleFor, underworldTitleFor } from "./state/titles";
-import { stageDef, type StageDef, type StageId } from "./game/stages";
+import { STAGES, stageDef, type StageDef, type StageId } from "./game/stages";
 import { KING_ID, ledgerStep, rookieGoal, runCoins, type LedgerStep } from "./state/model";
 import { syncClock, todayKst } from "./state/day";
 import { ALL_CLEAR, goalDone, goalsFor, goalTarget, goalText, goalProgress } from "./state/retention";
@@ -111,7 +112,7 @@ function newGame() {
   stx = null;
   stageWait = false;
   ui.stageGo(null);
-  const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0, tutorialStages: (["underworld", "escape"] as const).filter((st) => !isTutorialOff(st)) };
+  const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0, tutorialStages: (["underworld", "escape", "mars"] as const).filter((st) => !isTutorialOff(st)) };
   // 초보 도움(틀린 쪽 되돌리기)은 시작 스테이지 튜토리얼이 켜져 있을 때만
   const oops = isTutorialOff(profile.selectedStage) ? 0 : TUNING.beginner.oopsPerRun;
   game = new Game({ ...base, themeOrder: themeOrder(), stage: profile.selectedStage, oops });
@@ -139,7 +140,7 @@ let goals: { count: number; label: string; kind: "best" | "title"; done: boolean
 
 function setupGoals() {
   if (game.stage.id === "underworld") return setupStageGoals();
-  if (game.stage.id === "escape") return setupEscapeGoals();
+  if (game.stage.id === "escape" || game.stage.id === "mars") return setupEscapeGoals();
   const best = profile.bestCount;
   goals = [];
   // 첫 판(기록 0)에는 '최고 기록' 깃발을 꽂지 않는다
@@ -160,22 +161,23 @@ function setupStageGoals() {
   world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
 }
 
-/** 지구 탈출: 칭호는 아직 없어 이 스테이지 최고 기록 깃발만 꽂는다 */
+/** 지구 탈출·화성: 칭호는 아직 없어 이 스테이지 최고 기록 깃발만 꽂는다 */
 function setupEscapeGoals() {
   const base = game.count - game.stageCount;
-  const best = profile.stageBest.escape ?? 0;
-  goals = best > 0 ? [{ count: base + best + 1, label: "탈출 최고", kind: "best", done: false }] : [];
+  const best = profile.stageBest[game.stage.id] ?? 0;
+  goals = best > 0 ? [{ count: base + best + 1, label: game.stage.id === "mars" ? "화성 최고" : "탈출 최고", kind: "best", done: false }] : [];
   world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
 }
 
 /** 목표 인원을 넘었는지 본다(새치기·질주·어깨빵 뒤) */
 function checkGoals() {
   // 700명을 넘기면 한 번: 1000명에서 다음 세계가 열린다는 힌트(이미 다음 세계를 연 사람에게는 띄우지 않는다)
-  const nextId = game.stage.id === "queue" ? "underworld" : game.stage.id === "underworld" ? "escape" : null;
+  const nextId = game.stage.id === "queue" ? "underworld" : game.stage.id === "underworld" ? "escape" : game.stage.id === "escape" ? "mars" : null;
   if (!stageHintShown && nextId && game.stageCount >= TUNING.stageHintCount && !profile.unlockedStages.includes(nextId)) {
     stageHintShown = true;
     const left = `앞으로 ${fmt(TUNING.stageUnlockCount - game.stageCount)}명!`;
     if (nextId === "escape") ui.flashBanner("저 멀리 염라대왕이 기다려요", 2600, `${fmt(TUNING.stageUnlockCount)}명을 넘기면 환생해요. ${left}`);
+    else if (nextId === "mars") ui.flashBanner("저 멀리 우주선이 보여요", 2600, `${fmt(TUNING.stageUnlockCount)}명을 넘기면 우주선에 타요. ${left}`);
     else ui.flashBanner(`${fmt(TUNING.stageUnlockCount)}명을 넘기면 새로운 세계가 열려요`, 2600, left);
   }
   let popped = false;
@@ -488,6 +490,7 @@ function stale(ts: number): boolean {
 
 function tap(side: Side) {
   if (stx) {
+    if (stx.to.id === "mars") return; // 시네마컷은 건너뛰기 버튼으로만 넘긴다(연타하다 놓치지 않게)
     // 전환 연출: 이미 연 세계면 부딪힌 뒤 눌러 검은 화면으로 건너뛴다
     if (stx.skippable && stx.t > STX.hit + stx.d && stx.t < STX.dark + stx.d) stx.t = STX.dark + stx.d;
     // 이미 지구 탈출을 연 사람은 염라대왕 대사도 눌러 건너뛴다
@@ -562,7 +565,7 @@ function onStageClear(from: StageDef, to: StageDef | null) {
   track("stage_clear", { stage: from.id, count: game.count });
   if (!to) {
     // 마지막 세계: 배너만 띄우고 그대로 이어 간다(보상 없음)
-    ui.milestone(`${from.name} ${fmt(TUNING.stageLength)}명 돌파!`);
+    ui.milestone(from.id === "mars" ? "화성 기지 입장 성공!" : `${from.name} ${fmt(TUNING.stageLength)}명 돌파!`);
     return;
   }
   bgm.setRush(false);
@@ -572,19 +575,43 @@ function onStageClear(from: StageDef, to: StageDef | null) {
   ui.showTutorial(false);
   ui.perkPick(null);
   const first = !profile.unlockedStages.includes(to.id);
-  ui.flashBanner(`${fmt(TUNING.stageLength)}명 돌파!`, 1500, !first ? "" : to.id === "escape" ? "드디어 염라대왕 앞이에요" : "…어? 저쪽에서 뭔가 와요");
+  ui.flashBanner(`${fmt(TUNING.stageLength)}명 돌파!`, 1500, !first ? "" : to.id === "escape" ? "드디어 염라대왕 앞이에요" : to.id === "mars" ? "드디어 우주선에 탈 차례예요" : "…어? 저쪽에서 뭔가 와요");
   // 이미 저승을 연 사람은 부딪힌 뒤 화면을 누르면 건너뛸 수 있다
   // 저승 → 지구 탈출: 염라대왕과 대사를 주고받는 동안 부딪힘(환생 빛)·검은 화면을 늦춘다
-  const d = to.id === "escape" ? REBIRTH_TALK_SEC : 0;
+  // 지구 탈출 → 화성: 시네마컷이 끝난 뒤에 검은 화면·새 줄로 이어진다
+  const d = to.id === "escape" ? REBIRTH_TALK_SEC : to.id === "mars" ? TRIP_AT + TRIP_SEC - STX.dark : 0;
   stx = { t: 0, swapped: false, to, skippable: profile.unlockedStages.includes(to.id), d, stopTalk: to.id === "escape" ? yeomraTalk() : () => {} };
+}
+
+/** 1,000명을 넘기고 이만큼 기뻐한 뒤(초) 화면이 어두워졌다가 시네마컷이 시작된다 */
+const TRIP_AT = 1.8;
+const TRIP_SFX = { door: sfx.shipDoor, launch: sfx.shipLaunch, twinkle: sfx.twinkle, landing: sfx.shipLanding } as const;
+
+/** 우주선 시네마컷: 어두워짐 → 시작 → 시각에 맞춰 자막·소리. from~to는 이번 프레임에 지난 전환 시각(초) */
+function updateTrip(from: number, to: number) {
+  if (from < TRIP_AT - 0.25 && to >= TRIP_AT - 0.25) ui.fade(true);
+  if (from < TRIP_AT && to >= TRIP_AT) {
+    world.startTrip();
+    ui.cinema(() => {
+      // 건너뛰기: 검은 화면으로 바로 간다
+      if (stx && stx.t < STX.dark + stx.d) stx.t = STX.dark + stx.d - 0.001;
+    });
+    ui.fade(false);
+  }
+  const a = from - TRIP_AT;
+  const b = to - TRIP_AT;
+  for (const [t, text] of TRIP_CAPTIONS) if (a < t && b >= t) ui.cineText(text);
+  for (const [t, name] of TRIP_SOUNDS) if (a < t && b >= t) TRIP_SFX[name]();
 }
 
 function updateStageTransition(dt: number) {
   if (!stx) return;
   const prev = stx.t - stx.d;
   stx.t += dt;
+  const trip = stx.to.id === "mars";
+  if (trip && stx.t < STX.dark + stx.d) updateTrip(stx.t - dt, stx.t);
   const t = stx.t - stx.d;
-  if (prev < STX.hit && t >= STX.hit) {
+  if (!trip && prev < STX.hit && t >= STX.hit) {
     sfx.caught();
     ui.flash();
   }
@@ -594,12 +621,13 @@ function updateStageTransition(dt: number) {
   }
   if (!stx.swapped && t >= STX.swap) {
     stx.swapped = true;
+    ui.cinema(null);
     game.enterNextStage();
   }
   if (prev < STX.light && t >= STX.light) {
     ui.fade(false);
     // 지구 탈출: 첫 장면 화면 위쪽에 우주선이 보이므로 이름 카드는 아래쪽(길 위)에 띄운다
-    ui.stageCard(`스테이지${stx.to.order} : ${stx.to.name}`, stx.to.subtitle, stx.to.id === "escape");
+    ui.stageCard(`스테이지${stx.to.order} : ${stx.to.name}`, stx.to.subtitle, stx.to.id === "escape" || trip);
   }
   if (t >= TUNING.stageTransitionSec) {
     stx.stopTalk();
@@ -610,7 +638,7 @@ function updateStageTransition(dt: number) {
     const tut = stageTutorial(to.id);
     world.setHints(tut);
     // 지구 탈출: 속보 전광판과 하늘의 운석을 가리지 않게 안내 카드는 '시작하기'를 누른 뒤에 띄운다
-    const news = to.id === "escape";
+    const news = to.id === "escape" || to.id === "mars";
     ui.showTutorial(tut && game.inTutorial && !news, to.id);
     // 바로 3·2·1을 세지 않는다: 안내·대사를 다 읽고 '시작하기'를 누르면 센다
     stageWait = true;
@@ -629,7 +657,7 @@ function updateStageTransition(dt: number) {
       // 지구 탈출: 카메라가 줄 끝 멀리 우주선에서 줄을 따라 시작 자리로 흘러온다 → 속보 전광판을 올려다보며 혼잣말 → '시작하기'.
       // 시작하기를 누르면 전광판이 하늘로 올라가 사라진다
       world.flyIn(() => {
-        if (!stageWait || game.stage.id !== "escape") return;
+        if (!stageWait || game.stage.id !== to.id) return;
         world.watchNews(true);
         stopLines = newsLines();
         setTimeout(() => {
@@ -719,13 +747,21 @@ const NEWS_LINES: [string, string][] = [
   ["속보…? 운석이 지구로 온다고요?", "겨우 살아 돌아왔는데 이건 아니잖아요 ㅠㅠ"],
   ["저 하늘에 저게… 운석이에요?!", "탈출 우주선 줄, 이번에도 새치기다!"],
 ];
+/** 화성에 내린 플레이어: 기지 정원 안내를 보고 놀란다(두 마디) */
+const MARS_LINES: [string, string][] = [
+  ["화성까지 왔는데 또 줄이에요?!", "정원이 1,000명뿐이라니, 새치기해야겠어요!"],
+  ["기지에 1,000명만 들어간다고요?", "여기 남으면 숨도 못 쉬는데… 앞으로 가자!"],
+  ["7개월을 날아왔는데 대기 2,000명?!", "미안해요 여러분, 저 먼저 들어갈게요!"],
+];
 /** 시작 자리에 와서 속보를 본 뒤 '시작하기'가 뜨기까지(ms): 혼잣말 두 마디가 나온 뒤 */
 const NEWS_GO_MS = 4300; // 둘째 대사(3.2초)를 읽을 틈을 두고 시작하기를 띄운다
 function newsLines(): () => void {
-  const [a, b] = NEWS_LINES[Math.floor(Math.random() * NEWS_LINES.length)];
+  const st = game.stage.id;
+  const list = st === "mars" ? MARS_LINES : NEWS_LINES;
+  const [a, b] = list[Math.floor(Math.random() * list.length)];
   let el: HTMLElement | null = null;
   const say = (text: string, ms: number) => {
-    if (screen !== "play" || game.stage.id !== "escape") return;
+    if (screen !== "play" || game.stage.id !== st) return;
     el?.remove();
     const head = world.restScreen(1.55);
     el = ui.sayMe(text, head.x, head.y, ms);
@@ -1123,7 +1159,7 @@ function settleRun(): Settled {
   });
 
   // 스테이지를 넘은 판이면 '줄 기다리기 1,000명 → 저승 240명'
-  const path = game.stageCounts.length ? [...game.stageCounts.map((c, i) => `${i === 0 ? "줄 기다리기" : "저승"} ${fmt(c)}명`), `${game.stage.name} ${fmt(game.stageCount)}명`].join(" → ") : "";
+  const path = game.stageCounts.length ? [...game.stageCounts.map((c, i) => `${STAGES[STAGES.findIndex((st) => st.id === game.startStage) + i]?.name ?? ""} ${fmt(c)}명`), `${game.stage.name} ${fmt(game.stageCount)}명`].join(" → ") : "";
   const summary = path ? `${summaryText()}
 ${path}` : summaryText();
   settled = {
@@ -1485,10 +1521,10 @@ function frame(now: number) {
     ui.tapGuide(screen === "play" && countT <= 0 ? world.tapGuide() : null);
     ui.guidePath(screen === "play" && countT <= 0 && !isTutorialOff() ? world.guidePaths() : []);
     if (ui.tutorialShown && screen === "play" && !stx) {
-      if (game.stage.id === "underworld" || game.stage.id === "escape") {
+      if (game.stage.id !== "queue") {
         // 저승·지구 탈출 튜토리얼: 첫 틈은 늘 옆을 보는 도깨비(요원) 틈 → 들어가면 눈치 바 절반 찬 채 멈춰 안내 → 앞 틈으로 옮기면
         // (지구 탈출은 이어서 새치기 NPC가 끼어들어 멈추고, 가운데 버튼으로 날리면) 끝
-        const esc = game.stage.id === "escape";
+        const esc = game.stage.centerAction === "fling";
         if (!game.inTutorial && game.phase !== "ready") {
           ui.showTutorial(false);
           if (game.dkLessonDone && game.phase === "playing")
@@ -1573,7 +1609,7 @@ if (import.meta.env.DEV) {
   unlockBtn.style.cssText = btn.style.cssText.replace("124px", "176px");
   unlockBtn.addEventListener("click", async () => {
     if (screen !== "title") return;
-    for (const st of ["underworld", "escape"] as const) if (!profile.unlockedStages.includes(st)) profile.unlockedStages.push(st);
+    for (const st of ["underworld", "escape", "mars"] as const) if (!profile.unlockedStages.includes(st)) profile.unlockedStages.push(st);
     await (await import("./state/profile")).saveProfile();
     location.reload();
   });
@@ -1601,8 +1637,20 @@ if (import.meta.env.DEV) {
     startPlay();
   });
   document.body.append(yeomraBtn);
+  // 개발 모드 시험: 지구 탈출 998명에서 시작(틈 두 개만 지나면 우주선 시네마컷 → 화성)
+  const shipBtn = document.createElement("button");
+  shipBtn.type = "button";
+  shipBtn.textContent = "테스트: 우주선 앞(998명)";
+  shipBtn.style.cssText = btn.style.cssText.replace("124px", "332px");
+  shipBtn.addEventListener("click", () => {
+    if (screen !== "title" || !profile.unlockedStages.includes("escape")) return;
+    act({ t: "select", stage: "escape" });
+    devJump = 998;
+    startPlay();
+  });
+  document.body.append(shipBtn);
   const sync = () => {
-    btn.hidden = unlockBtn.hidden = uwBtn.hidden = yeomraBtn.hidden = screen !== "title" || !!document.querySelector(".sheet-wrap");
+    btn.hidden = unlockBtn.hidden = uwBtn.hidden = yeomraBtn.hidden = shipBtn.hidden = screen !== "title" || !!document.querySelector(".sheet-wrap");
     requestAnimationFrame(sync);
   };
   sync();

@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import type { Game, GameEvent, Person, Side, TimeOfDay } from "../game/Game";
-import { isEscapeTheme, isUnderworldTheme, type Theme } from "../game/themes";
+import { isEscapeTheme, isMarsTheme, isUnderworldTheme, type Theme } from "../game/themes";
 import { TUNING } from "../config/tuning";
 import { Bloom } from "./bloom";
 import { graphics, onGraphics, type GraphicsSettings } from "./graphics";
 import { ARM_REST, LAMP_CENTER, PLAYER_SKINS, buildCharacter, disposeRig, makeBlobs, npcKits, setExpression, setLod, tickRig, toon, trimParts, type CharacterRig, type KitMode, type Lod } from "./characters";
 import { buildMeteor, buildNewsTV, buildYeomra } from "./escapeProps";
+import { buildCapacityBoard, buildMarsHorizon, buildMarsTrip, type MarsTrip } from "./marsTrip";
 import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, sceneryJob, sceneryKey, setAnisotropy, trimSceneryCache, type SceneLight, type Scenery } from "./scenery";
 
 /** 슬롯 한 칸의 월드 간격. 줄은 -z(화면 위쪽)로 이어진다. */
@@ -817,6 +818,13 @@ export class World {
   private flyFog = false;
   /** 환생 연출 진행(초). main의 STX 시각과 맞춘다: 1.2초 빛, 2.0초 검은 화면 */
   private rebirthT = -1;
+  /** 화성(4스테이지) 줄인지 */
+  private mars = false;
+  /** 우주선 타고 화성에 가는 시네마컷(있는 동안 게임 장면 대신 그린다) */
+  private trip: MarsTrip | null = null;
+  private tripRigs: CharacterRig[] = [];
+  /** 스테이지3을 넘긴 뒤 시네마컷 전까지 제자리에서 기뻐한다(초, 음수면 아님) */
+  private boardT = -1;
   /** 다음 세계 시작에 뉴스 장면을 깐다(환생 직후) */
   private newsPending = false;
   /** 지구 탈출: 속보 전광판, 하늘의 거대 운석, 줄 옆에 떨어지는 작은 운석 */
@@ -1423,6 +1431,7 @@ export class World {
     this.endYeomra();
     this.clearEscapeFx();
     this.endFly();
+    this.endTrip();
     this.rebirthT = -1;
     this.newsPending = false;
     this.soulFall = 1;
@@ -1433,6 +1442,7 @@ export class World {
     this.game = game;
     this.uw = isUnderworldTheme(game.theme);
     this.esc = isEscapeTheme(game.theme);
+    this.mars = isMarsTheme(game.theme);
     if (this.esc) this.setupEscapeFx(false);
     this.cutIn.clear();
     if (this.player) this.release(this.player);
@@ -1656,6 +1666,11 @@ export class World {
         break;
       case "stageClear":
         if (e.to?.id === "escape") this.startRebirth();
+        else if (e.to?.id === "mars") {
+          this.boardT = 0;
+          this.newsPending = true;
+          setExpression(this.player, "happy", 9);
+        }
         else if (e.to) this.startStroller();
         break;
       case "stageStart":
@@ -1700,6 +1715,7 @@ export class World {
     this.themeKey = sceneryKey(theme, time);
     this.uw = isUnderworldTheme(theme);
     this.esc = isEscapeTheme(theme);
+    this.mars = isMarsTheme(theme);
     const L = sc.light;
     this.baseLight = L;
     this.bg.setHex(L.fog);
@@ -1716,7 +1732,7 @@ export class World {
     this.fill.color.setHex(L.fillColor ?? 0xe6efff);
     this.renderer.toneMappingExposure = L.exposure;
     // 빛 번짐은 어두운 장면(저승·밤)에서만 쓴다. 낮·저녁은 바닥이 밝아 화면이 뿌옇게 보여서 바로 그린다
-    this.bloomScene = this.uw || time === "night";
+    this.bloomScene = this.uw || (time === "night" && !this.mars);
     // 배경 블록 교체
     this.props.clear();
     this.swayers = [];
@@ -1785,7 +1801,7 @@ export class World {
     const key = sceneryKey(theme, time);
     if (key === this.themeKey || this.warmed.has(key) || this.warm?.key === key) return;
     this.clearWarmScene();
-    this.warm = { key, job: sceneryJob(theme, time), sc: null, stage: "build", tex: [], objs: [], i: 0, bloom: isUnderworldTheme(theme) || time === "night" };
+    this.warm = { key, job: sceneryJob(theme, time), sc: null, stage: "build", tex: [], objs: [], i: 0, bloom: isUnderworldTheme(theme) || (time === "night" && !isMarsTheme(theme)) };
   }
 
   private clearWarmScene() {
@@ -1935,6 +1951,7 @@ export class World {
       soul: this.uw,
       dokkaebi: this.uw && per.dokkaebi,
       agent: this.esc && per.dokkaebi,
+      trooper: this.mars && per.dokkaebi,
       angry: cutter,
       avoid,
     });
@@ -2182,6 +2199,10 @@ export class World {
     this.time += dt;
     this.stepWarm();
     this.stepKits();
+    if (this.trip) {
+      this.trip.update(dt);
+      return;
+    }
     if (this.pendingTheme && this.warmed.has(sceneryKey(this.pendingTheme.theme, this.pendingTheme.time))) {
       this.applyTheme(this.pendingTheme.theme, this.pendingTheme.time);
       this.prewarmNext();
@@ -2491,6 +2512,8 @@ export class World {
       this.kickT >= 0 ||
       !!this.stroller ||
       !!this.fly ||
+      !!this.trip ||
+      this.boardT >= 0 ||
       this.punch > 0 ||
       this.shake > 0.02 ||
       this.rushFov > 0.02 ||
@@ -2569,7 +2592,7 @@ export class World {
       let v = this.views.get(per.id);
       const tz = slotZ(per.slot) + (spread.get(per.slot) ?? 0);
       // 튜토리얼 첫 틈처럼 줄 선 사람이 도깨비로 바뀌면 그 자리에서 새로 만든다
-      if (v && !!v.dk !== ((this.uw || this.esc) && per.dokkaebi)) {
+      if (v && !!v.dk !== ((this.uw || this.esc || this.mars) && per.dokkaebi)) {
         this.dropView(per.id);
         v = undefined;
       }
@@ -2579,7 +2602,7 @@ export class World {
         if (relNew > FAR_SLOTS || (made >= MAKE_PER_FRAME && relNew > 4)) continue;
         made++;
         const rig = this.obtain(per);
-        v = { rig, z: tz, bob: Math.random() * 10, dk: (this.uw || this.esc) && per.dokkaebi };
+        v = { rig, z: tz, bob: Math.random() * 10, dk: (this.uw || this.esc || this.mars) && per.dokkaebi };
         this.views.set(per.id, v);
         rig.root.position.set(0, 0, tz);
       }
@@ -3072,7 +3095,9 @@ export class World {
     this.soulFall = this.uw ? 0 : 1;
     this.endYeomra();
     this.clearEscapeFx();
+    this.endTrip();
     if (this.esc) this.setupEscapeFx(this.newsPending);
+    else if (this.mars && this.newsPending) this.setBoard(buildCapacityBoard());
     this.newsPending = false;
     this.rebirthT = -1;
   }
@@ -3228,6 +3253,7 @@ export class World {
       this.endYeomra();
     }
     if (this.rebirthT >= 0) this.updateRebirth(dt);
+    this.updateBoarding(dt);
     if (this.newsTV) {
       this.newsTV.update(dt);
       if (this.newsShowT >= 0 && this.newsHideT < 0 && this.newsShowT < NEWS_SHOW_SEC) {
@@ -3340,19 +3366,59 @@ export class World {
   private setupEscapeFx(news: boolean) {
     this.skyMeteor = buildMeteor(3.2);
     this.scene.add(this.skyMeteor.root);
-    if (news) {
-      this.newsTV = buildNewsTV();
-      // 줄 앞 거리 전광판: 위쪽 하늘에 거대 운석이 함께 보이게 조금 작게, 오른쪽으로 비켜 세운다
-      this.newsTV.root.position.set(0.6, 0.2, this.pz - 8.5);
-      this.newsBaseY = 0.2;
-      this.newsHideT = -1;
-      this.newsShowT = -1;
-      this.newsTV.root.visible = false;
-      this.newsTV.root.scale.setScalar(0.8);
-      this.newsTV.root.rotation.y = -0.12;
-      this.scene.add(this.newsTV.root);
-    }
+    if (news) this.setBoard(buildNewsTV());
     this.meteorT = 3 + Math.random() * 3;
+  }
+
+  /** 줄 앞에 큰 전광판을 숨겨 세워 둔다(watchNews(true) 때 땅에서 솟아오른다) */
+  private setBoard(tv: NonNullable<World["newsTV"]>) {
+    this.newsTV = tv;
+    // 줄 앞 거리 전광판: 위쪽 하늘에 거대 운석이 함께 보이게 조금 작게, 오른쪽으로 비켜 세운다
+    this.newsTV.root.position.set(0.6, 0.2, this.pz - 8.5);
+    this.newsBaseY = 0.2;
+    this.newsHideT = -1;
+    this.newsShowT = -1;
+    this.newsTV.root.visible = false;
+    this.newsTV.root.scale.setScalar(0.8);
+    this.newsTV.root.rotation.y = -0.12;
+    this.scene.add(this.newsTV.root);
+  }
+
+  // ───────── 스테이지3 끝: 우주선을 타고 화성으로(시네마컷) ─────────
+
+  /** main: 화면이 어두울 때 부른다. 게임 장면 대신 시네마컷을 그리기 시작한다 */
+  startTrip() {
+    this.endTrip();
+    const hero = this.makePlayer();
+    const looks = [...this.game.persons.values()].map((p) => p.look);
+    for (let i = 0; looks.length && i < 16; i++) this.tripRigs.push(buildCharacter(looks[i % looks.length], this.theme.topColors));
+    this.trip = buildMarsTrip(hero, this.tripRigs);
+    this.tripRigs.push(hero);
+    this.boardT = -1;
+  }
+
+  /** 시네마컷이 흐른 시간(초). 없으면 -1 */
+  get tripTime(): number {
+    return this.trip?.t ?? -1;
+  }
+
+  endTrip() {
+    this.boardT = -1;
+    if (!this.trip) return;
+    for (const r of this.tripRigs) disposeRig(r);
+    this.tripRigs = [];
+    this.trip.dispose();
+    this.trip = null;
+  }
+
+  /** 1,000명을 넘긴 순간: 두 팔 들고 폴짝폴짝 */
+  private updateBoarding(dt: number) {
+    if (this.boardT < 0) return;
+    this.boardT += dt;
+    const p = this.player;
+    p.root.position.y = Math.abs(Math.sin(this.boardT * 9)) * 0.3;
+    p.armL.rotation.set(0, 0, -2.5);
+    p.armR.rotation.set(0, 0, 2.5);
   }
 
   private clearEscapeFx() {
@@ -3389,7 +3455,7 @@ export class World {
     }
     // 우주선은 도시가 아니라 저 멀리 산 너머 발사장에 있다: 줄 끝 지평선 위로 산 능선과 발사대 불빛만 보인다
     const lineEnd = slotZ(g.playerSlot + FAR_SLOTS + FLY_LINE);
-    const ship = buildHorizon();
+    const ship = this.mars ? buildMarsHorizon() : buildHorizon();
     ship.position.set(0, 0, lineEnd - FLY_HORIZON);
     this.scene.add(ship);
     // 카메라는 줄 끝 몇 명 뒤에서 출발한다: 화면 아래쪽엔 줄 끝 사람들이, 그 너머로 우주선이 보인다
@@ -3493,7 +3559,7 @@ export class World {
 
   /** main: 시작하기를 누를 때까지 속보를 올려다본다 */
   watchNews(on: boolean) {
-    this.newsWatch = on && this.esc;
+    this.newsWatch = on && (this.esc || this.mars);
     if (on && this.newsTV && this.newsShowT < 0) {
       this.newsShowT = 0;
       this.shake = Math.max(this.shake, 0.06);
@@ -3915,6 +3981,15 @@ export class World {
 
   render() {
     this.uploadWarm();
+    if (this.trip) {
+      const cam = this.trip.camera;
+      if (cam.aspect !== this.camera.aspect) {
+        cam.aspect = this.camera.aspect;
+        cam.updateProjectionMatrix();
+      }
+      this.renderer.render(this.trip.scene, cam);
+      return;
+    }
     this.followSun();
     // 호롱불 빛은 이번 프레임 뼈대 위치에서 잡는다: 장면 행렬을 먼저 갱신하고 렌더러가 다시 갱신하지 않게 한다
     this.scene.updateMatrixWorld();

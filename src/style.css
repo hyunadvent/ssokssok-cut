@@ -3546,3 +3546,67 @@ body {
   .reward-toast, .reward-toast.out, .rt-coin, .rt-spark { animation: none; }
   .reward-toast.out { opacity: 0; }
 }
+
+/* 우주선 시네마컷: 위아래 검은 띠 + 자막 + 건너뛰기 */
+.cine-on > :not(.cine):not(.screen-fade) {
+  visibility: hidden;
+}
+.cine {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+.cine::before,
+.cine::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: #07060f;
+}
+.cine::before {
+  top: 0;
+  height: calc(var(--sa-top) + 56px);
+}
+.cine::after {
+  bottom: 0;
+  height: calc(max(var(--sa-bottom), 34px) + 108px);
+}
+.cine-text {
+  position: absolute;
+  z-index: 1;
+  left: 20px;
+  right: 20px;
+  bottom: calc(max(var(--sa-bottom), 34px) + 62px);
+  margin: 0;
+  text-align: center;
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+.cine-text.in {
+  animation: cineText 0.35s ease-out;
+}
+@keyframes cineText {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.cine-skip {
+  position: absolute;
+  z-index: 1;
+  right: 12px;
+  bottom: max(var(--sa-bottom), 34px);
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 15px;
+  font-weight: 500;
+  pointer-events: auto;
+}

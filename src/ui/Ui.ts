@@ -25,10 +25,11 @@ import { todayKst } from "../state/day";
 import stageImgQueue from "../assets/stages/queue.jpg";
 import stageImgUnderworld from "../assets/stages/underworld.jpg";
 import stageImgEscape from "../assets/stages/escape.jpg";
+import stageImgMars from "../assets/stages/mars.jpg";
 
 /** 저승·지구 탈출 튜토리얼 단계: 도깨비(요원) 틈 앞 → 들어온 직후 멈춤 → 앞 틈으로 → (지구 탈출) 새치기 NPC 끼어들어 멈춤 */
 type TutDk = "before" | "hold" | "chain" | "normal" | "cutBefore" | "cutHold";
-const TUT_DK: Record<"underworld" | "escape", Record<TutDk, string>> = {
+const TUT_DK: Record<"underworld" | "escape" | "mars", Record<TutDk, string>> = {
   underworld: {
     before: "빨간 <b>도깨비</b>가 옆을 보면 <b>반대편</b>으로 그 앞 틈에 들어가요",
     hold: "잠깐 멈춤! 도깨비를 새치기하면 눈치 바가 <b>절반</b> 차요.<br><b>바로 앞 틈</b>으로 곧장 옮겨요",
@@ -45,10 +46,18 @@ const TUT_DK: Record<"underworld" | "escape", Record<TutDk, string>> = {
     cutBefore: "다음 틈으로 가요. 그런데 누가 끼어들지도 몰라요…",
     cutHold: "누가 내 앞에 <b>끼어들었어요!</b><br><b>가운데 버튼</b>으로 날려야 다음 틈으로 갈 수 있어요",
   },
+  mars: {
+    before: "흰 우주복 <b>우주요원</b>이 옆을 보면 <b>반대편</b>으로 그 앞 틈에 들어가요",
+    hold: "잠깐 멈춤! 우주요원을 새치기하면 눈치 바가 <b>절반</b> 차요.<br><b>바로 앞 틈</b>으로 곧장 옮겨요",
+    chain: "눈치 바가 벌써 절반! <b>바로 앞 틈</b>으로 한 번 더 가요",
+    normal: "옆을 보는 우주요원 앞 틈 바로 앞에는 <b>틈이 하나 더</b> 생겨요",
+    cutBefore: "다음 틈으로 가요. 화성에도 새치기꾼이 있을지 몰라요…",
+    cutHold: "누가 내 앞에 <b>끼어들었어요!</b><br><b>가운데 버튼</b>으로 날려야 다음 틈으로 갈 수 있어요",
+  },
 };
 
 /** 스테이지 선택 카드 그림(게임 화면에서 찍은 장면) */
-const STAGE_IMG: Partial<Record<StageId, string>> = { queue: stageImgQueue, underworld: stageImgUnderworld, escape: stageImgEscape };
+const STAGE_IMG: Partial<Record<StageId, string>> = { queue: stageImgQueue, underworld: stageImgUnderworld, escape: stageImgEscape, mars: stageImgMars };
 import type { Grant } from "../platform/iap";
 
 /** 완료 표시용 체크(텍스트 글리프 대신 SVG) */
@@ -714,13 +723,14 @@ export class Ui {
     this.tutStage = stage;
     this.showCenterCue(false);
     if (!on) return;
-    const esc = stage === "escape";
+    // 지구 탈출·화성은 도깨비 안내에 새치기 NPC 안내가 더 붙는다(카드 모양도 같다)
+    const esc = stage === "escape" || stage === "mars";
     const uw = stage === "underworld" || esc;
     this.tutorial = h(`
       <div class="tutorial${uw ? " uw" : ""}${esc ? " esc" : ""}">
-        <p class="tut-text" data-tt>${uw ? TUT_DK[esc ? "escape" : "underworld"].before : "틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요"}</p>
+        <p class="tut-text" data-tt>${uw ? TUT_DK[stage as keyof typeof TUT_DK].before : "틈 뒷사람이 <b>보는 쪽 반대편</b>으로 돌아 들어가요"}</p>
         <div class="tut-row">
-          <span class="tut-step">${esc ? "지구 탈출 안내" : uw ? "저승 안내" : "처음 3명 안내 · <b data-ts>1</b>/3"}</span>
+          <span class="tut-step">${stage === "mars" ? "화성 안내" : esc ? "지구 탈출 안내" : uw ? "저승 안내" : "처음 3명 안내 · <b data-ts>1</b>/3"}</span>
           <label class="tut-off"><input type="checkbox" data-to /><span>튜토리얼 끄기</span></label>
         </div>
       </div>`);
@@ -754,6 +764,32 @@ export class Ui {
     requestAnimationFrame(() => el.classList.toggle("on", on));
   }
 
+  private cineEl: HTMLElement | null = null;
+  /** 시네마컷 화면: 위아래 검은 띠 + 자막 + 건너뛰기. 떠 있는 동안 점수 등은 숨긴다. null이면 걷는다 */
+  cinema(onSkip: (() => void) | null) {
+    this.cineEl?.remove();
+    this.cineEl = null;
+    this.root.classList.toggle("cine-on", !!onSkip);
+    if (!onSkip) return;
+    const el = h(`<div class="cine"><p class="cine-text" role="status" data-c></p><button class="cine-skip" type="button">건너뛰기</button></div>`);
+    el.querySelector("button")!.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      onSkip();
+    });
+    this.root.append(el);
+    this.cineEl = el;
+  }
+
+  /** 시네마컷 자막 */
+  cineText(text: string) {
+    const p = this.cineEl?.querySelector<HTMLElement>("[data-c]");
+    if (!p) return;
+    p.textContent = text;
+    p.classList.remove("in");
+    void p.offsetWidth; // 나타나는 움직임을 다시 튼다
+    p.classList.add("in");
+  }
+
   /** 새 세계 이름 카드(1초 남짓) */
   stageCard(name: string, sub: string, low = false) {
     const el = h(`<div class="stage-title${low ? " low" : ""}" role="status"><b>${name}</b><span>${sub}</span></div>`);
@@ -763,7 +799,7 @@ export class Ui {
 
   /** 저승 튜토리얼: 도깨비 틈 앞 → 들어온 직후 멈춤(눈치 바 절반·곧장 앞 틈으로) → 그 뒤 */
   tutorialDokkaebi(state: TutDk) {
-    const st = this.tutStage === "escape" ? "escape" : this.tutStage === "underworld" ? "underworld" : null;
+    const st = this.tutStage in TUT_DK ? (this.tutStage as keyof typeof TUT_DK) : null;
     if (!this.tutorial || !st || state === this.tutDk) return;
     this.tutDk = state;
     this.tutorial.classList.toggle("hold", state === "hold" || state === "cutHold");

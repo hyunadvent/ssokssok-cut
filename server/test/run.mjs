@@ -383,14 +383,14 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   });
   check("안 가진 퍼펙트맨으로 적어 보낸 판은 상한을 늘리지 않는다", sim.serverVerdict({ ...synth, character: "perfect" }, false) === "rush_too_long");
   // 피닉스의 주인: 어떤 까닭으로 끝나도 한 번 되살아나 황금 티켓과 같은 길이(5초)로 질주하고, 1000명을 더 제치면 다시 쓴다
-  for (const [reason, stage] of [["caught", "queue"], ["caught", "underworld"], ["nunchi", "queue"], ["closed", "queue"], ["ghost", "underworld"], ["slideCaught", "underworld"], ["cutter", "escape"]]) {
+  for (const [reason, stage] of [["caught", "queue"], ["caught", "underworld"], ["nunchi", "queue"], ["closed", "queue"], ["ghost", "underworld"], ["slideCaught", "underworld"], ["cutter", "escape"], ["cutter", "mars"]]) {
     const px = sim.phoenixCase(reason, stage);
     check(`피닉스 부활(${stage} ${reason}): 들킨 장면 뒤 1초 되살아나고 황금 질주`, px.first.up.over === "over" && px.first.up.mid === "rise" && Math.abs(px.first.up.t - 1) < 0.05 && px.first.up.moved === 0 && px.first.phase === "rush" && px.first.kind === "phoenix" && px.first.seen[0] === reason && px.first.rushSec === sim.ticketRushSec && px.first.charge === 0 && px.first.caughtEvents === (reason === "ghost" || reason === "slideCaught" ? 0 : 1), px);
     check(`피닉스 부활(${stage} ${reason}): 충전 전에는 그대로 끝난다`, px.second.phase === "over" && !px.second.canRise && px.second.reason === reason && px.second.revives === 1, px);
     if (reason !== "closed") check(`피닉스 부활(${stage} ${reason}): 1000명을 더 제치면 다시 부활`, px.charged.before < 1 && px.charged.after === 1 && px.charged.ready === 1 && px.third.phase === "rush" && px.third.revives === 2, px);
   }
   // 광고 이어하기: 3·2·1을 세는 동안 틈·눈치 바·시간이 멈추고, 시작하면 바로(0.4초 안) 틈이 열린다
-  for (const [reason, stage] of [["caught", "queue"], ["nunchi", "queue"], ["closed", "queue"], ["caught", "underworld"], ["cutter", "escape"]]) {
+  for (const [reason, stage] of [["caught", "queue"], ["nunchi", "queue"], ["closed", "queue"], ["caught", "underworld"], ["cutter", "escape"], ["cutter", "mars"]]) {
     const rv = sim.reviveCase(reason, stage);
     check(`광고 이어하기(${stage} ${reason}): 카운트다운 동안 멈추고 끝나면 틈이 열린다`, rv.over === "over" && rv.ok && rv.wait.phase === "ready" && rv.wait.gaps === 0 && rv.wait.nunchi === 0 && rv.wait.played === 0 && rv.wait.moved === 0 && rv.gapAt > 0 && rv.gapAt <= 0.45 && rv.nunchiEarly === 0 && !rv.again, rv);
   }
@@ -458,6 +458,10 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("⑨ 저승도 클리어하고 계속한 판 통과(클리어 2번이 줄 수에 들어감)", r9.ok && r9.stageBest.underworld === 1100, r9);
   const r9b = sim.applyRun({ ...base, score: 6000, count: 2103, playTime: 1600, linesCleared: 30, startStage: "queue", stageCounts: [1003, 1100] });
   check("⑨ 줄 수 상한을 넘으면 lines_over_count", r9b.reason === "lines_over_count", r9b);
+  const rm = sim.applyRun({ ...two, startStage: "escape", stageCounts: [1003, 250] }, { unlockedStages: ["queue", "underworld", "escape"] });
+  check("지구 탈출 1003→화성 250 판 통과, 화성 해금, 화성 최고 250", rm.ok && rm.unlockedStages.includes("mars") && rm.stageBest.mars === 250 && rm.stageBest.escape === 1003, rm);
+  const rm2 = sim.applyRun({ ...base, score: 300, count: 100, playTime: 90, linesCleared: 1, startStage: "mars", stageCounts: [100] }, { unlockedStages: ["queue", "underworld", "escape"] });
+  check("잠긴 화성에서 시작한 판은 stage_locked", rm2.reason === "stage_locked", rm2);
   const r10 = sim.applyRun({ ...base, score: 300, count: 150, playTime: 120, linesCleared: 1, perks: ["mist"] });
   check("⑩ 1스테이지로 끝난 판에 저승 안개가 있으면 bad_stage_perks", r10.reason === "bad_stage_perks", r10);
   const rOld = [sim.applyRun({ ...two, perks: ["patience", "patience"] }), sim.applyRun({ ...base, score: 300, count: 150, playTime: 120, linesCleared: 1, perks: ["patience"] })];

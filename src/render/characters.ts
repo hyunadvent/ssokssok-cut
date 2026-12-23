@@ -1386,6 +1386,25 @@ function headParts(style: string, soul = false): Built {
         p.add("acc", G.agentWire, [0, 0, 0], [0, 0, 0], 1);
         break;
       }
+      case "trooper": {
+        // 화성 우주요원: 크고 둥근 흰 헬멧 + 얼굴을 덮는 넓은 금빛 바이저 + 정수리 주황 줄 + 양옆 통신 귀마개 + 오른쪽 안테나(끝에 빨간 등)
+        p.add("top", G.smoothBall, [0, 0.03, 0.01], [0, 0, 0], [0.4, 0.39, 0.4], 1.035);
+        p.add("dark", G.visorRim, [0, 0.0, 0], [0, 0, 0], [1.1, 1.5, 1.1], 1.02);
+        p.add("acc2", G.visor, [0, 0.0, 0], [0, 0, 0], [1.12, 1.6, 1.12], 1);
+        for (const [yw, y, w, hh] of [[-0.42, 0.075, 0.085, 0.016], [-0.55, 0.03, 0.035, 0.011]] as const) {
+          const hl = onHead(yw, y, 0.42);
+          p.add("white", G.ball, hl.pos, [0, hl.rotY, 0.2], [w, hh, 0.006]);
+        }
+        // 정수리에서 뒤통수까지 이어지는 주황 줄(뒤에서도 우주요원으로 읽힌다)
+        for (const a of [-0.55, -0.1, 0.35, 0.8, 1.25]) p.add("acc", G.smoothBall, [0, 0.03 + Math.cos(a) * 0.385, 0.01 + Math.sin(a) * 0.395], [a, 0, 0], [0.06, 0.02, 0.11]);
+        for (const sd of [-1, 1]) {
+          p.add("vest", G.smoothBall, [sd * 0.4, 0.0, 0.02], [0, 0, 0], [0.05, 0.12, 0.12], 1.1);
+          p.add("acc", G.smoothBall, [sd * 0.435, 0.0, 0.02], [0, 0, 0], [0.025, 0.06, 0.06]);
+        }
+        p.add("vest", G.zip, [0.415, 0.26, 0.04], [0, 0, -0.12], [0.6, 1.3, 1], 1.1);
+        p.add("gem", G.ball, [0.435, 0.42, 0.04], [0, 0, 0], 0.042, 1.12);
+        break;
+      }
       case "muscle":
         p.add("hair", G.hairTop, [0, 0, 0], [0, 0, 0], 1, 1);
         p.add("hair", hairBack(Math.PI * 0.55), [0, 0, 0], [0, 0, 0], 1, 1);
@@ -1492,6 +1511,21 @@ function bodyParts(top: number, bottom: number, extra: string): Built {
       p.add("dark", G.necktie, [0, 0.475, -0.224], [0.14, 0, 0], [0.68, 1, 1], 1.12);
       for (const y of [0.25, 0.17]) p.add("acc2", G.ball, [0, y, -0.244], [0, 0, 0], 0.016);
       p.add("acc2", G.zip, [0, 0.2, 0.243], [-0.05, 0, 0], [0.45, 0.42, 0.6]);
+    }
+    if (extra === "trooper") {
+      // 둥글둥글한 흰 우주 장갑: 목 고리 + 가슴 계기판(버튼 셋) + 어깨판 + 주황 허리띠 + 등에 멘 산소통 두 개
+      p.add("vest", G.band, [0, 0.555, 0], [Math.PI / 2, 0, 0], [0.78, 0.78, 2.2], 1.06);
+      p.add("vest", G.lens, [0, 0.4, -0.235], [0.08, 0, 0], [1.25, 1.5, 1.6], 1.08);
+      for (const [x, slot] of [[-0.05, "gem"], [0, "acc"], [0.05, "gem2"]] as const) p.add(slot, G.ball, [x, 0.415, -0.265], [0, 0, 0], 0.017);
+      p.add("dark", G.lens, [0, 0.365, -0.262], [0.08, 0, 0], [0.8, 0.28, 0.4]);
+      for (const sd of [-1, 1]) p.add("top", G.smoothBall, [sd * 0.225, 0.51, 0], [0, 0, sd * 0.4], [0.115, 0.075, 0.13], 1.08);
+      p.add("acc", G.band, [0, 0.225, 0], [Math.PI / 2, 0, 0], [1.05, 1.05, 1.2], 1.06);
+      p.add("vest", G.lens, [0, 0.39, 0.235], [-0.05, 0, 0], [2.0, 2.9, 1.6], 1.08);
+      for (const sd of [-1, 1]) {
+        p.add("top", G.smoothBall, [sd * 0.085, 0.39, 0.3], [0, 0, 0], [0.078, 0.165, 0.078], 1.08);
+        p.add("acc", G.smoothBall, [sd * 0.085, 0.41, 0.302], [0, 0, 0], [0.08, 0.03, 0.08]);
+        p.add("vest", G.ball, [sd * 0.085, 0.555, 0.3], [0, 0, 0], [0.03, 0.03, 0.03], 1.1);
+      }
     }
     if (extra === "perfect") {
       // 전대물 슈트: 가슴의 흰 V 무늬 + 금색 엠블럼 + 흰 벨트(금 버클) + 등의 흰 줄
@@ -1730,6 +1764,8 @@ export interface BuildOpts {
   dokkaebi?: boolean;
   /** 검은 정장 요원(3스테이지 우주선 줄): 검은 정장·흰 셔츠·가는 넥타이·검은 선글라스·이어폰. 영혼 모드와 같이 쓰지 않는다 */
   agent?: boolean;
+  /** 화성 우주요원(4스테이지): 흰 우주 장갑·금빛 바이저 헬멧·산소통. 요원과 규칙이 같다 */
+  trooper?: boolean;
   /** 되도록 피할 모양 이름(바로 앞뒤 사람) */
   avoid?: string[];
 }
@@ -1766,9 +1802,11 @@ function outfit(hair: number, j: number): { top: number; bottom: number } {
 
 function shapeOf(look: Look, player: PlayerSkin | undefined, opts: BuildOpts): Shape {
   const dk = !!opts.dokkaebi && !player;
-  const ag = !!opts.agent && !player && !dk;
+  const tr = !!opts.trooper && !player && !dk;
+  // 우주요원도 요원처럼 정해진 차림 한 벌이다(ag)
+  const ag = (!!opts.agent || tr) && !player && !dk;
   const soul = !!opts.soul && !dk && !ag;
-  const extra = dk ? "dokkaebi" : ag ? "agent" : player?.extra;
+  const extra = dk ? "dokkaebi" : tr ? "trooper" : ag ? "agent" : player?.extra;
   const mk = (top: number, bottom: number): Shape => {
     const style = extra ?? (player ? "short" : HAIR_STYLES[look.hair % HAIR_STYLES.length]);
     // 영혼은 소복 한 벌이라 옷차림이 모양에 들어가지 않는다
@@ -1807,7 +1845,7 @@ function kitDefs(s: Shape): PartDef[] {
   for (const b of [B.armL, B.armR]) add(b, SET.arm, () => armParts(muscle || dk));
   add(B.head, SET.main, () => headParts(s.style, soul));
   // 퍼펙트맨은 헬멧이, 특전 사는 복면·보안경이 얼굴을 덮으므로 눈·입이 없다. 요원은 눈이 선글라스 밖으로 삐져나오지 않게 눈이 없다
-  if (extra !== "perfect" && extra !== "commando") {
+  if (extra !== "perfect" && extra !== "commando" && extra !== "trooper") {
     if (!ag) {
       add(B.eyes, SET.face, () => faceParts(extra === "king" ? "goldEyes" : "eyes"));
       add(B.happy, SET.face, () => faceParts("happy"));
@@ -1850,7 +1888,7 @@ export type KitMode = "queue" | "soul" | "special";
 export function* npcKits(mode: KitMode): Generator<THREE.BufferGeometry | null> {
   const base: Look = { hair: 0, top: 0, bottom: 0, skin: 0, hairColor: 0, topColor: 0, bottomColor: 0, height: 1 };
   const shapes: Shape[] = [];
-  if (mode === "special") shapes.push(shapeOf(base, undefined, { dokkaebi: true }), shapeOf(base, undefined, { agent: true }));
+  if (mode === "special") shapes.push(shapeOf(base, undefined, { dokkaebi: true }), shapeOf(base, undefined, { agent: true }), shapeOf(base, undefined, { trooper: true }));
   else
     for (let j = 0; j < (mode === "soul" ? 1 : OUTFITS); j++)
       for (let hair = 0; hair < HAIR_STYLES.length; hair++) shapes.push(shapeOf({ ...base, hair, ...outfit(hair, j) }, undefined, { soul: mode === "soul" }));
@@ -1981,7 +2019,18 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     colors.acc = 0xf6e7bc;
     colors.acc2 = 0x231a16;
   }
-  if (ag) {
+  if (extra === "trooper") {
+    // 흰 장갑 + 회색 관절 + 주황 포인트 + 금빛 바이저. 장갑(손·신발)은 회색
+    colors.top = colors.bottom = colors.leg = 0xf4f6fa;
+    colors.skin = colors.shoe = 0x6a7286;
+    colors.vest = 0xa8b0c0;
+    colors.acc = 0xff7a2a;
+    colors.acc2 = 0xffb62e;
+    colors.gem = 0xff3a3a;
+    colors.gem2 = 0x3ad07a;
+    colors.dark = 0x2a3044;
+    colors.white = 0xffffff;
+  } else if (ag) {
     // 검은 정장(밤 조명에서도 형태가 읽히게 순검정보다 살짝 밝게), 짙은 머리, 검은 구두, 살색 이어폰
     const suit = [0x24252d, 0x1f2028, 0x2a2a33][seed % 3];
     colors.top = colors.bottom = colors.leg = suit;
