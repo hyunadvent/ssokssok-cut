@@ -1422,6 +1422,8 @@ export class Game {
     }
     this.nunchi = 0;
     this.pardonT = 0;
+    this.oopsHoldT = 0; // 초보 도움 멈춤이 남은 채 끝났어도 다시 시작하면 바로 틈이 열리게
+    this.nunchiHoldT = 0;
     this.idleT = 0; // 마감으로 끝났다면 이어하기 후 다시 10초를 준다
     this.crowd = Math.floor(this.crowd / 2);
     this.overReason = null;

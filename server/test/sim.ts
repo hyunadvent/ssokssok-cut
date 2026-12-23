@@ -465,6 +465,7 @@ export function reviveCase(reason: string, stage: StageId = "queue", waitSec = 3
   const g = new Game({ ...abilityOptions("basic"), seed: 5, stage });
   g.start();
   endBy(g, reason);
+  g.oopsHoldT = 2; // 초보 도움 멈춤이 남은 채 끝난 판
   const over = g.phase;
   const ok = g.revive();
   const at = { playTime: g.playTime, count: g.count };
