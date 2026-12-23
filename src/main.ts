@@ -63,6 +63,8 @@ const PARDON_LINES = ["귀여우니까 봐줄게요~", "아유 귀여워라… �
 let followBubble: { el: HTMLElement; slot: number } | null = null;
 /** 시작 카운트다운 남은 시간(초). 0 이하면 진행 중이 아님. 일시정지 중에는 멈춘다 */
 let countT = 0;
+/** 지금 카운트다운이 광고 이어하기 뒤의 것인지(음악 빠르기를 처음으로 되돌리지 않는다) */
+let countResume = false;
 const COUNT_SEC = 3;
 /** 들킨 연출이 끝나면 게임 오버 팝업을 띄울 예약(눌러서 앞당길 수 있다). at: 들킨 시각(performance.now) */
 let overPending: { timer: number; at: number } | null = null;
@@ -924,8 +926,9 @@ function startPlay(quick = false) {
 }
 
 /** 3·2·1 → 시작! 직후 첫 틈이 생긴다(새 세계에 내려왔을 때는 1초) */
-function startCountdown(sec = COUNT_SEC, ready = false) {
+function startCountdown(sec = COUNT_SEC, ready = false, resume = false) {
   countT = sec;
+  countResume = resume;
   ui.countdown(Math.ceil(sec), ready ? "준비" : undefined);
   sfx.countdown(Math.ceil(sec));
 }
@@ -942,10 +945,12 @@ function updateCountdown(dt: number) {
     // 첫 틈은 "시작!" 글자가 위로 날아간 뒤(0.4초) 생긴다. 10초 마감은 시작 시점부터 그대로 센다
     if (screen === "play") {
       game.start(0.4);
-      bgm.setRush(false);
-      bgm.setProgress(0);
+      if (!countResume) {
+        bgm.setRush(false);
+        bgm.setProgress(0);
+      }
       bgm.setStage(game.stage.id);
-      bgm.play();
+      bgm.play(!countResume);
     }
   } else if (now !== before) {
     ui.countdown(now);
@@ -994,9 +999,8 @@ function showGameOver() {
         track("continue_ad", { count: game.count });
         ui.closeScreen();
         screen = "play";
-        bgm.setStage(game.stage.id);
-        bgm.play(false);
-        ui.flashBanner("다시 시작!", TUNING.reviveNoGapSec * 1000); // 틈·눈치 바가 멈춘 1초 동안만 보인다
+        // 광고에서 돌아와 줄을 다시 볼 시간: 3·2·1을 센 뒤 틈이 열린다
+        startCountdown(COUNT_SEC, false, true);
       } else {
         // 보상 없이 닫혔거나 광고를 못 띄웠으면 이유를 알려 주고 결과 화면으로 넘어간다(토스트라 화면을 막지 않는다)
         ui.toast(r.shown ? "광고를 끝까지 보지 않아 이어하기가 적용되지 않았어요" : "광고를 불러오지 못해 이어하기가 적용되지 않았어요", 3200);

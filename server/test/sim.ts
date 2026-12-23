@@ -39,7 +39,10 @@ export function simulate(character: string, seed: number, seconds = 240, react =
     }
     if (g.phase === "over") {
       if (g.phoenixRise()) continue;
-      if (!g.revived && g.revive()) continue;
+      if (!g.revived && g.revive()) {
+        g.start(); // 실제 게임은 3·2·1을 센 뒤 시작한다
+        continue;
+      }
       // 한 번 이어한 뒤 또 들키면 새 판처럼 계속 돌리지 않고 여기서 끝낸다
       break;
     }
@@ -442,6 +445,7 @@ export function phoenixCase(reason: string, stage: StageId = "queue", character 
   if (g.phase === "playing") endBy(g, reason);
   const second = { canRise: g.canRise, phase: g.phase, reason: g.overReason, revives: g.phoenixRevives };
   g.revive();
+  g.start();
   // 그사이 제친 인원은 빼고, 다시 쓰기까지 딱 1명 남긴다
   const need = TUNING.phoenix.rechargeCount;
   g.count += need - 1 - Math.round((g.phoenixCharge ?? 0) * need);
@@ -454,6 +458,33 @@ export function phoenixCase(reason: string, stage: StageId = "queue", character 
   endBy(g, reason);
   rise();
   return { first, second, charged, third: { phase: g.phase, revives: g.phoenixRevives } };
+}
+
+/** 광고 이어하기: 카운트다운(waitSec) 동안 모두 멈추고, 시작한 뒤 새 틈이 열리는지 */
+export function reviveCase(reason: string, stage: StageId = "queue", waitSec = 3) {
+  const g = new Game({ ...abilityOptions("basic"), seed: 5, stage });
+  g.start();
+  endBy(g, reason);
+  const over = g.phase;
+  const ok = g.revive();
+  const at = { playTime: g.playTime, count: g.count };
+  let waitGaps = g.gaps.length;
+  for (let t = 0; t < waitSec; t += 1 / 60) {
+    g.update(1 / 60);
+    waitGaps = Math.max(waitGaps, g.gaps.length);
+  }
+  const wait = { phase: g.phase, gaps: waitGaps, nunchi: g.nunchi, played: g.playTime - at.playTime, moved: g.count - at.count };
+  g.start(0.4);
+  let gapAt = -1;
+  let t = 0;
+  let nunchiEarly = 0;
+  while (t < 2 && g.phase === "playing") {
+    g.update(1 / 60);
+    t += 1 / 60;
+    if (gapAt < 0 && g.gaps.some((x) => x.slot > g.playerSlot)) gapAt = t;
+    if (t < 0.95) nunchiEarly = Math.max(nunchiEarly, g.nunchi);
+  }
+  return { over, ok, wait, gapAt, nunchiEarly, phase: g.phase, again: g.revive() };
 }
 
 export const ticketRushSec = TUNING.ticketRushSec;

@@ -389,6 +389,11 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
     check(`피닉스 부활(${stage} ${reason}): 충전 전에는 그대로 끝난다`, px.second.phase === "over" && !px.second.canRise && px.second.reason === reason && px.second.revives === 1, px);
     if (reason !== "closed") check(`피닉스 부활(${stage} ${reason}): 1000명을 더 제치면 다시 부활`, px.charged.before < 1 && px.charged.after === 1 && px.charged.ready === 1 && px.third.phase === "rush" && px.third.revives === 2, px);
   }
+  // 광고 이어하기: 3·2·1을 세는 동안 틈·눈치 바·시간이 멈추고, 시작하면 바로(0.4초 안) 틈이 열린다
+  for (const [reason, stage] of [["caught", "queue"], ["nunchi", "queue"], ["closed", "queue"], ["caught", "underworld"], ["cutter", "escape"]]) {
+    const rv = sim.reviveCase(reason, stage);
+    check(`광고 이어하기(${stage} ${reason}): 카운트다운 동안 멈추고 끝나면 틈이 열린다`, rv.over === "over" && rv.ok && rv.wait.phase === "ready" && rv.wait.gaps === 0 && rv.wait.nunchi === 0 && rv.wait.played === 0 && rv.wait.moved === 0 && rv.gapAt > 0 && rv.gapAt <= 0.45 && rv.nunchiEarly === 0 && !rv.again, rv);
+  }
   const noPx = sim.phoenixCase("caught", "queue", "basic");
   check("기본 캐릭터는 부활하지 않는다", noPx.first.phase === "over" && noPx.first.seen.length === 0, noPx);
   let pxRushes = 0;

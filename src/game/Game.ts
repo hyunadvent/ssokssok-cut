@@ -288,7 +288,7 @@ export class Game {
   pardonsUsed: PardonKind[] = [];
   /** 애교 중 남은 시간: 이 동안은 틈이 없고, 눈치 바가 0에서 멈추며, 입력을 받지 않는다 */
   pardonT = 0;
-  /** 이어하기 직후 남은 숨 돌릴 시간: 이 동안은 새 틈이 생기지 않고 눈치 바도 0에서 오르지 않는다 */
+  /** 이어하기로 다시 시작한 뒤 남은 숨 돌릴 시간: 이 동안은 눈치 바가 0에서 오르지 않는다 */
   reviveT = 0;
   /** 눈치 바가 오르지 않고 지금 값에서 멈추는 남은 시간(특전을 고른 직후·질주가 끝난 직후) */
   nunchiHoldT = 0;
@@ -1382,13 +1382,18 @@ export class Game {
     return true;
   }
 
-  /** 리워드 광고 이어하기(한 판에 1회) */
+  /**
+   * 리워드 광고 이어하기(한 판에 1회). 열려 있던 틈을 모두 닫고 시작 대기(ready)로 둔다.
+   * 부르는 쪽이 카운트다운 뒤 start()하면 새 틈이 열린다. 그때까지 틈·눈치 바·시간이 멈춘다
+   */
   revive(): boolean {
     if (this.phase !== "over" || this.revived) return false;
     this.revived = true;
     this.recover();
-    this.spawnT = TUNING.reviveNoGapSec; // 광고에서 돌아와 숨 돌릴 틈(기본 1초)은 새 틈이 생기지 않는다
-    this.reviveT = TUNING.reviveNoGapSec; // 같은 시간 동안 눈치 바도 멈춘다
+    for (const g of [...this.gaps].sort((a, b) => b.slot - a.slot)) this.fillGap(g);
+    this.moveT = 0;
+    this.phase = "ready";
+    this.reviveT = TUNING.reviveNoGapSec; // 다시 시작한 뒤 잠깐(기본 1초)은 눈치 바가 오르지 않는다
     this.emit({ type: "revive" });
     return true;
   }
