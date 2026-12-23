@@ -516,6 +516,11 @@ function hideFace(rig: CharacterRig) {
 const WARM_BUDGET_MS = 2;
 /** 셰이더 준비(만들기·첫 사용)에 한 프레임에 쓰는 시간(ms). 하나는 나누지 못하므로 조금 넘을 수 있다 */
 const PROGRAM_BUDGET_MS = 1;
+/**
+ * 빛 번짐은 밤 장면에서만 쓴다. 낮·저녁은 바닥이 밝아 화면이 뿌옇게 보여서 바로 그린다.
+ * 저승은 스테이지 내내 어두워 켜 두면 폰이 뜨거워지므로 쓰지 않고, 등불 빛 그림을 넓고 진하게 그려 대신한다(scenery의 halo)
+ */
+const bloomIn = (theme: Theme, time: TimeOfDay) => time === "night" && !isUnderworldTheme(theme) && !isMarsTheme(theme);
 /** 한 프레임에 새로 만드는 인물 수(가까운 4칸 안은 제한 없음) */
 const MAKE_PER_FRAME = 4;
 
@@ -1758,8 +1763,7 @@ export class World {
     this.fill.intensity = L.fill;
     this.fill.color.setHex(L.fillColor ?? 0xe6efff);
     this.renderer.toneMappingExposure = L.exposure;
-    // 빛 번짐은 어두운 장면(저승·밤)에서만 쓴다. 낮·저녁은 바닥이 밝아 화면이 뿌옇게 보여서 바로 그린다
-    this.bloomScene = this.uw || (time === "night" && !this.mars);
+    this.bloomScene = bloomIn(theme, time);
     // 배경 블록 교체
     this.props.clear();
     this.swayers = [];
@@ -1828,7 +1832,7 @@ export class World {
     const key = sceneryKey(theme, time);
     if (key === this.themeKey || this.warmed.has(key) || this.warm?.key === key) return;
     this.clearWarmScene();
-    this.warm = { key, job: sceneryJob(theme, time), sc: null, stage: "build", tex: [], objs: [], i: 0, bloom: isUnderworldTheme(theme) || (time === "night" && !isMarsTheme(theme)), programs: null };
+    this.warm = { key, job: sceneryJob(theme, time), sc: null, stage: "build", tex: [], objs: [], i: 0, bloom: bloomIn(theme, time), programs: null };
   }
 
   private clearWarmScene() {
@@ -1930,7 +1934,8 @@ export class World {
     const roots = king ? [king, ...kit] : kit;
     if (!roots.length) return;
     const sets = [{ roots, lights: this.scene, bloom: false }];
-    if (this.bloomOn && this.bloom) sets.push({ roots, lights: this.scene, bloom: true });
+    // 저승은 빛 번짐을 쓰지 않으므로 그 셰이더도 만들지 않는다
+    if (stage !== "underworld" && this.bloomOn && this.bloom) sets.push({ roots, lights: this.scene, bloom: true });
     yield* this.programJob(sets);
     // 견본은 재질만 남긴다. 전광판 견본의 큰 그림은 놓아준다(셰이더는 그림이 있는지만 따진다)
     for (const root of kit)

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { toon } from "./characters";
-import { BLOCK, FONT, GEO, LANE, basic, bench, canvasTex, fitText, glow, hex, put, rrect, shade, stanchions, toonMap, type SceneLight, type Style } from "./scenery";
+import { BLOCK, FONT, GEO, LANE, basic, bench, canvasTex, fitText, halo, hex, put, rrect, shade, soft, stanchions, toonMap, type SceneLight, type Style } from "./scenery";
 
 /**
  * 2스테이지 저승 배경 세 줄.
@@ -713,7 +713,11 @@ export function uwGroundTexture(st: Style, groundW: number, tile: number): THREE
 
 /** 빛 번짐 판(가산 혼합, 카메라 쪽으로 기울임). 같은 색·세기는 블록 안에서 하나로 합쳐진다 */
 function glowCard(b: THREE.Group, x: number, y: number, z: number, size: number, color: number, opacity = 0.7) {
-  put(b, GEO.plane, basic(color, { map: glow(), additive: true, opacity }), [x, y, z], [size, size, 1], [CAM_TILT, 0, 0]);
+  // 진하게 겹치면 색이 하얗게 뜨므로 약한 색 성분을 조금 더 뺀다
+  const c = new THREE.Color().setHex(color, THREE.LinearSRGBColorSpace);
+  const top = Math.max(c.r, c.g, c.b);
+  const deep = c.setRGB((c.r * c.r) / top, (c.g * c.g) / top, (c.b * c.b) / top, THREE.LinearSRGBColorSpace).getHex(THREE.LinearSRGBColorSpace);
+  put(b, GEO.plane, basic(deep, { map: halo(), additive: true, opacity: soft(opacity) }), [x, y, z], [size, size, 1], [CAM_TILT, 0, 0]);
 }
 
 /** 매다는 둥근 연등(금 뚜껑 + 술) */
@@ -855,7 +859,7 @@ function* styxBlock(b: THREE.Group, i: number, T: UwTex, r: () => number): Gener
     put(b, GEO.cylLo, toon(0x2a1a1a), [x - s * 0.29, 1.43, 0], [0.008, 0.12, 0.008]);
     hangLamp(b, x - s * 0.29, 1.2, 0, LOTUS[(i + (s > 0 ? 1 : 0)) % LOTUS.length]);
     // 물에 비친 등불(다리 바로 바깥 물 위에 길게)
-    put(b, GEO.plane, basic(0xff9a50, { map: glow(), additive: true, opacity: 0.42 }), [s * 1.95, -0.585, 0.15], [0.55, 1.7, 1], [-Math.PI / 2, 0, 0]);
+    put(b, GEO.plane, basic(0xff9a50, { map: halo(), additive: true, opacity: soft(0.42) }), [s * 1.95, -0.585, 0.15], [0.55, 1.7, 1], [-Math.PI / 2, 0, 0]);
     yield;
     // 강 위 소품(블록마다 바뀐다)
     const k = (i + (s > 0 ? 2 : 0)) % 5;
@@ -869,7 +873,7 @@ function* styxBlock(b: THREE.Group, i: number, T: UwTex, r: () => number): Gener
     else if (k === 3) lotusFloat(b, wx, wy, (r() - 0.5) * 1.6, LOTUS[(i + 2) % 3]);
     else piles(b, s * (2.0 + r() * 0.5), wy, (r() - 0.5) * 1.2);
     // 물안개 띠
-    put(b, GEO.plane, basic(0xb8c8ff, { map: glow(), opacity: 0.2 }), [s * (2.4 + r() * 0.8), -0.4, (r() - 0.5) * 1.2], [3.4, 1.5, 1], [-Math.PI / 2, 0, 0]);
+    put(b, GEO.plane, basic(0xb8c8ff, { map: halo(), opacity: soft(0.2) }), [s * (2.4 + r() * 0.8), -0.4, (r() - 0.5) * 1.2], [3.4, 1.5, 1], [-Math.PI / 2, 0, 0]);
   }
   if (i % 7 === 3) hongsalmun(b, T);
 }

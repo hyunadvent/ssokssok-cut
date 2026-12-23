@@ -923,6 +923,23 @@ function glowTexture(): THREE.CanvasTexture {
 let glowTex: THREE.Texture | null = null;
 export const glow = () => (glowTex ??= glowTexture());
 
+/**
+ * 저승은 빛 번짐 후처리 없이 화면에 바로 그린다. 그러면 반투명 빛이 화면 색(감마) 그대로 섞여 가장자리가 훨씬 어두워 보이므로,
+ * 투명도를 SOFT 제곱해 후처리를 쓸 때처럼 넓고 진하게 만든다
+ */
+const SOFT = 0.66;
+export const soft = (a: number) => Math.pow(a, SOFT);
+let haloTex: THREE.Texture | null = null;
+/** 저승 등불 둘레 빛: glow와 같은 모양에 투명도만 바꾸고, 테두리가 원으로 보이지 않게 끝을 한 번 더 줄였다. 저승 세 줄이 같이 쓴다 */
+export const halo = () =>
+  (haloTex ??= canvasTex(128, 128, (x) => {
+    const g = x.createRadialGradient(64, 64, 0, 64, 64, 62);
+    const at = (t: number) => (t < 0.35 ? 0.9 - (0.55 * t) / 0.35 : (0.35 * (1 - t)) / 0.65);
+    for (let i = 0; i <= 16; i++) g.addColorStop(i / 16, `rgba(255,255,255,${(soft(at(i / 16)) * (1 - (i / 16) ** 3)).toFixed(3)})`);
+    x.fillStyle = g;
+    x.fillRect(0, 0, 128, 128);
+  }));
+
 // ───────── 소품 ─────────
 
 /** 줄 서기 차단봉(크롬 기둥 + 띠) */
@@ -1600,6 +1617,7 @@ export function* sceneryJob(t: Theme, time: TimeOfDay = "day"): Generator<void, 
 function dropSources(sources: THREE.Texture[]) {
   const drop = new Set(sources);
   if (glowTex) drop.delete(glowTex);
+  if (haloTex) drop.delete(haloTex);
   if (swirlTex) drop.delete(swirlTex);
   for (const c of [basicCache, mapCache] as Map<string, THREE.MeshBasicMaterial | THREE.MeshToonMaterial>[])
     for (const [k, m] of c) if (m.map && drop.has(m.map)) c.delete(k);
