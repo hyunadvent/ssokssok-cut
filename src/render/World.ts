@@ -22,11 +22,11 @@ export function setLineSpacing(v: number) {
   SP = v;
 }
 /**
- * 사람 모델 단계를 바꾸는 거리(카메라 앞 깊이). 게임 카메라에서 앞 n칸 사람의 깊이는 약 7.1 + 1.19n이다.
- * 3칸까지 가까운 모델, 6칸까지 중간 모델, 7칸부터 먼 모델. 칸 번호가 아니라 화면에 보이는 거리로 정해 카메라가 다가가는 동안 하나씩 바뀐다.
+ * 사람 모델 단계를 바꾸는 거리(카메라 앞 깊이). 게임 카메라에서 앞 n칸 사람의 깊이는 약 8.3 + 1.19n이다(카메라가 다가간 동안은 1칸쯤 더 가깝다).
+ * 바로 앞 1칸만(다가간 동안은 2칸) 가까운 모델, 5~6칸까지 중간 모델, 7칸부터 먼 모델. 칸 번호가 아니라 화면에 보이는 거리로 정해 카메라가 다가가는 동안 하나씩 바뀐다.
  * 외곽선은 먼 모델로 바뀌기 전에 이미 가늘어져 있다(characters의 LINE_FADE)
  */
-const LOD_NEAR = 11.2;
+const LOD_NEAR = 9.9;
 const LOD_FAR = 14.9;
 /** 경계에서 왔다 갔다 하지 않게 가까운 쪽으로 돌아올 때는 이만큼 더 가까워야 한다 */
 const LOD_HYST = 0.2;
@@ -514,6 +514,8 @@ function hideFace(rig: CharacterRig) {
 
 /** 다음 테마 만들기에 프레임마다 쓰는 시간(ms) */
 const WARM_BUDGET_MS = 2;
+/** 셰이더 준비(만들기·첫 사용)에 한 프레임에 쓰는 시간(ms). 하나는 나누지 못하므로 조금 넘을 수 있다 */
+const PROGRAM_BUDGET_MS = 1;
 /** 한 프레임에 새로 만드는 인물 수(가까운 4칸 안은 제한 없음) */
 const MAKE_PER_FRAME = 4;
 
@@ -771,7 +773,7 @@ export class World {
   private fogObj = new THREE.Fog(0xffffff, 10, 40);
   /** 다음 테마를 GPU에 미리 올리는 임시 장면(본 장면과 조명 종류·개수·안개가 같아야 같은 셰이더를 쓴다) */
   private warmScene = new THREE.Scene();
-  private warm: { key: string; job: Generator<void, Scenery> | null; sc: Scenery | null; stage: "build" | "compile" | "compiling" | "upload" | "ready"; tex: THREE.Texture[]; objs: THREE.Object3D[]; i: number; bloom: boolean } | null = null;
+  private warm: { key: string; job: Generator<void, Scenery> | null; sc: Scenery | null; stage: "build" | "compile" | "compiling" | "upload" | "ready"; tex: THREE.Texture[]; objs: THREE.Object3D[]; i: number; bloom: boolean; programs: Generator<void> | null } | null = null;
   /** GPU 업로드까지 끝난 장면 키 */
   private warmed = new Set<string>();
   private themeKey = "";
@@ -943,7 +945,13 @@ export class World {
     // 캐릭터 외곽이 계단처럼 보이지 않게 안티앨리어싱을 늘 켜고, 해상도는 1.5배까지만 올린다(2배보다 픽셀 44% 적음).
     // 느린 폰은 adaptQuality가 더 낮춘다.
     const dpr = window.devicePixelRatio || 1;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    // 게임 화면 뒤에는 비칠 것이 없다: 불투명한 캔버스로 만들어 브라우저가 화면을 합칠 때 섞는 일을 덜어 준다.
+    // three는 늘 투명한 캔버스를 요청하므로 직접 만들어 넘긴다(못 만들면 three에 맡긴다)
+    const context =
+      canvas.getContext("webgl2", { alpha: false, depth: true, stencil: false, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: "high-performance" }) ?? undefined;
+    this.renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, powerPreference: "high-performance" });
+    // 셰이더 오류 검사는 처음 쓰는 순간마다 GPU 답을 기다리게 해서 멈칫한다: 개발 중에만 켠다
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.dpr = dpr;
     this.quality = loadQuality();
     this.ratio = this.ratioFor(this.quality);
@@ -1355,6 +1363,9 @@ export class World {
 
   /** 효과 재질(틈 표시·티켓·느낌표·분노 마크·새·휴대폰 등)의 셰이더·텍스처·지오메트리를 첫 판 전에 GPU에 올린다 */
   private fxWarmed = false;
+  private fxJob: Generator<void> | null = null;
+  /** 효과 견본. 화면에 넣지 않고, 빛 번짐용 셰이더를 만들 때 다시 쓴다 */
+  private fxKit: THREE.Group | null = null;
   private warmEffects() {
     if (this.fxWarmed) return;
     this.fxWarmed = true;
@@ -1362,29 +1373,45 @@ export class World {
     for (const k of ["gap", "safe", "gold", "ghost", "dk"] as const) {
       kit.add(new THREE.Mesh(this.beamGeo, this.markMats[k].beam), new THREE.Mesh(this.spotGeo, this.markMats[k].spot));
     }
-    kit.add(new THREE.Mesh(this.ticketGeo, this.ticketMat));
+    kit.add(new THREE.Mesh(this.ticketGeo, this.ticketMat), new THREE.Mesh(this.ticketGeo, this.rainbowMat), new THREE.Sprite(CUTTER_TAG_MAT));
     for (const m of Object.values(this.hintMats)) kit.add(new THREE.Sprite(m));
     kit.add(new THREE.Sprite(ANGER_MAT));
-    for (const mat of materialVariants()) kit.add(new THREE.Mesh(this.spotGeo, mat));
+    kit.add(...materialVariants());
+    // 1000명 돌파 때 나오는 유모차 지붕(양면 재질은 여기뿐이다)
+    const hood = toon(0xffa9c2).clone();
+    hood.side = THREE.DoubleSide;
+    kit.add(new THREE.Mesh(STROLLER_GEO.hood, hood));
     const bird = makeBird().obj;
     kit.add(bird);
     const rig = buildCharacter({ hair: 1, top: 1, bottom: 1, skin: 1, hairColor: 1, topColor: 1, bottomColor: 1, height: 1 }, this.theme?.topColors ?? [0xffffff], undefined, { angry: true });
     rig.phone.visible = true;
     kit.add(rig.root);
+    // 틈 앞 사람을 빛내는 외곽선(첫 틈에서 처음 쓴다)
+    const line = rig.skinned.line;
+    for (const mat of [World.GLOW_SAFE, World.GLOW_GAP]) {
+      const m = new THREE.SkinnedMesh(line.geometry, mat);
+      m.bind(line.skeleton, line.bindMatrix);
+      m.boundingSphere = line.boundingSphere;
+      kit.add(m);
+    }
     kit.position.set(0, 0, this.camZ - 3);
     kit.traverse((o) => (o.frustumCulled = false));
-    const prev = { ex: this.exclaim.visible };
-    this.exclaim.visible = true;
-    this.scene.add(kit);
-    const r = this.renderer;
-    const done = () => {
+    this.fxKit = kit;
+    const world = this;
+    this.fxJob = (function* () {
+      yield* world.programJob([{ roots: [world.scene, kit], lights: world.scene, bloom: false }]);
       // 1×1 픽셀만 그려 지오메트리·텍스처를 올리고 바로 뺀다
-      this.pixelRender(this.scene);
-      this.scene.remove(kit);
-      this.exclaim.visible = prev.ex;
+      const ex = world.exclaim.visible;
+      world.exclaim.visible = true;
+      world.scene.add(kit);
+      world.pixelRender(world.scene);
+      world.scene.remove(kit);
+      world.exclaim.visible = ex;
       disposeRig(rig);
-    };
-    r.compileAsync(this.scene, this.camera).catch(() => undefined).then(done);
+      yield;
+      // 밤·저승(빛 번짐)에서 쓸 셰이더도 처음 화면에 있는 동안 만들어 둔다
+      if (world.bloomOn && world.bloom) yield* world.programJob([{ roots: [world.scene, kit], lights: world.scene, bloom: true }]);
+    })();
   }
 
   attach(game: Game) {
@@ -1801,17 +1828,168 @@ export class World {
     const key = sceneryKey(theme, time);
     if (key === this.themeKey || this.warmed.has(key) || this.warm?.key === key) return;
     this.clearWarmScene();
-    this.warm = { key, job: sceneryJob(theme, time), sc: null, stage: "build", tex: [], objs: [], i: 0, bloom: isUnderworldTheme(theme) || (time === "night" && !isMarsTheme(theme)) };
+    this.warm = { key, job: sceneryJob(theme, time), sc: null, stage: "build", tex: [], objs: [], i: 0, bloom: isUnderworldTheme(theme) || (time === "night" && !isMarsTheme(theme)), programs: null };
   }
 
   private clearWarmScene() {
     for (const o of [...this.warmScene.children]) if (isWarmItem(o)) this.warmScene.remove(o);
   }
 
+  /** 한 번이라도 쓸 준비를 마친 셰이더 */
+  private readyPrograms = new WeakSet<object>();
+  /**
+   * 셰이더를 프레임마다 조금씩 준비한다: 만들기 → GPU가 다 만들 때까지 기다리기 → 첫 사용(변수 위치 읽기).
+   * compileAsync는 한 번에 다 만들고, 재질마다 마지막 셰이더만 다 됐는지 봐서 덜 된 것을 쓰다가 멈춘다(빛 번짐용은 재질마다 하나씩 더 있다)
+   */
+  private *programJob(sets: { roots: THREE.Object3D[]; lights: THREE.Scene; bloom: boolean }[]): Generator<void> {
+    const r = this.renderer;
+    const seen = new Set<string>();
+    const jobs: { o: THREE.Object3D; lights: THREE.Scene; bloom: boolean }[] = [];
+    for (const { roots, lights, bloom } of sets)
+      for (const root of roots)
+        root.traverse((o) => {
+          const m = o as THREE.SkinnedMesh & THREE.InstancedMesh;
+          if (!m.material) return;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          const key = [mats.map((x) => x.uuid), m.isSkinnedMesh, m.isInstancedMesh, m.geometry?.getAttribute("color")?.itemSize, !!m.geometry?.getAttribute("normal"), bloom].join();
+          if (seen.has(key)) return;
+          seen.add(key);
+          jobs.push({ o, lights, bloom });
+        });
+    let t0 = performance.now();
+    const over = () => performance.now() - t0 > PROGRAM_BUDGET_MS;
+    for (const { o, lights, bloom } of jobs) {
+      // 자식까지 한꺼번에 만들지 않게 이 물체 하나만 훑게 한다
+      const one = Object.create(o) as THREE.Object3D;
+      one.traverse = (f) => f(o);
+      one.traverseVisible = () => undefined;
+      const prev = r.getRenderTarget();
+      if (bloom && this.bloom) r.setRenderTarget(this.bloom.target);
+      r.compile(one, this.camera, lights);
+      if (bloom && this.bloom) r.setRenderTarget(prev);
+      if (over()) {
+        yield;
+        t0 = performance.now();
+      }
+    }
+    type Program = { program?: WebGLProgram; isReady(): boolean; getUniforms(): unknown; getAttributes(): unknown };
+    const left = () => ((r.info.programs ?? []) as unknown as Program[]).filter((p) => p.program && !this.readyPrograms.has(p));
+    // 답이 오지 않는 기기에서 끝없이 기다리지 않게 5초쯤에서 그친다
+    for (let i = 0; i < 300 && left().some((p) => !p.isReady()); i++) yield;
+    t0 = performance.now();
+    for (const p of left()) {
+      if (!p.program) continue;
+      p.getUniforms();
+      p.getAttributes();
+      this.readyPrograms.add(p);
+      if (over()) {
+        yield;
+        t0 = performance.now();
+      }
+    }
+  }
+
+  /** 나중에 나타나는 소품을 미리 준비하는 일(세계마다 한 번) */
+  private propJob: Generator<void> | null = null;
+  private propFor = "";
+  /** 셰이더를 만들어 둔 소품 세계. 그 재질을 들고 있어 three가 셰이더를 지우지 않는다 */
+  private propSeen = new Set<string>();
+  private propKeep: THREE.Material[] = [];
+  /** 미리 만들어 둔 염라대왕(줄 끝에 나타날 때 꺼내 쓴다) */
+  private yeomraReady: ReturnType<typeof buildYeomra> | null = null;
+
+  /**
+   * 세계에 들어선 직후(검은 화면) 그 세계에서 나중에 나타날 소품과 다음 세계의 소품을 준비한다.
+   * 처음 나타나는 순간에 만들면 모양·그림·셰이더를 한꺼번에 준비하느라 0.1초쯤 멈칫한다(저승 끝 염라대왕은 판 도중에 나타난다)
+   */
+  private *prepareProps(stage: string): Generator<void> {
+    if (stage !== "underworld") {
+      this.yeomraReady?.dispose();
+      this.yeomraReady = null;
+    }
+    const kit: THREE.Object3D[] = [];
+    const boards = new Set<THREE.Object3D>();
+    if (stage === "underworld" && !this.yeomra) {
+      this.yeomraReady ??= buildYeomra();
+      yield;
+    }
+    if (!this.propSeen.has(stage)) {
+      const board = (root: THREE.Object3D) => (boards.add(root), root);
+      const makers =
+        stage === "underworld"
+          ? [() => buildMeteor(1).root, () => board(buildNewsTV().root), buildHorizon]
+          : stage === "escape"
+            ? [() => board(buildCapacityBoard().root), buildMarsHorizon]
+            : [];
+      for (const make of makers) {
+        kit.push(make());
+        yield;
+      }
+    }
+    const king = this.yeomraReady?.root;
+    const roots = king ? [king, ...kit] : kit;
+    if (!roots.length) return;
+    const sets = [{ roots, lights: this.scene, bloom: false }];
+    if (this.bloomOn && this.bloom) sets.push({ roots, lights: this.scene, bloom: true });
+    yield* this.programJob(sets);
+    // 견본은 재질만 남긴다. 전광판 견본의 큰 그림은 놓아준다(셰이더는 그림이 있는지만 따진다)
+    for (const root of kit)
+      root.traverse((o) => {
+        const m = (o as THREE.Mesh).material as (THREE.Material & { map?: THREE.Texture | null }) | undefined;
+        if (!m) return;
+        if (m.map && boards.has(root)) m.map = MOTE_DUMMY;
+        this.propKeep.push(m);
+      });
+    this.propSeen.add(stage);
+    if (!king) return;
+    // 염라대왕 그림과 모양을 GPU에 올린다. 다음 배경을 올리는 중이면 끝나기를 기다린다(같은 임시 장면을 쓴다)
+    const tex = new Set<THREE.Texture>();
+    king.traverse((o) => {
+      const map = ((o as THREE.Mesh).material as { map?: THREE.Texture | null } | undefined)?.map;
+      if (map) tex.add(map);
+    });
+    for (const t of tex) {
+      this.renderer.initTexture(t);
+      yield;
+    }
+    while (this.warm?.stage === "upload") yield;
+    if (this.yeomraReady?.root !== king) return;
+    const culled: THREE.Object3D[] = [];
+    king.traverse((o) => {
+      if (o.frustumCulled) culled.push(o);
+      o.frustumCulled = false;
+    });
+    king.position.set(0, 0, this.camZ - 3);
+    this.warmScene.add(king);
+    this.pixelRender(this.warmScene);
+    this.warmScene.remove(king);
+    for (const o of culled) o.frustumCulled = true;
+  }
+
   /** update에서 부른다: 장면 만들기를 시간 예산 안에서 진행 */
   private stepWarm() {
+    if (this.fxJob) {
+      if (this.fxJob.next().done) this.fxJob = null;
+      return;
+    }
+    const stage = this.game?.stage.id ?? "";
+    if (stage !== this.propFor) {
+      this.propFor = stage;
+      this.propJob = this.prepareProps(stage);
+    }
+    if (this.propJob) {
+      if (this.propJob.next().done) this.propJob = null;
+      return;
+    }
     const w = this.warm;
     if (!w) return;
+    if (w.stage === "compiling") {
+      if (w.programs!.next().done) {
+        w.programs = null;
+        w.stage = "upload";
+      }
+      return;
+    }
     if (w.stage === "build") {
       const t0 = performance.now();
       while (performance.now() - t0 < WARM_BUDGET_MS) {
@@ -1848,22 +2026,13 @@ export class World {
       w.tex = [...tex];
       w.objs = objs;
       w.stage = "compiling";
-      // 셰이더는 KHR_parallel_shader_compile이 있으면 비동기로 컴파일된다
-      const jobs = [this.renderer.compileAsync(this.warmScene, this.camera)];
+      const sets = [{ roots: objs, lights: this.warmScene, bloom: false }];
       // 빛 번짐 장면은 렌더 타깃에 그려 셰이더가 따로 하나씩 더 생긴다(톤 매핑·색 공간이 달라서).
       // 다음 장면이 그렇다면 새 배경과 지금 줄 선 사람·효과까지 그 셰이더도 미리 만든다
       if (w.bloom && this.bloomOn && this.bloom) {
-        const r = this.renderer;
-        const prev = r.getRenderTarget();
-        r.setRenderTarget(this.bloom.target);
-        jobs.push(r.compileAsync(this.warmScene, this.camera), r.compileAsync(this.scene, this.camera));
-        r.setRenderTarget(prev);
+        sets.push({ roots: objs, lights: this.warmScene, bloom: true }, { roots: this.fxKit ? [this.scene, this.fxKit] : [this.scene], lights: this.scene, bloom: true });
       }
-      Promise.all(jobs)
-        .catch(() => undefined)
-        .then(() => {
-          if (this.warm === w) w.stage = "upload";
-        });
+      w.programs = this.programJob(sets);
     }
   }
 
@@ -3231,7 +3400,7 @@ export class World {
     const left = TUNING.stageLength - g.stageCount;
     if (g.stage.id === "underworld" && left <= YEOMRA_FROM && !this.showcaseKind) {
       if (!this.yeomra) {
-        const y = buildYeomra();
+        const y = this.takeYeomra();
         this.yeomra = { ...y, z: 0, rise: 0 };
         this.scene.add(y.root);
       }
@@ -3312,7 +3481,7 @@ export class World {
     this.endStroller();
     if (!this.yeomra) {
       // 질주 등으로 한꺼번에 넘어 아직 안 앉았으면 바로 앞에 앉힌다
-      const y = buildYeomra();
+      const y = this.takeYeomra();
       this.yeomra = { ...y, z: slotZ(this.game.playerSlot + 1) - 2.3, rise: 1 };
       this.scene.add(y.root);
     } else {
@@ -3353,9 +3522,19 @@ export class World {
     }
   }
 
+  private takeYeomra(): ReturnType<typeof buildYeomra> {
+    const y = this.yeomraReady ?? buildYeomra();
+    this.yeomraReady = null;
+    return y;
+  }
+
   private endYeomra() {
     if (this.yeomra) {
-      this.yeomra.dispose();
+      if (this.game.stage.id === "underworld" && !this.yeomraReady) {
+        // 저승에서 다시 하는 판이면 치우지 않고 넣어 둔다
+        this.yeomra.root.removeFromParent();
+        this.yeomraReady = this.yeomra;
+      } else this.yeomra.dispose();
       this.yeomra = null;
     }
     this.yeomraCut = Infinity;
@@ -3393,6 +3572,8 @@ export class World {
     const looks = [...this.game.persons.values()].map((p) => p.look);
     for (let i = 0; looks.length && i < 16; i++) this.tripRigs.push(buildCharacter(looks[i % looks.length], this.theme.topColors));
     this.trip = buildMarsTrip(hero, this.tripRigs);
+    // 뒤에 나올 장면(화성 착륙)의 셰이더까지 화면이 어두울 때 함께 만들기 시작한다
+    this.renderer.compile(this.trip.scene, this.trip.camera);
     this.tripRigs.push(hero);
     this.boardT = -1;
   }
