@@ -1098,10 +1098,12 @@ function headParts(style: string, soul = false): Built {
       p.add("white", G.ball, [0, 0.1, 0.372], [0, 0, 0], [0.05, 0.04, 0.035], 1.15);
       if (curLod < 2) for (const sd of [-1, 1]) p.add("white", G.brow, [sd * 0.035, 0.04, 0.385], [0.25, 0, sd * 0.35], [1.9, 1.5, 1.2], 1.15);
     }
-    p.add("skin", G.head, [0, 0, 0], [0, 0, 0], 1, 1.085);
-    if (style !== "cap" && style !== "beanie" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect" && style !== "king" && style !== "commando") shine(p, 0.362, 0.23);
+    // 화성 우주요원은 불투명한 헬멧이 머리를 통째로 덮으므로 머리 공·윤기·볼터치를 만들지 않는다
+    const sealed = style === "trooper";
+    if (!sealed) p.add("skin", G.head, [0, 0, 0], [0, 0, 0], 1, 1.085);
+    if (!sealed && style !== "cap" && style !== "beanie" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect" && style !== "king" && style !== "commando") shine(p, 0.362, 0.23);
     // 볼터치(얼굴을 다 덮는 헬멧은 뺀다. 낮은 단계에서 헬멧 면을 뚫고 나온다)
-    if (style !== "perfect") for (const s of [-1, 1]) {
+    if (!sealed && style !== "perfect") for (const s of [-1, 1]) {
       const b = onHead(s * 0.68, -0.1, HEAD_R + 0.002);
       p.add("blush", G.ball, b.pos, [0, b.rotY, 0], [0.058, 0.034, 0.01]);
     }
@@ -1396,10 +1398,10 @@ function headParts(style: string, soul = false): Built {
           p.add("white", G.ball, hl.pos, [0, hl.rotY, 0.2], [w, hh, 0.006]);
         }
         // 정수리에서 뒤통수까지 이어지는 주황 줄(뒤에서도 우주요원으로 읽힌다)
-        for (const a of [-0.55, -0.1, 0.35, 0.8, 1.25]) p.add("acc", G.smoothBall, [0, 0.03 + Math.cos(a) * 0.385, 0.01 + Math.sin(a) * 0.395], [a, 0, 0], [0.06, 0.02, 0.11]);
+        for (const a of [-0.55, -0.1, 0.35, 0.8, 1.25]) p.add("acc", G.ball, [0, 0.03 + Math.cos(a) * 0.385, 0.01 + Math.sin(a) * 0.395], [a, 0, 0], [0.06, 0.02, 0.11]);
         for (const sd of [-1, 1]) {
-          p.add("vest", G.smoothBall, [sd * 0.4, 0.0, 0.02], [0, 0, 0], [0.05, 0.12, 0.12], 1.1);
-          p.add("acc", G.smoothBall, [sd * 0.435, 0.0, 0.02], [0, 0, 0], [0.025, 0.06, 0.06]);
+          p.add("vest", G.ball, [sd * 0.4, 0.0, 0.02], [0, 0, 0], [0.05, 0.12, 0.12], 1.1);
+          p.add("acc", G.ball, [sd * 0.435, 0.0, 0.02], [0, 0, 0], [0.025, 0.06, 0.06]);
         }
         p.add("vest", G.zip, [0.415, 0.26, 0.04], [0, 0, -0.12], [0.6, 1.3, 1], 1.1);
         p.add("gem", G.ball, [0.435, 0.42, 0.04], [0, 0, 0], 0.042, 1.12);
@@ -1518,12 +1520,12 @@ function bodyParts(top: number, bottom: number, extra: string): Built {
       p.add("vest", G.lens, [0, 0.4, -0.235], [0.08, 0, 0], [1.25, 1.5, 1.6], 1.08);
       for (const [x, slot] of [[-0.05, "gem"], [0, "acc"], [0.05, "gem2"]] as const) p.add(slot, G.ball, [x, 0.415, -0.265], [0, 0, 0], 0.017);
       p.add("dark", G.lens, [0, 0.365, -0.262], [0.08, 0, 0], [0.8, 0.28, 0.4]);
-      for (const sd of [-1, 1]) p.add("top", G.smoothBall, [sd * 0.225, 0.51, 0], [0, 0, sd * 0.4], [0.115, 0.075, 0.13], 1.08);
+      for (const sd of [-1, 1]) p.add("top", G.ball, [sd * 0.225, 0.51, 0], [0, 0, sd * 0.4], [0.115, 0.075, 0.13], 1.08);
       p.add("acc", G.band, [0, 0.225, 0], [Math.PI / 2, 0, 0], [1.05, 1.05, 1.2], 1.06);
       p.add("vest", G.lens, [0, 0.39, 0.235], [-0.05, 0, 0], [2.0, 2.9, 1.6], 1.08);
       for (const sd of [-1, 1]) {
-        p.add("top", G.smoothBall, [sd * 0.085, 0.39, 0.3], [0, 0, 0], [0.078, 0.165, 0.078], 1.08);
-        p.add("acc", G.smoothBall, [sd * 0.085, 0.41, 0.302], [0, 0, 0], [0.08, 0.03, 0.08]);
+        p.add("top", G.ball, [sd * 0.085, 0.39, 0.3], [0, 0, 0], [0.078, 0.165, 0.078], 1.08);
+        p.add("acc", G.ball, [sd * 0.085, 0.41, 0.302], [0, 0, 0], [0.08, 0.03, 0.08]);
         p.add("vest", G.ball, [sd * 0.085, 0.555, 0.3], [0, 0, 0], [0.03, 0.03, 0.03], 1.1);
       }
     }
