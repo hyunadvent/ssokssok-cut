@@ -1602,14 +1602,25 @@ if (import.meta.env.DEV) {
     startPlay();
   });
   document.body.append(btn);
+  // 시험 버튼은 해금 전이어도 바로 동작하게 모든 스테이지를 열고 시작한다
+  const unlockAll = () => {
+    for (const st of ["underworld", "escape", "mars"] as const) if (!profile.unlockedStages.includes(st)) profile.unlockedStages.push(st);
+  };
+  const jumpTo = (stage: StageId, count: number | false) => {
+    if (screen !== "title") return;
+    unlockAll();
+    act({ t: "select", stage });
+    devJump = count;
+    startPlay();
+  };
   // 개발 모드 시험: 저승을 해금해 처음 화면의 스테이지 선택을 바로 본다(999명 건너뛰기 판은 기록 검증에서 거절돼 해금되지 않는다)
   const unlockBtn = document.createElement("button");
   unlockBtn.type = "button";
-  unlockBtn.textContent = "테스트: 저승 해금";
+  unlockBtn.textContent = "테스트: 모든 스테이지 해금";
   unlockBtn.style.cssText = btn.style.cssText.replace("124px", "176px");
   unlockBtn.addEventListener("click", async () => {
     if (screen !== "title") return;
-    for (const st of ["underworld", "escape", "mars"] as const) if (!profile.unlockedStages.includes(st)) profile.unlockedStages.push(st);
+    unlockAll();
     await (await import("./state/profile")).saveProfile();
     location.reload();
   });
@@ -1618,39 +1629,30 @@ if (import.meta.env.DEV) {
   uwBtn.type = "button";
   uwBtn.textContent = "테스트: 저승 950명";
   uwBtn.style.cssText = btn.style.cssText.replace("124px", "228px");
-  uwBtn.addEventListener("click", () => {
-    if (screen !== "title" || !profile.unlockedStages.includes("underworld")) return;
-    act({ t: "select", stage: "underworld" });
-    devJump = 950;
-    startPlay();
-  });
+  uwBtn.addEventListener("click", () => jumpTo("underworld", 950));
   document.body.append(uwBtn);
   // 개발 모드 시험: 저승 998명에서 시작해 염라대왕 바로 앞에 선다(틈 두 개만 지나면 환생 → 지구 탈출)
   const yeomraBtn = document.createElement("button");
   yeomraBtn.type = "button";
   yeomraBtn.textContent = "테스트: 염라대왕 앞(998명)";
   yeomraBtn.style.cssText = btn.style.cssText.replace("124px", "280px");
-  yeomraBtn.addEventListener("click", () => {
-    if (screen !== "title" || !profile.unlockedStages.includes("underworld")) return;
-    act({ t: "select", stage: "underworld" });
-    devJump = 998;
-    startPlay();
-  });
+  yeomraBtn.addEventListener("click", () => jumpTo("underworld", 998));
   document.body.append(yeomraBtn);
   // 개발 모드 시험: 지구 탈출 998명에서 시작(틈 두 개만 지나면 우주선 시네마컷 → 화성)
   const shipBtn = document.createElement("button");
   shipBtn.type = "button";
   shipBtn.textContent = "테스트: 우주선 앞(998명)";
   shipBtn.style.cssText = btn.style.cssText.replace("124px", "332px");
-  shipBtn.addEventListener("click", () => {
-    if (screen !== "title" || !profile.unlockedStages.includes("escape")) return;
-    act({ t: "select", stage: "escape" });
-    devJump = 998;
-    startPlay();
-  });
+  shipBtn.addEventListener("click", () => jumpTo("escape", 998));
   document.body.append(shipBtn);
+  const marsBtn = document.createElement("button");
+  marsBtn.type = "button";
+  marsBtn.textContent = "테스트: 화성 바로 시작";
+  marsBtn.style.cssText = btn.style.cssText.replace("124px", "384px");
+  marsBtn.addEventListener("click", () => jumpTo("mars", false));
+  document.body.append(marsBtn);
   const sync = () => {
-    btn.hidden = unlockBtn.hidden = uwBtn.hidden = yeomraBtn.hidden = shipBtn.hidden = screen !== "title" || !!document.querySelector(".sheet-wrap");
+    btn.hidden = unlockBtn.hidden = uwBtn.hidden = yeomraBtn.hidden = shipBtn.hidden = marsBtn.hidden = screen !== "title" || !!document.querySelector(".sheet-wrap");
     requestAnimationFrame(sync);
   };
   sync();
