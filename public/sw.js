@@ -1,4 +1,4 @@
-// 웹 버전(GitHub Pages·Microsoft Store 설치본) 전용 서비스 워커.
+// 웹 버전(ssokssok-cut.weverystudio.com·Microsoft Store 설치본) 전용 서비스 워커.
 // 네트워크를 먼저 쓰고, 끊겼을 때만 마지막으로 받은 파일을 보여 준다(새 배포가 바로 반영되게).
 const CACHE = "ssokssok-v1";
 

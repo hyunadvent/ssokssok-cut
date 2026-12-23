@@ -28,7 +28,8 @@ export default defineConfig(({ mode }) => {
   return {
     // 플레이 빌드는 토스 devtools(목업 SDK)를 쓰지 않는다
     plugins: play ? [playPlatform()] : [aitDevtools.vite()],
-    // GitHub Pages(https://<owner>.github.io/ssokssok-cut/)는 하위 경로라 배포 워크플로가 PAGES_BASE를 넘긴다.
+    // 웹 버전(ssokssok-cut.weverystudio.com)과 토스 번들은 루트를 쓴다.
+    // 옛 주소(GitHub Pages)만 하위 경로라, 닫을 때까지 pages.yml이 PAGES_BASE를 넘긴다.
     // 플레이 빌드는 앱 안(https://localhost/)에서 열리므로 루트를 쓴다.
     base: play ? "/" : (process.env.PAGES_BASE ?? "/"),
     // 5173은 다른 로컬 앱과 겹쳐서 고정 포트를 쓴다. 이미 쓰이면 다른 포트로 넘어가지 않고 실패한다.

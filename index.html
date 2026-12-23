@@ -16,8 +16,8 @@
     </div>
     <script type="module" src="/src/main.ts"></script>
     <script>
-      // 서비스 워커는 웹 버전(GitHub Pages·Microsoft Store 설치본)에서만 쓴다. 토스 앱 안에서는 등록하지 않는다.
-      if ("serviceWorker" in navigator && location.hostname.endsWith("github.io")) {
+      // 서비스 워커는 웹 버전(배포 주소·Microsoft Store 설치본)에서만 쓴다. 토스 앱과 Play 앱(localhost) 안에서는 등록하지 않는다.
+      if ("serviceWorker" in navigator && location.hostname === "ssokssok-cut.weverystudio.com") {
         addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
       }
     </script>

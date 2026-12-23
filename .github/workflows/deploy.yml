@@ -1,0 +1,36 @@
+# main에 올라오면 웹 버전을 빌드해 Cloudflare Pages에 올린다: https://ssokssok-cut.weverystudio.com/
+# 빌드는 여기서 하고 완성된 dist만 Cloudflare의 ssokssok-cut 프로젝트로 보낸다(직접 올리기 방식).
+# 저장소 Actions Secrets에 CLOUDFLARE_API_TOKEN(Cloudflare Pages: Edit 권한만)과 CLOUDFLARE_ACCOUNT_ID가 있어야 한다.
+# 처음 설정과 옛 주소를 닫는 순서: docs/web-deploy.md
+name: 웹 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      # 앱인토스 번들(ait build)은 만들지 않고 웹 빌드만 한다. 루트 주소라 PAGES_BASE는 넘기지 않는다
+      - run: npx vite build
+      - name: Cloudflare Pages에 올리기
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 pages deploy dist --project-name=ssokssok-cut --branch=main --commit-dirty=true

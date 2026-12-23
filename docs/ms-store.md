@@ -6,14 +6,14 @@
 
 ## 0. 이미 준비된 것 (이 저장소)
 
-- 웹 버전 주소: https://hyunadvent.github.io/ssokssok-cut/ (main에 푸시하면 GitHub Pages로 자동 배포)
+- 웹 버전 주소: https://ssokssok-cut.weverystudio.com/ (main에 푸시하면 Cloudflare Pages로 자동 배포, 설정은 `docs/web-deploy.md`)
 - 웹앱 설정: `public/manifest.webmanifest`
   - 이름, 설명, 세로 화면, 테마 색 `#ffd13e`
   - 아이콘 192·512·maskable 512 (`public/icons/`, `assets/logo.png`에서 생성)
   - 스크린샷 4장 (`public/screenshots/`)
 - 서비스 워커: `public/sw.js`
   - 네트워크를 먼저 쓰고, 끊겼을 때만 캐시를 쓴다.
-  - `github.io`에서만 등록하므로 토스 앱 번들에는 영향이 없다.
+  - `ssokssok-cut.weverystudio.com`에서만 등록하므로 토스·Play 앱 번들에는 영향이 없다.
 - 웹 버전에서는 토스 SDK(인앱 결제·광고·공유)가 동작하지 않는다. 지원 여부를 확인해 감추므로 게임은 그대로 플레이된다.
 
 ## 1. Microsoft 개발자 계정
@@ -52,6 +52,7 @@ PWABuilder Windows 패키지 입력값:
 
 ### 진행 상황
 
+- 스토어에 낸 v1.0.1.0 패키지는 옛 주소(GitHub Pages)를 연다. 새 주소로 패키지를 다시 만들어 업데이트를 제출하기 전에는 옛 주소를 닫지 않는다(`docs/web-deploy.md` 3절).
 - 2026-12-14: 인증을 위해 제출함(Submission 1, 패키지 v1.0.1.0 msixbundle 하나, 데스크톱만).
 - IARC 미리 보기: 한국 GRAC 전체이용가(대화형 요소: 인게임 구매). 브라질만 14(유료 결제 일괄 규정).
 - 다음: 인증 통과 → 자동 게시 → 게임물관리위원회 조회 → 앱인토스 콘솔 '스토어 링크' 입력(5절).
@@ -61,7 +62,7 @@ PWABuilder Windows 패키지 입력값:
 | 항목 | 넣을 것 |
 |---|---|
 | 가격 및 가용성 | 무료. 시장은 대한민국을 포함한다. |
-| 속성 | 범주: 게임 > 가족 및 아동 또는 캐주얼 계열. 개인정보처리방침 URL: https://hyunadvent.github.io/ssokssok-cut/privacy.html (`public/privacy.html`) |
+| 속성 | 범주: 게임 > 가족 및 아동 또는 캐주얼 계열. 개인정보처리방침 URL: https://ssokssok-cut.weverystudio.com/privacy (`public/privacy.html`) |
 | 연령 등급 | IARC 설문에 답한다(아래 4절). |
 | 패키지 | 2절에서 받은 패키지를 올린다. |
 | 스토어 목록(한국어) | 설명, 스크린샷(`public/screenshots/`), 로고(`assets/logo.png`)를 넣는다. |

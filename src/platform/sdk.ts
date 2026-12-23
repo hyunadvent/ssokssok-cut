@@ -52,8 +52,8 @@ export const PROMOTIONS = {
 /** 공유 링크가 열 딥링크 */
 export const SHARE_PATH: string = "intoss://ssokssok-cut";
 
-/** 공유 링크 미리보기(OG) 이미지. 1200×600, GitHub Pages(public/og-image.jpg)에서 받는다. 토스앱 Android 5.240.0·iOS 5.239.0 이상에서만 붙는다 */
-export const SHARE_OG_IMAGE: string = "https://hyunadvent.github.io/ssokssok-cut/og-image.jpg";
+/** 공유 링크 미리보기(OG) 이미지. 1200×600, 웹 버전 주소(public/og-image.jpg)에서 받는다. 토스앱 Android 5.240.0·iOS 5.239.0 이상에서만 붙는다 */
+export const SHARE_OG_IMAGE: string = "https://ssokssok-cut.weverystudio.com/og-image.jpg";
 
 async function safe<T>(fn: () => Promise<T> | T, fallback: T): Promise<T> {
   try {

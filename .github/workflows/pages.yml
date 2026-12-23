@@ -1,4 +1,5 @@
-name: GitHub Pages 배포
+# 옛 주소(GitHub Pages) 배포. 새 주소로 옮기는 동안만 함께 돌린다. 닫는 순서: docs/web-deploy.md 3절
+name: GitHub Pages 배포(옛 주소)
 
 on:
   push:
