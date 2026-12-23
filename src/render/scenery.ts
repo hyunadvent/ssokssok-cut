@@ -1620,24 +1620,32 @@ export function buildScenery(t: Theme, time: TimeOfDay = "day"): Scenery {
 const SHARED_GEO = new Set<THREE.BufferGeometry>(Object.values(GEO));
 
 /**
- * 배경 재질이 만들 수 있는 셰이더 변형을 하나씩 담은 재질 목록. 타이틀에서 한 번 컴파일해 두고 해제하지 않는다.
+ * 배경 재질이 만들 수 있는 셰이더 변형을 하나씩 담은 견본 메시 목록. 타이틀에서 한 번 컴파일해 두고 해제하지 않는다.
  * 이 재질들이 살아 있는 동안 three가 프로그램을 지우지 않으므로, 테마를 오가도 셰이더를 다시 컴파일하지 않는다.
  */
-let variants: THREE.Material[] | null = null;
-export function materialVariants(): THREE.Material[] {
+let variants: THREE.Mesh[] | null = null;
+export function materialVariants(): THREE.Mesh[] {
   if (variants) return variants;
   const dummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   dummy.needsUpdate = true;
   dummy.userData.shared = true;
   const b = batchMaterials(dummy);
-  const list: THREE.Material[] = [b.solid, b.cut, b.blend, VC_TOON, toon(0xffffff), toonMap(dummy)];
+  const list: THREE.Material[] = [VC_TOON, toon(0xffffff), toonMap(dummy)];
   for (const map of [undefined, dummy]) {
     for (const alphaTest of [0, 0.5]) {
       list.push(basic(0xffffff, { map, alphaTest }));
       list.push(basic(0xffffff, { map, alphaTest, additive: true, opacity: 0.6 }));
     }
   }
-  return (variants = list);
+  // 셰이더는 정점 색이 3칸인지 4칸인지, 법선이 있는지로도 갈린다: 합친 배경은 실제와 같은 모양으로 견본을 만든다(투명 묶음은 법선이 없다)
+  const plain = new THREE.PlaneGeometry(0.1, 0.1);
+  const merged = plain.clone();
+  const n = plain.getAttribute("position").count;
+  merged.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 4).fill(1), 4));
+  merged.setAttribute("glowColor", new THREE.BufferAttribute(new Float32Array(n * 4), 4));
+  merged.setAttribute("billboard", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  const flat = merged.clone().deleteAttribute("normal");
+  return (variants = [new THREE.Mesh(merged, b.solid), new THREE.Mesh(merged, b.cut), new THREE.Mesh(flat, b.blend), ...list.map((m) => new THREE.Mesh(plain, m))]);
 }
 
 /** 장면 하나가 가진 지오메트리·텍스처·텍스처 재질을 GPU에서 해제한다(공유 지오메트리·단색 재질은 남긴다) */
