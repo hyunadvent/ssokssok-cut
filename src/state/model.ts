@@ -55,7 +55,7 @@ export interface Profile {
   unlockedStages: StageId[];
   /** 스테이지 선택에서 마지막으로 고른 스테이지 */
   selectedStage: StageId;
-  /** 스테이지별 최고 인원(그 스테이지 안에서 한 판에 제친 인원). 저승 칭호 기준 */
+  /** 스테이지별 최고 인원(그 스테이지 안에서 한 판에 제친 인원) */
   stageBest: Partial<Record<StageId, number>>;
   /** 오늘의 목표 진행(서버 날짜 기준, 서버가 인정한 판만) */
   goals: GoalDay;

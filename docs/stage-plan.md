@@ -526,7 +526,7 @@ export interface BuildOpts {
 
 ---
 
-## 8. 저승 칭호(답 6)
+## 8. 저승 칭호(답 6) — 2026-12-24 제거(사용자 결정). 아래는 옛 기록
 
 - `src/state/titles.ts`에 `UNDERWORLD_TITLES`(10단계)를 더한다. 기준은 `stageBest.underworld`(저승 안에서 한 판에 제친 최고 인원). 1스테이지 칭호(`bestCount` 기준)와 **따로 계산해 함께 붙인다**.
 - **이름 확정, 효과는 추후 결정**(사용자 결정, 2026-12-15). 정해질 때까지 `titleBonusPct`에 더하지 않는다. 함수 자리만 둔다(`underworldTitleLevel`).

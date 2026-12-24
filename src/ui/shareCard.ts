@@ -171,7 +171,7 @@ export function drawShareCard(d: ShareCardData): string {
   ctx.fill();
 
   ctx.textAlign = "center";
-  // 칭호 배지: 맨 위 한 줄을 따로 쓴다(숫자 옆에 두면 네 자리 기록·칭호 두 개일 때 숫자를 덮는다)
+  // 칭호 배지: 맨 위 한 줄을 따로 쓴다(숫자 옆에 두면 네 자리 기록일 때 숫자를 덮는다)
   const badgeMax = W - 64 - 48;
   const badgePx = fitFont(ctx, d.title, 700, 30, 22, badgeMax - 48);
   ctx.font = `700 ${badgePx}px ${FONT}`;

@@ -17,7 +17,7 @@ import { TUNING, activeEvent, comboMultiplier } from "../config/tuning";
 import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, profile } from "../state/profile";
 import { THEMES } from "../game/themes";
 import { type PerkId, perkDef, perkLevel, perkMax } from "../game/perks";
-import { titleFor, underworldTitleFor } from "../state/titles";
+import { titleFor } from "../state/titles";
 import { STAGES, type StageId } from "../game/stages";
 import { isTutorialOff } from "../state/tutorial";
 import { type GoalId, ALL_CLEAR, bestTargetFor, dayDiff, emptyGoals, freezeReady, goalCoins, goalDone, goalProgress, goalTarget, goalText, goalsFor } from "../state/retention";
@@ -1034,10 +1034,9 @@ export class Ui {
         sub.hidden = !ev.sub;
       }
       const ttl = titleFor(profile.bestCount).name;
-      const uwt = underworldTitleFor(profile.stageBest.underworld ?? 0);
       // 줄이 바뀌어도 칭호·점수 가운데가 끊기지 않게 항목 안의 빈칸은 붙여 둔다
-      const bestParts = [ttl, uwt?.name, `최고 ${fmt(profile.bestScore)}점`, `${fmt(profile.bestCount)}명`];
-      $("[data-best]").textContent = profile.bestScore > 0 ? bestParts.flatMap((x) => (x ? [x.replace(/ /g, "\u00a0")] : [])).join("\u00a0· ") : "첫 새치기에 도전해 보세요";
+      const bestParts = [ttl, `최고 ${fmt(profile.bestScore)}점`, `${fmt(profile.bestCount)}명`];
+      $("[data-best]").textContent = profile.bestScore > 0 ? bestParts.map((x) => x.replace(/ /g, "\u00a0")).join("\u00a0· ") : "첫 새치기에 도전해 보세요";
       // 스테이지 선택 버튼: 처음 1000명을 넘겨 다음 세계를 연 사람에게만 보인다(숨겨진 발견 요소)
       const sp = $<HTMLButtonElement>("[data-stages]");
       const open = STAGES.filter((s) => s.playable && profile.unlockedStages.includes(s.id));

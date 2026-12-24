@@ -11,7 +11,7 @@ import { CHARACTERS, PHONE_ITEM_MAX, PHONE_ITEM_PRICE, abilityOptions, loadProfi
 import { act, initSync, onSynced } from "./state/sync";
 import { applyPendingTuning, fetchRemoteTuning, loadCachedTuning } from "./state/remoteTuning";
 import { THEMES } from "./game/themes";
-import { nextTitle, nextUnderworldTitle, titleBonusPct, titleFor, underworldTitleFor } from "./state/titles";
+import { nextTitle, titleBonusPct, titleFor } from "./state/titles";
 import { STAGES, stageDef, type StageDef, type StageId } from "./game/stages";
 import { KING_ID, ledgerStep, rookieGoal, runCoins, type LedgerStep } from "./state/model";
 import { syncClock, todayKst } from "./state/day";
@@ -135,37 +135,22 @@ let rushFrom = 0;
 let hitstopT = 0;
 let visSlowT = 0;
 
+const BEST_FLAG: Record<StageId, string> = { queue: "내 최고", underworld: "저승 최고", escape: "탈출 최고", mars: "화성 최고" };
+
 /** 이번 판 목표: 최고 기록과 다음 칭호. 줄 위 깃발로 보여 주고, 넘는 순간 한 번 축하한다 */
 let goals: { count: number; label: string; kind: "best" | "title"; done: boolean }[] = [];
 
 function setupGoals() {
-  if (game.stage.id === "underworld") return setupStageGoals();
-  if (game.stage.id === "escape" || game.stage.id === "mars") return setupEscapeGoals();
-  const best = profile.bestCount;
+  // 1스테이지는 누적 최고 기록, 다른 세계는 그 세계 안의 최고 기록(지금 count에 더해 꽂는다)
+  const first = game.stage.id === "queue";
+  const base = first ? 0 : game.count - game.stageCount;
+  const best = first ? profile.bestCount : (profile.stageBest[game.stage.id] ?? 0);
   goals = [];
   // 첫 판(기록 0)에는 '최고 기록' 깃발을 꽂지 않는다
-  if (best > 0) goals.push({ count: best + 1, label: "내 최고", kind: "best", done: false });
-  const nt = nextTitle(profile.bestCount);
+  if (best > 0) goals.push({ count: base + best + 1, label: BEST_FLAG[game.stage.id], kind: "best", done: false });
+  // 칭호는 누적 인원 기준이라 세계를 넘어가도 이어서 꽂는다(이미 이번 판에 넘은 칭호는 건너뛴다)
+  const nt = nextTitle(Math.max(profile.bestCount, game.count));
   if (nt) goals.push({ count: nt.def.min, label: nt.def.name, kind: "title", done: false });
-  world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
-}
-
-/** 저승: 저승 최고 기록과 다음 저승 칭호 깃발(저승 안 인원 기준이라 지금 count에 더해 꽂는다) */
-function setupStageGoals() {
-  const base = game.count - game.stageCount;
-  const best = profile.stageBest.underworld ?? 0;
-  goals = [];
-  if (best > 0) goals.push({ count: base + best + 1, label: "저승 최고", kind: "best", done: false });
-  const nt = nextUnderworldTitle(best);
-  if (nt) goals.push({ count: base + nt.def.min, label: nt.def.name, kind: "title", done: false });
-  world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
-}
-
-/** 지구 탈출·화성: 칭호는 아직 없어 이 스테이지 최고 기록 깃발만 꽂는다 */
-function setupEscapeGoals() {
-  const base = game.count - game.stageCount;
-  const best = profile.stageBest[game.stage.id] ?? 0;
-  goals = best > 0 ? [{ count: base + best + 1, label: game.stage.id === "mars" ? "화성 최고" : "탈출 최고", kind: "best", done: false }] : [];
   world.setGoals(goals.map((g) => ({ count: g.count, label: g.label, kind: g.kind })));
 }
 
@@ -1103,7 +1088,6 @@ function settleRun(): Settled {
   const prevBest = profile.bestScore;
   const prevBestCount = profile.bestCount;
   const prevTitle = titleFor(profile.bestCount).name;
-  const prevUw = underworldTitleFor(profile.stageBest.underworld ?? 0)?.name ?? "";
   // 칭호 효과는 판을 시작할 때 가진 칭호로 정한다(model.ts의 titleBonusCoins와 같은 기준)
   const bonusPct = titleBonusPct(profile.bestCount);
   // 코인·기록 반영은 model.ts 규칙(서버와 같음). 타당성에서 떨어진 판은 코인·기록을 주지 않는다
@@ -1129,11 +1113,8 @@ function settleRun(): Settled {
   // 신기록은 랭킹과 같은 기준(새치기 인원)으로 본다
   const best = run.ok && game.count > prevBestCount;
 
-  const ttl0 = titleFor(profile.bestCount).name;
-  const uw = underworldTitleFor(profile.stageBest.underworld ?? 0)?.name ?? "";
-  const ttl = uw ? `${ttl0} · ${uw}` : ttl0;
-  if (ttl0 !== prevTitle) setTimeout(() => ui.toast(`새 칭호를 얻었어요: ${ttl0}`), 300);
-  else if (uw && uw !== prevUw) setTimeout(() => ui.toast(`새 저승 칭호를 얻었어요: ${uw}`), 300);
+  const ttl = titleFor(profile.bestCount).name;
+  if (ttl !== prevTitle) setTimeout(() => ui.toast(`새 칭호를 얻었어요: ${ttl}`), 300);
   const nt = nextTitle(profile.bestCount);
 
   // 리더보드는 새치기한 사람 수로 겨룬다(점수 아님)
@@ -1167,7 +1148,7 @@ ${path}` : summaryText();
     rewards,
     titleBonus,
     ttl,
-    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 ${nt.left}명` : "최고 칭호를 얻었어요",
+    nextTitle: nt ? `다음 칭호 ‘${nt.def.name}’까지 ${fmt(nt.left)}명` : "최고 칭호를 얻었어요",
     summary,
   };
   return settled;
