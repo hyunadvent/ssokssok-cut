@@ -16,8 +16,8 @@
   --color-text-inverse: #ffffff; /* 브랜드·강조로 채운 표면 위 텍스트 */
 
   /* 배경 */
-  --color-bg: #ffffff; /* 기본 배경 */
-  --color-bg-canvas: #f2f4f6; /* 회색 캔버스 배경 */
+  --color-bg: #fefaef; /* 기본 배경: 크림색(카드·모든 팝업 공통) */
+  --color-bg-canvas: #f4f0e9; /* 카드 안 칸·보조 버튼 바탕(따뜻한 회색) */
 
   /* 상태색 — harness 기준(H), 공식 규격 단정 아님 */
   --color-danger: #f04452; /* 위험·에러 상태 */

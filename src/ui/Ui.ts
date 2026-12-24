@@ -1,6 +1,9 @@
 import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
 import chevronDown from "../assets/icons/chevron-down.svg?raw";
+import coinIcon from "../assets/icons/coin.svg?raw";
+import ticketIcon from "../assets/icons/ticket.svg?raw";
+import trophyIcon from "../assets/icons/trophy.svg?raw";
 import helpIcon from "../assets/icons/help.svg?raw";
 import settingsIcon from "../assets/icons/settings.svg?raw";
 import { graphics, setGraphics, type Motion } from "../render/graphics";
@@ -8,6 +11,8 @@ import shoveIcon from "../assets/icons/skill-shove.svg?raw";
 import slideIcon from "../assets/icons/center-slide.svg?raw";
 import flingIcon from "../assets/icons/center-fling.svg?raw";
 /** 잠긴 스테이지 자물쇠(currentColor) */
+/** 처음 화면 제목: 크림색 바깥 테두리 → 갈색 테두리 → 주황 그라데이션 글자를 겹쳐 그린다(둥근 모서리 테두리는 CSS로 안 된다) */
+const LOGO = `<svg class="logo" viewBox="0 0 280 62" role="img" aria-label="쏙쏙 새치기"><defs><linearGradient id="logo-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0.15" stop-color="#ffd884"/><stop offset="0.9" stop-color="#f3994d"/></linearGradient></defs>${["out", "line", "fill"].map((c) => `<text class="logo-${c}" x="140" y="47" text-anchor="middle" aria-hidden="true">쏙쏙 새치기</text>`).join("")}</svg>`;
 const lockIcon = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
 import { type SkillKind, type Game, type Side } from "../game/Game";
 
@@ -917,7 +922,7 @@ export class Ui {
       h(`
       <div class="screen">
         <div class="top-left"><button class="icon-btn light" data-rules aria-label="게임 방법 보기">${helpIcon}</button><button class="icon-btn light" data-gfx aria-label="그래픽 설정">${settingsIcon}</button><button class="icon-btn light" data-mute></button><span class="chip" data-coins></span></div>
-        <div class="logo">쏙쏙 새치기</div>
+        ${LOGO}
         <div class="ret-row">
           <button class="ret-chip" type="button" data-streak></button>
           <button class="ret-chip" type="button" data-goals></button>
@@ -945,7 +950,7 @@ export class Ui {
           <div class="item-row">
             <span class="item-name">💕 애교부리기 <b data-items></b><span class="item-limit">게임당 1회 사용</span></span>
             <span class="item-desc">새치기하다 들켜도 애교로 한 번 넘어가요.</span>
-            <button class="btn sm secondary" data-item-buy></button>
+            <button class="btn sm coin-btn" data-item-buy></button>
           </div>
           <!-- 시작하기와 해금 버튼은 같은 자리를 나눠 쓴다: 캐릭터를 넘겨도 카드 높이가 그대로다 -->
           <div class="start-slot">
@@ -958,7 +963,7 @@ export class Ui {
           </div>
           <div class="btn-row">
             <button class="btn secondary stage-open" data-stages hidden></button>
-            <button class="btn secondary" data-rank>랭킹 보기</button>
+            <button class="btn secondary rank-open" data-rank>${trophyIcon}랭킹 보기</button>
           </div>
           <p class="title-best" data-best></p>
           <button class="link-btn" data-adfree></button>
@@ -1006,8 +1011,8 @@ export class Ui {
       $("[data-items]").textContent = `${profile.phoneItems}/${PHONE_ITEM_MAX}`;
       const full = profile.phoneItems >= PHONE_ITEM_MAX;
       const ib = $<HTMLButtonElement>("[data-item-buy]");
-      ib.textContent = `${PHONE_ITEM_PRICE}코인`;
-      ib.disabled = full || profile.coins < PHONE_ITEM_PRICE;
+      ib.innerHTML = `${coinIcon}${PHONE_ITEM_PRICE}코인`;
+      ib.setAttribute("aria-disabled", String(full || profile.coins < PHONE_ITEM_PRICE));
 
       start.style.display = owned && tOwned ? "" : "none";
       $("[data-coins]").innerHTML = `${fmt(profile.coins)}<span>코인</span>`;
@@ -1049,7 +1054,7 @@ export class Ui {
           /* noop */
         }
         const cur = STAGES.find((s) => s.id === profile.selectedStage) ?? STAGES[0];
-        sp.innerHTML = `<span>스테이지 선택</span><small>${cur.order} · ${cur.name}</small>${fresh ? `<em class="stage-new">NEW</em>` : ""}`;
+        sp.innerHTML = `<span class="stage-open-t">${ticketIcon}스테이지 선택</span><small>${cur.order} · ${cur.name}</small>${fresh ? `<em class="stage-new">NEW</em>` : ""}`;
       }
       const adfree = opts.price("adFree");
       const af = $("[data-adfree]");
@@ -1088,6 +1093,9 @@ export class Ui {
     $("[data-rules]").addEventListener("click", () => this.rulesSheet(() => {}, "닫기"));
     $("[data-gfx]").addEventListener("click", () => this.gfxSheet());
     $("[data-item-buy]").addEventListener("click", () => {
+      // 못 사는 때도 버튼은 그대로 두고, 누르면 이유를 알려 준다
+      if (profile.phoneItems >= PHONE_ITEM_MAX) return this.toast(`애교부리기가 가득 찼어요 (${PHONE_ITEM_MAX}/${PHONE_ITEM_MAX})`);
+      if (profile.coins < PHONE_ITEM_PRICE) return this.toast(`코인이 ${fmt(PHONE_ITEM_PRICE - profile.coins)}개 모자라요`);
       opts.onItemBuy();
       render();
     });

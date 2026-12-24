@@ -617,12 +617,34 @@ body {
 
 .logo {
   margin: var(--space-2) 0 var(--space-2);
-  font-size: 44px;
+  width: 280px;
+  max-width: 100%;
+  height: 62px;
+  flex: none;
+  overflow: visible;
+  filter: drop-shadow(0 3px 3px rgba(140, 80, 30, 0.28));
+}
+
+.logo text {
+  font-size: 46px;
   font-weight: 700;
-  color: #fff;
-  letter-spacing: -1px;
-  -webkit-text-stroke: 2px var(--color-text-strong);
-  text-shadow: 0 4px 0 var(--color-text-strong);
+  stroke-linejoin: round;
+}
+
+.logo-out {
+  fill: #fff6e3;
+  stroke: #fff6e3;
+  stroke-width: 13px;
+}
+
+.logo-line {
+  fill: #b4622c;
+  stroke: #b4622c;
+  stroke-width: 5px;
+}
+
+.logo-fill {
+  fill: url(#logo-fill);
 }
 
 .spacer {
@@ -2236,6 +2258,66 @@ body {
   margin: 0 calc(var(--space-1) * -1);
 }
 
+/* 화살표는 바탕 없이(누르는 영역 44px은 그대로) */
+.title-card .chars .icon-btn {
+  background: none;
+}
+
+.title-card .char-info span {
+  color: var(--color-text-subtle);
+}
+
+.title-card .item-limit {
+  border: 1px solid #e6dfd0;
+}
+
+.title-card .btn {
+  border-radius: 12px;
+}
+
+/* 코인으로 사는 버튼 */
+.title-card .coin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #ffe49f;
+  color: #73501c;
+}
+
+.title-card .btn svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.title-card .stage-open {
+  background: #dae2e8;
+}
+
+.stage-open-t {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.title-card .stage-open svg {
+  color: #6f93ad;
+}
+
+.title-card .rank-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #f1e1c9;
+}
+
+.title-card .rank-open svg {
+  color: #c2905a;
+}
+
 .title-card .item-row {
   gap: 6px;
   margin: var(--space-1) 0;
@@ -2284,7 +2366,7 @@ body {
   margin: 0 0 var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: 12px;
-  background: #f3f6fb;
+  background: var(--color-bg-canvas);
   text-align: center;
 }
 .over-why .why-svg {
@@ -2721,6 +2803,7 @@ body {
 /* 아주 좁은 폰(320px급): 칩을 한 줄로 두고, 코인은 숫자만 보여 토스 버튼과 겹치지 않게 한다 */
 @media (max-width: 340px) {
   .ret-chip[data-goals] > svg,
+  .title-card .stage-open svg,
   .top-left .chip span {
     display: none;
   }
@@ -2746,9 +2829,9 @@ body {
   min-height: 44px;
   margin-bottom: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border: 2px dashed #f5cf6a;
-  border-radius: 16px;
-  background: var(--pt-butter);
+  border: 2px dashed #f0cf7c;
+  border-radius: 14px;
+  background: #fef0c4;
   color: var(--pt-ink);
   font: inherit;
   font-size: var(--font-size-body-small);
@@ -2763,7 +2846,7 @@ body {
 
 /* 오늘의 목표 시트 */
 .goals-sheet {
-  background: linear-gradient(180deg, #fff4ec 0, #fff 180px);
+  background: var(--color-bg);
 }
 
 .gs-head {
@@ -3417,7 +3500,7 @@ body {
   gap: 4px;
   padding: 4px;
   border-radius: 12px;
-  background: #e3e6eb;
+  background: #e6dfd2;
 }
 .gfx-seg button {
   flex: 1;
