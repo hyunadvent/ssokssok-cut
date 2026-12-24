@@ -1709,21 +1709,12 @@ function faceParts(kind: "eyes" | "goldEyes" | "happy" | "angry" | "shock" | "mo
     };
     switch (kind) {
       case "eyes": // 눈동자 + 하이라이트 두 개
+      case "goldEyes": // 황금왕: 모양은 똑같고 눈동자 색만 노랑
         for (const s of [-1, 1]) {
           const { rotY, at } = eyeAt(s);
-          p.add("dark", G.ball, at(0, 0, 0), [0, rotY, 0], [0.06, 0.08, 0.02]);
+          p.add(kind === "goldEyes" ? "acc" : "dark", G.ball, at(0, 0, 0), [0, rotY, 0], [0.06, 0.08, 0.02]);
           p.add("white", G.smallBall, at(0.018 * s, 0.03, 0.017), [0, 0, 0], 0.021);
           if (curLod === 0) p.add("white", G.smallBall, at(-0.017 * s, -0.028, 0.017), [0, 0, 0], 0.011);
-        }
-        break;
-      case "goldEyes": // 금색 눈(황금왕): 금빛 홍채 + 가운데 짙은 눈동자 + 같은 하이라이트
-        for (const s of [-1, 1]) {
-          const { rotY, at } = eyeAt(s);
-          p.add("dark", G.ball, at(0, 0, -0.002), [0, rotY, 0], [0.066, 0.086, 0.02]);
-          p.add("acc", G.ball, at(0, 0, 0.002), [0, rotY, 0], [0.058, 0.078, 0.02]);
-          p.add("dark", G.ball, at(0, -0.006, 0.008), [0, rotY, 0], [0.028, 0.04, 0.018]);
-          p.add("white", G.smallBall, at(0.018 * s, 0.03, 0.019), [0, 0, 0], 0.021);
-          if (curLod === 0) p.add("white", G.smallBall, at(-0.017 * s, -0.028, 0.019), [0, 0, 0], 0.011);
         }
         break;
       case "happy":
