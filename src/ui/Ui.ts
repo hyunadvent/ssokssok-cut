@@ -901,6 +901,8 @@ export class Ui {
   }
 
   private titleRender: (() => void) | null = null;
+  /** 처음 화면에서 캐릭터를 넘겨 봤는지(서버 동기화가 보던 캐릭터를 바꾸지 않게) */
+  titleBrowsed = false;
 
   /** 타이틀이 열려 있으면 다시 그린다(결제·광고 보상 뒤) */
   refreshTitle() {
@@ -908,15 +910,14 @@ export class Ui {
   }
 
   title(opts: TitleOptions) {
+    this.titleBrowsed = false;
     let ci = Math.max(0, CHARACTERS.findIndex((c) => c.id === profile.selected));
     let ti = Math.max(0, THEMES.findIndex((t) => t.id === profile.selectedTheme));
     const el = this.open(
       h(`
       <div class="screen">
-        <div class="top-left"><button class="icon-btn light" data-rules aria-label="게임 방법 보기">${helpIcon}</button><button class="icon-btn light" data-gfx aria-label="그래픽 설정">${settingsIcon}</button><button class="icon-btn light" data-mute></button></div>
-        <div class="top-bar"><span class="chip" data-coins></span></div>
+        <div class="top-left"><button class="icon-btn light" data-rules aria-label="게임 방법 보기">${helpIcon}</button><button class="icon-btn light" data-gfx aria-label="그래픽 설정">${settingsIcon}</button><button class="icon-btn light" data-mute></button><span class="chip" data-coins></span></div>
         <div class="logo">쏙쏙 새치기</div>
-        <div class="tagline">틈을 노려 쏙! 들키면 끝!</div>
         <div class="ret-row">
           <button class="ret-chip" type="button" data-streak></button>
           <button class="ret-chip" type="button" data-goals></button>
@@ -926,14 +927,9 @@ export class Ui {
         <div class="card title-card">
           <div class="chars">
             <button class="icon-btn" data-prev aria-label="이전 캐릭터">${chevronLeft}</button>
-            <div class="char-info"><b data-name></b><span data-desc></span></div>
+            <div class="char-info"><b data-name></b><div class="char-descs">${CHARACTERS.map((c) => `<span data-desc="${c.id}">${c.ability}</span>`).join("")}</div></div>
             <button class="icon-btn" data-next aria-label="다음 캐릭터">${chevronRight}</button>
           </div>
-          <div class="btn-row lock-row" data-char-lock>
-            <button class="btn gold" data-char-buy></button>
-            <button class="btn secondary" data-char-iap></button>
-          </div>
-          <button class="streak-lock" type="button" data-char-streak hidden></button>
           <!-- 줄 선택: 모바일에서 카드가 캐릭터를 가려 잠시 숨긴다(저장된 줄로 시작). 다시 쓰려면 style을 지운다 -->
           <div data-theme-picker style="display:none">
           <div class="chars">
@@ -951,7 +947,15 @@ export class Ui {
             <span class="item-desc">새치기하다 들켜도 애교로 한 번 넘어가요.</span>
             <button class="btn sm secondary" data-item-buy></button>
           </div>
-          <button class="btn" data-start>시작하기</button>
+          <!-- 시작하기와 해금 버튼은 같은 자리를 나눠 쓴다: 캐릭터를 넘겨도 카드 높이가 그대로다 -->
+          <div class="start-slot">
+            <button class="btn" data-start>시작하기</button>
+            <div class="btn-row" data-char-lock>
+              <button class="btn gold" data-char-buy></button>
+              <button class="btn secondary" data-char-iap></button>
+            </div>
+            <button class="streak-lock" type="button" data-char-streak hidden></button>
+          </div>
           <div class="btn-row">
             <button class="btn secondary stage-open" data-stages hidden></button>
             <button class="btn secondary" data-rank>랭킹 보기</button>
@@ -968,13 +972,18 @@ export class Ui {
       const c = CHARACTERS[ci];
       const owned = profile.unlocked.includes(c.id);
       $("[data-name]").textContent = c.name;
-      $("[data-desc]").textContent = c.ability;
+      // 설명은 모두 한 칸에 겹쳐 두고 지금 것만 보인다: 칸 높이가 가장 긴 설명에 맞춰 늘 같다
+      el.querySelectorAll<HTMLElement>("[data-desc]").forEach((d) => {
+        const on = d.dataset.desc === c.id;
+        d.classList.toggle("on", on);
+        if (on) d.textContent = c.ability;
+      });
       // 출석으로만 여는 캐릭터(황금왕): 사는 버튼 대신 연속 출석 진행을 보여 준다
       const byStreak = c.unlockBy === "streak";
       $("[data-char-lock]").style.display = owned || byStreak ? "none" : "";
       const sl = $<HTMLButtonElement>("[data-char-streak]");
       sl.hidden = owned || !byStreak;
-      if (byStreak && !owned) sl.innerHTML = `<span class="tf">🔥</span><span>하루도 빠지지 않고 ${TUNING.goldKing.unlockDays}일 출석하면 열려요 · 지금 ${Math.min(liveStrict(), TUNING.goldKing.unlockDays)}일</span>`;
+      if (byStreak && !owned) sl.innerHTML = `<span class="tf">🔥</span><span>${TUNING.goldKing.unlockDays}일 연속 출석하면 열려요 (${Math.min(liveStrict(), TUNING.goldKing.unlockDays)}/${TUNING.goldKing.unlockDays}일)</span>`;
       const cb = $<HTMLButtonElement>("[data-char-buy]");
       cb.textContent = `${fmt(c.price)}코인 해금`;
       cb.disabled = profile.coins < c.price;
@@ -1001,7 +1010,7 @@ export class Ui {
       ib.disabled = full || profile.coins < PHONE_ITEM_PRICE;
 
       start.style.display = owned && tOwned ? "" : "none";
-      $("[data-coins]").textContent = `${fmt(profile.coins)}코인`;
+      $("[data-coins]").innerHTML = `${fmt(profile.coins)}<span>코인</span>`;
       const today = todayKst();
       const sc = liveStreak();
       const checkedToday = profile.streak.last === today;
@@ -1054,6 +1063,7 @@ export class Ui {
     };
     this.titleRender = render;
     const step = (d: number) => () => {
+      this.titleBrowsed = true;
       ci = (ci + CHARACTERS.length + d) % CHARACTERS.length;
       render();
     };

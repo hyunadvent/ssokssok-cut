@@ -26,10 +26,10 @@ let disabled = false;
 let running: Promise<void> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let backoff = 0;
-const listeners: (() => void)[] = [];
+const listeners: ((picked: boolean) => void)[] = [];
 
-/** 서버 값으로 프로필이 바뀌었을 때(화면 갱신용) */
-export function onSynced(fn: () => void) {
+/** 서버 값으로 프로필이 바뀌었을 때(화면 갱신용). picked: 고른 캐릭터·줄이 이 기기에서 고른 것과 달라졌는지 */
+export function onSynced(fn: (picked: boolean) => void) {
   listeners.push(fn);
 }
 
@@ -107,9 +107,11 @@ interface ProfileResp {
 function adopt(server: Profile) {
   const p = { ...defaultProfile(), ...server };
   for (const op of state.queue) applyOp(p, op);
+  const { selected, selectedTheme } = profile;
   replaceProfile(p);
   void saveProfile();
-  for (const fn of listeners) fn();
+  const picked = profile.selected !== selected || profile.selectedTheme !== selectedTheme;
+  for (const fn of listeners) fn(picked);
 }
 
 /** 플랫폼 인증 정보(토스 익명 인증 코드, 플레이 게임즈 서버 인증 코드)를 서버에서 교환해 세션을 받는다. 처음이면 기기 데이터를 옮긴다 */

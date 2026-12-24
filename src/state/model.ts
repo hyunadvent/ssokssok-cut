@@ -83,7 +83,7 @@ export const CHARACTERS: CharacterDef[] = [
   { id: "cat", name: "고양이 옷", price: 1500, desc: "살금살금 다가가요", ability: "눈치 바가 10% 느리게 차요" },
   { id: "panda", name: "판다", price: 3000, desc: "귀여우면 다 용서돼요", ability: "한 판에 한 번, 들켜도 애교로 봐줘요" },
   { id: "muscle", name: "초록 근육맨", price: 5000, desc: "힘으로 밀고 나가요", ability: "모든 질주가 40% 길어요" },
-  { id: "thug", name: "건달", price: 7000, desc: "어깨에 힘 좀 줬어요", ability: "5번 새치기하면 ‘어깨빵’! 스킬 버튼을 눌러 다음 틈까지 밀고 가요" },
+  { id: "thug", name: "건달", price: 7000, desc: "어깨에 힘 좀 줬어요", ability: "5번 새치기하면 ‘어깨빵’! 버튼을 눌러 다음 틈까지 밀고 가요" },
   // 황금왕: 연속 출석으로만 해금. 능력 수치는 원격 설정(goldKing)으로 바뀔 수 있어 ability는 getter로 만든다
   {
     id: "king",

@@ -803,7 +803,7 @@ function frameShowcase() {
   const card = document.querySelector<HTMLElement>("#ui .screen .card");
   if (!card || !vh) return;
   // 출석·목표 칩 줄이 있으면 그 아래부터(칩이 머리를 가리지 않게)
-  const above = document.querySelector<HTMLElement>("#ui .screen .ret-row") ?? document.querySelector<HTMLElement>("#ui .screen .tagline");
+  const above = document.querySelector<HTMLElement>("#ui .screen .ret-row");
   const top = above ? above.getBoundingClientRect().bottom + 6 : Math.max(24, vh * 0.05);
   const bottom = card.getBoundingClientRect().top - 2;
   // 빈 곳이 좁으면 머리가 문구에 조금 겹치더라도 최소 높이는 지킨다(높이가 계단처럼 튀지 않게)
@@ -811,13 +811,8 @@ function frameShowcase() {
   world.setShowcaseFrame(Math.max(0, (bottom - h) / vh), bottom / vh);
 }
 
-/** 타이틀을 그릴 때의 선택값(동기화 뒤 다시 그릴지 판단) */
-const titleShown = { selected: "", theme: "" };
-
 function showTitle() {
   screen = "title";
-  titleShown.selected = profile.selected;
-  titleShown.theme = profile.selectedTheme;
   bgm.playTitle();
   newGame();
   world.showcase("title");
@@ -1681,10 +1676,11 @@ onAdReady((id) => {
 onGranted(() => {
   if (screen === "title") ui.refreshTitle();
 });
-onSynced(() => {
+onSynced((picked) => {
   if (screen !== "title") return;
-  // 서버 값으로 선택 캐릭터·테마가 바뀌었으면 타이틀을 새로 그린다(넘기기 위치가 예전 선택을 다시 저장하지 않게)
-  if (titleShown.selected !== profile.selected || titleShown.theme !== profile.selectedTheme) showTitle();
+  // 다른 기기에서 고른 캐릭터·줄이 내려왔으면 타이틀을 새로 그린다(넘기기 위치가 예전 선택을 다시 저장하지 않게).
+  // 이미 캐릭터를 넘겨 보고 있으면 보던 캐릭터를 그대로 둔다
+  if (picked && !ui.titleBrowsed) showTitle();
   else ui.refreshTitle();
 });
 

@@ -625,15 +625,6 @@ body {
   text-shadow: 0 4px 0 var(--color-text-strong);
 }
 
-.tagline {
-  font-size: var(--font-size-body-small);
-  font-weight: 600;
-  color: var(--color-text-strong);
-  background: rgba(255, 255, 255, 0.85);
-  padding: var(--space-1) var(--space-3);
-  border-radius: 999px;
-}
-
 .spacer {
   flex: 1;
 }
@@ -743,20 +734,42 @@ body {
   flex: 1;
 }
 
-.top-bar {
-  align-items: center;
+/* 처음 화면 맨 윗줄: 도움말·설정·소리·코인을 같은 높이(36px)로, 토스 ⋯ ✕ 버튼과 가운데를 맞춰 왼쪽에 둔다 */
+.screen:has(.title-card) {
+  --row-top: calc(var(--sa-top) - var(--cap-h) + max(var(--space-1), var(--space-3) - var(--cap-h)));
+}
+
+.top-left {
   position: absolute;
-  top: calc(var(--sa-top) + var(--space-3));
-  right: calc(var(--sa-right) + var(--space-4));
+  top: var(--row-top);
+  left: calc(var(--sa-left) + var(--space-3));
   display: flex;
+  align-items: center;
   gap: var(--space-2);
 }
 
-/* 둥근 버튼들은 토스 버튼과 같은 높이의 왼쪽에 둔다(코인 표시만 토스 버튼 아래) */
-.top-left {
+/* 그림은 36px, 누르는 영역은 44px */
+.top-left .icon-btn.light {
+  position: relative;
+  width: 36px;
+  height: 36px;
+}
+
+.top-left .icon-btn::before {
+  content: "";
   position: absolute;
-  top: calc(var(--sa-top) - var(--cap-h) + var(--space-3));
-  left: calc(var(--sa-left) + var(--space-4));
+  inset: -4px;
+}
+
+.top-left .icon-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+.top-left .chip {
+  height: 36px;
+  gap: 0;
+  white-space: nowrap;
 }
 
 .chip {
@@ -817,6 +830,20 @@ body {
   line-height: 1.4;
   font-size: var(--font-size-caption);
   color: var(--color-text-hint);
+}
+
+/* 처음 화면의 캐릭터 설명: 모두 같은 칸에 겹쳐 가장 긴 설명 높이로 고정 */
+.char-descs {
+  display: grid;
+}
+
+.char-descs span {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+
+.char-descs span.on {
+  visibility: visible;
 }
 
 .over-title {
@@ -2171,15 +2198,42 @@ body {
 
 /* ───────── 타이틀 카드: 폰에서 카드가 커져 캐릭터가 작아 보이지 않게 여백을 줄인다 ───────── */
 .screen:has(.title-card) {
+  padding-top: calc(var(--row-top) + 36px + var(--space-1));
   padding-bottom: calc(max(var(--sa-bottom), 34px) + var(--space-1));
+}
+
+.screen:has(.title-card) .logo {
+  margin: 0;
+}
+
+/* 시작하기·해금 버튼이 번갈아 서는 자리(높이 고정) */
+.start-slot {
+  height: 44px;
+  margin-top: var(--space-2);
+}
+
+.start-slot .btn,
+.title-card .start-slot .btn-row .btn {
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+}
+
+.start-slot .streak-lock {
+  height: 44px;
+  margin: 0;
+  padding: 0 var(--space-2);
+  line-height: 1.25;
 }
 
 .card.title-card {
   padding: var(--space-3) var(--space-4) var(--space-2);
 }
 
+/* 설명이 두 줄 안에 들어가게 화살표를 가장자리로 조금 밀고 사이를 좁힌다 */
 .title-card .chars {
-  margin-bottom: 0;
+  gap: var(--space-1);
+  margin: 0 calc(var(--space-1) * -1);
 }
 
 .title-card .item-row {
@@ -2664,10 +2718,10 @@ body {
   box-shadow: none;
 }
 
-/* 아주 좁은 폰(320px급): 칩을 한 줄로 두고, 안내 문구를 접어 캐릭터 자리를 남긴다 */
+/* 아주 좁은 폰(320px급): 칩을 한 줄로 두고, 코인은 숫자만 보여 토스 버튼과 겹치지 않게 한다 */
 @media (max-width: 340px) {
   .ret-chip[data-goals] > svg,
-  .screen:has(.title-card) .tagline {
+  .top-left .chip span {
     display: none;
   }
 }
@@ -3313,10 +3367,6 @@ body {
 }
 
 /* 그래픽 설정 시트 */
-.top-left {
-  display: flex;
-  gap: var(--space-2);
-}
 .gfx-list {
   display: flex;
   flex-direction: column;
