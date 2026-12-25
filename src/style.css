@@ -2454,8 +2454,8 @@ body {
 }
 .stage-new {
   position: absolute;
-  top: -8px;
-  right: 10px;
+  top: -13px;
+  right: -4px;
   padding: 2px 8px;
   border-radius: 10px;
   background: #6b4bd8;
