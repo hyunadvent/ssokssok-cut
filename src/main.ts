@@ -1475,6 +1475,7 @@ onBack(() => {
     exitOpen();
     return;
   }
+  if (ui.closeWardrobe()) return; // 옷장이 열려 있으면 옷장만 닫는다
   paused = true;
   setAudioPaused(true);
   exitOpen = ui.exitSheet({

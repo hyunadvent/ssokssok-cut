@@ -84,8 +84,9 @@ export function createWardrobe(o: WardrobeOptions, focus?: CostumeId): Wardrobe 
   el.setAttribute("role", "region");
   el.setAttribute("aria-label", "옷장");
   const items: (CostumeDef | null)[] = [null, ...COSTUMES];
-  // 설명 칸 높이: 모든 문구를 보이지 않게 겹쳐 두어, 어느 옷을 골라도 카드 높이가 같다
-  const ghosts = COSTUMES.map((c) => `<div class="wd-ghost" aria-hidden="true">${hintHtml(c)}</div><div class="wd-ghost" aria-hidden="true">${metHtml(c)}</div>`).join("");
+  // 정보 칸 높이: 모든 문구를 보이지 않게 겹쳐 두어, 어느 옷을 골라도 카드 높이가 같다.
+  // 못 만난 옷은 버튼이 없으므로 힌트가 버튼 자리까지 쓴다(카드가 낮아야 캐릭터가 크게 보인다)
+  const ghosts = `<div class="wd-ghost with-action" aria-hidden="true">${BASE_HTML}</div>` + COSTUMES.map((c) => `<div class="wd-ghost" aria-hidden="true">${hintHtml(c)}</div><div class="wd-ghost with-action" aria-hidden="true">${metHtml(c)}</div>`).join("");
   el.innerHTML = `
     <button class="wd-step prev" type="button" data-prev aria-label="이전 캐릭터">${chevronLeft}</button>
     <button class="wd-step next" type="button" data-next aria-label="다음 캐릭터">${chevronRight}</button>
@@ -98,9 +99,8 @@ export function createWardrobe(o: WardrobeOptions, focus?: CostumeId): Wardrobe 
     </div>
     <div class="wd-info" aria-live="polite">
       <div class="wd-title"><b data-name></b><span class="wd-badge" data-badge></span><span class="wd-times" data-times></span></div>
-      <div class="wd-stack">${ghosts}<div class="wd-live" data-live></div></div>
-    </div>
-    <div class="wd-action" data-action></div>`;
+      <div class="wd-stack">${ghosts}<div class="wd-live"><div class="wd-text" data-live></div><div class="wd-action" data-action></div></div></div>
+    </div>`;
   const $ = <T extends HTMLElement = HTMLElement>(q: string) => el.querySelector(q) as T;
 
   /** 칸 글자·상태. 칸을 새로 만들지 않고 고쳐서 옆으로 민 위치와 초점이 남는다 */
@@ -119,7 +119,7 @@ export function createWardrobe(o: WardrobeOptions, focus?: CostumeId): Wardrobe 
       if (wearing) st.innerHTML = `${CHECK}입는 중`;
       else if (locked) st.textContent = "못 만남";
       else if (has) st.textContent = "가짐";
-      else st.innerHTML = `${coinIcon}${fmt(c!.price)}`;
+      else st.innerHTML = `<i class="coin-i">${coinIcon}</i>${fmt(c!.price)}`;
       b.classList.toggle("price", !wearing && !locked && !has);
       b.classList.toggle("new", !!c && isNew(c.id));
       const say = !c ? "기본 옷" : locked ? "아직 못 만난 손님" : c.name;
@@ -138,12 +138,13 @@ export function createWardrobe(o: WardrobeOptions, focus?: CostumeId): Wardrobe 
     $("[data-book]").textContent = `도감 ${COSTUMES.filter((x) => met(x.id) || owned(x.id)).length}/${COSTUMES.length}`;
     el.querySelectorAll<HTMLElement>(".wd-step").forEach((b) => (b.hidden = !o.canStep()));
 
-    $("[data-name]").textContent = !c ? "기본 옷" : locked ? "누구일까요?" : c.name;
+    $("[data-name]").textContent = !c ? "기본 옷" : locked ? "아직 만나지 못한 손님이에요" : c.name;
     const badge = $("[data-badge]");
-    badge.className = `wd-badge ${wearing ? "on" : locked ? "" : "try"}`;
-    badge.textContent = wearing ? "입는 중" : locked ? "못 만남" : "입어 보는 중";
+    badge.hidden = locked;
+    badge.className = `wd-badge ${wearing ? "on" : "try"}`;
+    badge.textContent = wearing ? "입는 중" : "입어 보는 중";
     $("[data-times]").textContent = c && !locked && met(c.id) ? `${fmt(profile.guests[c.id]!)}번 만남` : "";
-    const live = asking && c ? `<p class="wd-ask">${c.name} 옷을 살까요?</p><p>사고 나면 ${fmt(-short)}코인이 남아요</p>` : !c ? "<p>캐릭터 본래 모습이에요</p><p>줄에서 특별한 손님을 제치면 새 옷이 열려요</p>" : locked ? hintHtml(c) : metHtml(c, note);
+    const live = asking && c ? `<p class="wd-ask">${fmt(c.price)}코인을 내고 살까요?</p><p>사고 나면 ${fmt(-short)}코인이 남아요</p>` : !c ? BASE_HTML : locked ? hintHtml(c) : metHtml(c, note);
     const liveEl = $("[data-live]");
     if (liveEl.dataset.key !== live) {
       liveEl.dataset.key = live;
@@ -153,8 +154,8 @@ export function createWardrobe(o: WardrobeOptions, focus?: CostumeId): Wardrobe 
     // 버튼 자리: 할 수 있는 일이 있을 때만 버튼이고, 없으면 안내 글이다
     let act = "";
     if (asking && c) act = `<button class="btn secondary" type="button" data-do="cancel">취소</button><button class="btn wd-buy" type="button" data-do="buy">${coinIcon}네, 살게요</button>`;
-    else if (locked) act = `<p class="wd-note">아직 만나지 못한 손님이에요</p>`;
-    else if (!has && short > 0) act = `<p class="wd-note">${coinIcon}<span><b>${fmt(short)}코인</b> 더 모으면 살 수 있어요</span></p>`;
+    else if (locked) act = "";
+    else if (!has && short > 0) act = `<p class="wd-note">${coinIcon}<span><b>${fmt(short)}코인</b> 더 모으면 돼요</span></p>`;
     else if (!has) act = `<button class="btn wd-buy" type="button" data-do="ask">${coinIcon}${fmt(c!.price)}코인으로 사기</button>`;
     else if (!wearing) act = `<button class="btn" type="button" data-do="wear">입기</button>`;
     else if (c) act = `<button class="btn secondary" type="button" data-do="off">벗기</button>`;
@@ -163,6 +164,7 @@ export function createWardrobe(o: WardrobeOptions, focus?: CostumeId): Wardrobe 
     if (actEl.dataset.key !== act) {
       actEl.dataset.key = act;
       actEl.innerHTML = act;
+      actEl.hidden = !act;
     }
   };
 
@@ -182,7 +184,12 @@ export function createWardrobe(o: WardrobeOptions, focus?: CostumeId): Wardrobe 
   el.querySelectorAll<HTMLButtonElement>(".wd-item").forEach((b) => b.addEventListener("click", () => pick((b.dataset.id || null) as CostumeId | null)));
   $("[data-action]").addEventListener("click", (ev) => {
     const b = (ev.target as HTMLElement).closest<HTMLElement>("[data-do]");
-    if (!b || performance.now() < lockUntil) return;
+    if (!b) return;
+    // 잇따라 누르는 동안은 계속 미룬다: 손을 멈췄다가 다시 눌러야 사거나 벗는다
+    if (performance.now() < lockUntil) {
+      lockUntil = Math.max(lockUntil, performance.now() + 450);
+      return;
+    }
     const what = b.dataset.do;
     lockUntil = performance.now() + 450;
     if (what === "ask") asking = true;
@@ -213,8 +220,9 @@ export function createWardrobe(o: WardrobeOptions, focus?: CostumeId): Wardrobe 
   return { el, render };
 }
 
+const BASE_HTML = "<p>캐릭터 본래 모습이에요</p><p>특별한 손님을 제치면 새 옷이 열려요</p>";
 function hintHtml(c: CostumeDef): string {
-  return `<div class="wd-hint"><span class="wd-hint-t">${bulbIcon}힌트</span><p>${c.hint}</p></div>`;
+  return `<p class="wd-hint"><span class="wd-hint-t">${bulbIcon}힌트</span> ${c.hint}</p>`;
 }
 function metHtml(c: CostumeDef, note = ""): string {
   return `<p>${c.about}</p>${note ? `<p class="wd-done">${note}</p>` : `<p class="wd-fx">${c.effect}</p>`}`;

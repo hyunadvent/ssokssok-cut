@@ -1013,6 +1013,7 @@ export class Ui {
     const start = $<HTMLButtonElement>("[data-start]");
     /** 열려 있는 옷장 카드 */
     let wardrobe: Wardrobe | null = null;
+    const drawCoins = () => ($("[data-coins]").innerHTML = `${fmt(profile.coins)}<span>코인</span>`);
     const render = () => {
       if (!el.isConnected) return;
       const c = CHARACTERS[ci];
@@ -1056,7 +1057,7 @@ export class Ui {
       ib.setAttribute("aria-disabled", String(full || profile.coins < PHONE_ITEM_PRICE));
 
       start.style.display = owned && tOwned ? "" : "none";
-      $("[data-coins]").innerHTML = `${fmt(profile.coins)}<span>코인</span>`;
+      drawCoins();
       const today = todayKst();
       const sc = liveStreak();
       const checkedToday = profile.streak.last === today;
@@ -1133,7 +1134,11 @@ export class Ui {
       wardrobe = createWardrobe(
         {
           onPreview: opts.onPreviewCostume,
-          onBuy: opts.onBuyCostume,
+          onBuy: (id) => {
+            const ok = opts.onBuyCostume(id);
+            drawCoins();
+            return ok;
+          },
           onWear: opts.onWearCostume,
           onClose: () => this.closeWardrobe(),
           canStep: () => CHARACTERS.filter((_, i) => canWear(i)).length > 1,
@@ -1474,7 +1479,8 @@ ${view === "goals" ? `
       </div>`),
     );
     el.querySelector("[data-theme]")!.textContent = opts.themeName;
-    if (opts.newGuests.length) el.querySelector(".stats")!.before(guestRow(opts.newGuests, opts.onWardrobe));
+    // 작은 화면에서도 스크롤 없이 보이게 칭호 바로 아래에 둔다
+    if (opts.newGuests.length) el.querySelector(".title-line")!.after(guestRow(opts.newGuests, opts.onWardrobe));
     el.querySelector("[data-title]")!.textContent = opts.title;
     el.querySelector("[data-next]")!.textContent = opts.nextTitle;
     el.querySelector("[data-score]")!.textContent = `${fmt(opts.score)}점`;
