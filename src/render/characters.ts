@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { makePhoenixWings, type PhoenixWings } from "./phoenix";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Look } from "../game/Game";
+import { COSTUME_IDS, type CostumeId } from "../state/costumes";
+import { GUEST_COLORS, GUEST_REST, GUEST_STYLE, costumeArm, costumeBody, costumeColors, costumeHead, costumeLeg, costumePillow, hasPillow, type Dress } from "./costumes";
 
 /**
  * 2등신 치비 툰 캐릭터. 커다란 동그란 머리, 반짝이는 눈, 콩 모양 몸통, 짧은 팔다리.
@@ -416,6 +418,7 @@ function makeG(lod: Lod) {
     veilStrand: new THREE.CapsuleGeometry(0.036, 0.46, h(3, 1), n(6, 4)),
   };
 }
+export type BaseGeo = ReturnType<typeof makeG>;
 const G_LODS = [makeG(0), makeG(1), makeG(2)] as const;
 /** 지금 만드는 단계의 기본 지오메트리(키트를 만드는 동안만 바뀐다. 평소에는 0단계) */
 let G = G_LODS[0];
@@ -449,8 +452,8 @@ function hairBack(theta: number): THREE.SphereGeometry {
 
 // ───────── 파츠 합치기 ─────────
 
-type Slot = "skin" | "hair" | "shine" | "top" | "bottom" | "leg" | "line" | "shoe" | "acc" | "acc2" | "dark" | "white" | "blush" | "fade" | "lamp" | "lampDark" | "veil" | "gem" | "gem2" | "lining" | "camo" | "camo2" | "vest";
-type V3 = [number, number, number];
+export type Slot = "skin" | "hair" | "shine" | "top" | "bottom" | "leg" | "line" | "shoe" | "acc" | "acc2" | "dark" | "white" | "blush" | "fade" | "lamp" | "lampDark" | "veil" | "gem" | "gem2" | "lining" | "camo" | "camo2" | "vest" | "c1" | "c2" | "c3" | "c4" | "c5" | "c6" | "c7";
+export type V3 = [number, number, number];
 
 /** 외곽선 두께(월드 단위). 부품 크기와 상관없이 같은 두께로 법선 방향으로 밀어낸다 */
 export const OUTLINE_W = 0.019;
@@ -606,7 +609,7 @@ function cullInside(geo: THREE.BufferGeometry) {
 /** 단계마다 이보다 작은 부품은 뺀다(반지름, 월드 단위) */
 const SKIP_R = [0, 0.018, 0.04] as const;
 
-class Parts {
+export class Parts {
   map = new Map<Slot, THREE.BufferGeometry[]>();
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -640,6 +643,10 @@ class Parts {
       const l = this.pushLine(geo, this.m, outline >= 1 ? 1 : outline);
       if (shell && l) this.under.push({ geo: l, r: shell.r * Math.min(s.x, s.y, s.z), sink: false });
     }
+  }
+  /** 머리를 덮는 의상 모자·탈의 범위. 그 밑에 완전히 가리는 머리·머리카락 면을 뺀다 */
+  cover(r: number, theta: number, back: boolean) {
+    this.covers.push({ r, theta, back });
   }
   /** 다른 부품의 외곽선만 따로 넣는다(꼬리·소복처럼 몸 색과 선 모양이 다를 때) */
   line(geo: THREE.BufferGeometry, pos: V3 = [0, 0, 0], rot: V3 = [0, 0, 0], scale: number | V3 = 1, k = 1) {
@@ -692,7 +699,7 @@ function onHead(yaw: number, y: number, r = HEAD_R): { pos: V3; rotY: number } {
 
 // ───────── 리그 ─────────
 
-export type Expression = "normal" | "happy" | "angry" | "shock";
+export type Expression = "normal" | "happy" | "angry" | "shock" | "yawn";
 
 interface Face {
   // 모두 몸에 합쳐 그리는 뼈대다. visible을 끄면 크기 0으로 접힌다(그리기 호출은 늘지 않는다)
@@ -745,6 +752,8 @@ export interface CharacterRig {
   state: { blinkT: number; blink: number; expr: Expression; exprT: number; seed: number; rest: number; eyeY: number };
   /** 황금왕 왕관 별빛(시간: sparkT) */
   sparkles?: THREE.Sprite[];
+  /** 잠옷 의상의 베개(왼손). 팔을 번쩍 들면 접힌다 */
+  pillow?: THREE.Object3D;
   /** 피닉스의 주인 불꽃 날개 */
   wings?: PhoenixWings;
   sparkT?: number;
@@ -843,6 +852,8 @@ interface PartDef {
   make: () => Built;
   /** 부위 좌표 → 뼈대 좌표(없으면 그대로) */
   rel?: THREE.Matrix4;
+  /** 바래는 꼬리의 바탕색 칸(없으면 윗옷 색) */
+  fade?: Slot;
 }
 /** 색 묶음: 몸, 팔, 호롱불, 귀신 머리, 휴대폰, 화면(조명 없음), 얼굴(조명 없음), 도깨비 방망이 */
 const SET = { main: 0, arm: 1, lamp: 2, veil: 3, phone: 4, screen: 5, face: 6, club: 7 } as const;
@@ -877,7 +888,7 @@ function* kitJob(key: string, defs: PartDef[], keep: boolean): Generator<void, K
   const v = new THREE.Vector3();
   const nm = new THREE.Matrix3();
   const put = (c: Chunk, d: PartDef) => {
-    const slot = c.slot === "fade" ? "top" : c.slot;
+    const slot = c.slot === "fade" ? (d.fade ?? "top") : c.slot;
     let color = 0;
     if (slot !== "line") {
       color = pal.findIndex((p, i) => i > 0 && p.set === d.set && p.slot === slot);
@@ -1082,13 +1093,23 @@ function shineArc(r: number, y: number): THREE.BufferGeometry {
   return g;
 }
 
+/** 입은 의상. guest는 줄에 선 특별한 손님(플레이어와 같은 옷에 손님만의 수염 등이 붙는다) */
+interface Wear {
+  id: CostumeId;
+  guest: boolean;
+  key: string;
+}
+
 /** 영혼 머리띠·삼각건을 두를 수 있는 머리 모양(모자·후드·헬멧은 빼고) */
 const SOUL_BAND = new Set(["bob", "long", "short", "bun", "twin", "pony", "side", "buzz", "muscle", "thug"]);
 
-/** 머리 파츠(모양 키별 캐시). soul이면 흰 머리띠와 이마 삼각건을 두른다 */
-function headParts(style: string, soul = false): Built {
-  const band = soul && SOUL_BAND.has(style);
-  return cached(`head:${style}${band ? ":soul" : ""}`, (p) => {
+/** 의상 부품(costumes.ts)에 넘기는 도구 */
+const dress = (p: Parts): Dress => ({ p, G, lod: curLod, headR: HEAD_R, hairBack, bangs, onHead });
+
+/** 머리 파츠(모양 키별 캐시). soul이면 흰 머리띠와 이마 삼각건을 두른다. 의상을 입으면 의상 모자가 대신한다 */
+function headParts(style: string, soul = false, wear?: Wear): Built {
+  const band = soul && SOUL_BAND.has(style) && !wear;
+  return cached(`head:${style}${band ? ":soul" : ""}${wear?.key ?? ""}`, (p) => {
     p.inHead = true;
     if (band) {
       p.add("white", G.headband, [0, 0.135, 0.005], [Math.PI / 2 + 0.1, 0, 0], [1.06, 1.06, 1.25], 1.1);
@@ -1101,11 +1122,15 @@ function headParts(style: string, soul = false): Built {
     // 화성 우주요원은 불투명한 헬멧이 머리를 통째로 덮으므로 머리 공·윤기·볼터치를 만들지 않는다
     const sealed = style === "trooper";
     if (!sealed) p.add("skin", G.head, [0, 0, 0], [0, 0, 0], 1, 1.085);
-    if (!sealed && style !== "cap" && style !== "beanie" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect" && style !== "king" && style !== "commando") shine(p, 0.362, 0.23);
+    if (!wear && !sealed && style !== "cap" && style !== "beanie" && style !== "cat" && style !== "panda" && style !== "wizard" && style !== "boss" && style !== "perfect" && style !== "king" && style !== "commando") shine(p, 0.362, 0.23);
     // 볼터치(얼굴을 다 덮는 헬멧은 뺀다. 낮은 단계에서 헬멧 면을 뚫고 나온다)
     if (!sealed && style !== "perfect") for (const s of [-1, 1]) {
       const b = onHead(s * 0.68, -0.1, HEAD_R + 0.002);
       p.add("blush", G.ball, b.pos, [0, b.rotY, 0], [0.058, 0.034, 0.01]);
+    }
+    if (wear) {
+      costumeHead(dress(p), style, wear.id, wear.guest);
+      return;
     }
     switch (style) {
       case "bob":
@@ -1672,9 +1697,10 @@ function veilParts(): Built {
   });
 }
 
-function armParts(big: boolean): Built {
-  return cached(`arm:${big ? 1 : 0}`, (p) => {
+function armParts(big: boolean, wear?: Wear): Built {
+  return cached(`arm:${big ? 1 : 0}${wear?.id ?? ""}`, (p) => {
     const s = big ? 1.45 : 1;
+    if (wear) return costumeArm(dress(p), wear.id, s);
     p.add("top", G.arm, [0, 0, 0], [0, 0, 0], s, 1);
     p.add("skin", G.ball, [0, -0.2 * s, 0], [0, 0, 0], 0.068 * s, 1.14);
   });
@@ -1759,6 +1785,10 @@ export interface BuildOpts {
   agent?: boolean;
   /** 화성 우주요원(4스테이지): 흰 우주 장갑·금빛 바이저 헬멧·산소통. 요원과 규칙이 같다 */
   trooper?: boolean;
+  /** 플레이어가 입은 의상 */
+  costume?: CostumeId | null;
+  /** 특별한 손님(새치기 도감): 그 의상을 입고 줄에 선 사람 */
+  guest?: CostumeId | null;
   /** 되도록 피할 모양 이름(바로 앞뒤 사람) */
   avoid?: string[];
 }
@@ -1768,6 +1798,9 @@ const SOUL_MIST = 0x8ea6dc;
 
 /** 뼈대 번호. 순서는 buildCharacter의 bones와 같다 */
 const B = { legL: 0, legR: 1, body: 2, armL: 3, armR: 4, head: 5, phone: 6, eyes: 7, happy: 8, brows: 9, browsShock: 10, mouth: 11, mouthO: 12, mouthFlat: 13, lampTop: 14, lampHand: 15, veil: 16 } as const;
+
+/** 베개 뼈대는 맨 끝에 붙는다: 영혼이 된 플레이어는 호롱불 두 개 다음 */
+const pillowBone = (soul: boolean) => (soul ? B.veil : B.lampTop);
 
 /** 지오메트리를 정하는 값(색은 빼고) */
 interface Shape {
@@ -1781,6 +1814,7 @@ interface Shape {
   soul: boolean;
   dk: boolean;
   ag: boolean;
+  wear?: Wear;
 }
 
 /**
@@ -1800,17 +1834,19 @@ function shapeOf(look: Look, player: PlayerSkin | undefined, opts: BuildOpts): S
   const ag = (!!opts.agent || tr) && !player && !dk;
   const soul = !!opts.soul && !dk && !ag;
   const extra = dk ? "dokkaebi" : tr ? "trooper" : ag ? "agent" : player?.extra;
+  const id = player ? opts.costume : dk || ag || soul ? null : opts.guest;
+  const wear: Wear | undefined = id ? { id, guest: !player, key: `:${player ? "c" : "g"}-${id}` } : undefined;
   const mk = (top: number, bottom: number): Shape => {
-    const style = extra ?? (player ? "short" : HAIR_STYLES[look.hair % HAIR_STYLES.length]);
+    const style = extra ?? (wear?.guest ? GUEST_STYLE[wear.id] : player ? "short" : HAIR_STYLES[look.hair % HAIR_STYLES.length]);
     // 영혼은 소복 한 벌이라 옷차림이 모양에 들어가지 않는다
-    const key = `${player ? "p" : "n"}:${soul ? "soul:" : ""}${style}${soul ? "" : `:${top}:${bottom}`}`;
-    return { key, style, extra, top, bottom, player: !!player, soul, dk, ag };
+    const key = `${player ? "p" : "n"}:${soul ? "soul:" : ""}${style}${soul || wear ? "" : `:${top}:${bottom}`}${wear?.key ?? ""}`;
+    return { key, style, extra, top, bottom, player: !!player, soul, dk, ag, wear };
   };
   // 피닉스의 주인은 기본 캐릭터와 같은 옷(후드티)을 입는다
   if (player) return mk(extra && extra !== "phoenix" ? 0 : 1, 0);
   if (dk) return mk(0, 1);
   if (ag) return mk(0, 0);
-  if (soul) return mk(0, 0);
+  if (soul || wear) return mk(0, 0);
   // 원래 옷차림과 꼭 같은 것이 묶음에 있으면 그것을, 없으면 옷 번호로 하나를 고른다. 앞뒤 사람과 모양이 겹치면 다음 옷차림으로 넘긴다
   const hair = look.hair % HAIR_STYLES.length;
   let j = 0;
@@ -1827,16 +1863,19 @@ const relOf = (pos: V3, rot: V3 = [0, 0, 0], scale: V3 = [1, 1, 1]) => new THREE
 
 /** 이 모양을 이루는 부위들 */
 function kitDefs(s: Shape): PartDef[] {
-  const { extra, soul, dk, ag, player } = s;
+  const { extra, soul, dk, ag, player, wear } = s;
   const muscle = extra === "muscle";
   const defs: PartDef[] = [];
-  const add = (bone: number, set: number, make: () => Built, rel?: THREE.Matrix4) => defs.push({ bone, set, make, rel });
+  const add = (bone: number, set: number, make: () => Built, rel?: THREE.Matrix4, fade?: Slot) => defs.push({ bone, set, make, rel, fade });
   // 줄 선 사람은 몸통만 옆으로 조금 통통하게(머리는 동그랗게 둔다)
-  add(B.body, SET.main, () => (soul ? soulBodyParts(extra ?? "") : bodyParts(s.top, s.bottom, extra ?? "")), relOf([0, LIFT, 0], [0, 0, 0], [player ? 1 : NPC_WIDTH, 1, 1]));
+  const bodyRel = relOf([0, LIFT, 0], [0, 0, 0], [player ? 1 : NPC_WIDTH, 1, 1]);
+  if (wear) add(B.body, SET.main, () => cached(`body:${wear.id}:${extra ?? ""}:${soul}`, (p) => costumeBody(dress(p), wear.id, extra ?? "", soul)), bodyRel, "c1");
+  else add(B.body, SET.main, () => (soul ? soulBodyParts(extra ?? "") : bodyParts(s.top, s.bottom, extra ?? "")), bodyRel);
   // 영혼은 다리가 없다
-  if (!soul) for (const b of [B.legL, B.legR]) add(b, SET.main, () => legParts(extra === "commando"));
-  for (const b of [B.armL, B.armR]) add(b, SET.arm, () => armParts(muscle || dk));
-  add(B.head, SET.main, () => headParts(s.style, soul));
+  if (!soul) for (const b of [B.legL, B.legR]) add(b, SET.main, () => (wear ? cached(`leg:${wear.id}`, (p) => costumeLeg(dress(p), wear.id)) : legParts(extra === "commando")));
+  for (const b of [B.armL, B.armR]) add(b, SET.arm, () => armParts(muscle || dk, wear));
+  add(B.head, SET.main, () => headParts(s.style, soul, wear));
+  if (hasPillow(wear?.id, extra)) add(pillowBone(soul), SET.main, () => cached("pillow", (p) => costumePillow(dress(p))));
   // 퍼펙트맨은 헬멧이, 특전 사는 복면·보안경이 얼굴을 덮으므로 눈·입이 없다. 요원은 눈이 선글라스 밖으로 삐져나오지 않게 눈이 없다
   if (extra !== "perfect" && extra !== "commando" && extra !== "trooper") {
     if (!ag) {
@@ -1876,12 +1915,13 @@ function kitDefs(s: Shape): PartDef[] {
 }
 
 /** 미리 만들 줄 사람 모양 종류 */
-export type KitMode = "queue" | "soul" | "special";
+export type KitMode = "queue" | "soul" | "special" | "guest";
 /** 줄 선 사람 모양을 하나씩 나눠 만든다. 새로 만든 지오메트리를 돌려주면 World가 GPU에 올린다(이미 있으면 건너뛴다) */
 export function* npcKits(mode: KitMode): Generator<THREE.BufferGeometry | null> {
   const base: Look = { hair: 0, top: 0, bottom: 0, skin: 0, hairColor: 0, topColor: 0, bottomColor: 0, height: 1 };
   const shapes: Shape[] = [];
   if (mode === "special") shapes.push(shapeOf(base, undefined, { dokkaebi: true }), shapeOf(base, undefined, { agent: true }), shapeOf(base, undefined, { trooper: true }));
+  else if (mode === "guest") for (const guest of COSTUME_IDS) shapes.push(shapeOf(base, undefined, { guest }));
   else
     for (let j = 0; j < (mode === "soul" ? 1 : OUTFITS); j++)
       for (let hair = 0; hair < HAIR_STYLES.length; hair++) shapes.push(shapeOf({ ...base, hair, ...outfit(hair, j) }, undefined, { soul: mode === "soul" }));
@@ -1921,7 +1961,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   const topC = player ? player.top : topColors[look.topColor % topColors.length];
   const botC = player ? player.bottom : BOTTOM[look.bottomColor];
   const hairC = player ? player.hair : HAIR[look.hairColor];
-  const { dk, ag, soul, extra, style, top: topIdx } = shape;
+  const { dk, ag, soul, extra, style, top: topIdx, wear } = shape;
   const muscle = extra === "muscle";
   // 원피스·치마·반바지는 다리가 살색
   const bare = topIdx === 3 || shape.bottom === 1 || (!player && !ag && shape.bottom === 0 && look.bottom === 2);
@@ -2035,13 +2075,16 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     colors.acc = 0xd6dbe2;
     colors.acc2 = 0x4a4d5c;
   }
+  if (wear) Object.assign(colors, costumeColors(wear.id), wear.guest ? GUEST_COLORS[wear.id] : undefined);
   if (soul) {
     // 핏기 없는 창백한 얼굴, 꼬리는 안개빛으로 바랜다
     colors.skin = new THREE.Color(skinC).lerp(new THREE.Color(0xe6eefa), 0.5).getHex();
     colors.blush = new THREE.Color(colors.blush).lerp(new THREE.Color(0xc6d2f0), 0.6).getHex();
-    colors.fade = new THREE.Color(topC).lerp(new THREE.Color(SOUL_MIST), 0.85).getHex();
-    colors.acc2 = new THREE.Color(topC).lerp(new THREE.Color(0x8a90a8), 0.3).getHex();
-    colors.white = 0xffffff;
+    colors.fade = new THREE.Color(wear ? colors.c1 : topC).lerp(new THREE.Color(SOUL_MIST), 0.85).getHex();
+    if (!wear) {
+      colors.acc2 = new THREE.Color(topC).lerp(new THREE.Color(0x8a90a8), 0.3).getHex();
+      colors.white = 0xffffff;
+    }
   }
 
   // 발밑 둥근 그림자 자리: 그리기는 World가 모든 사람 것을 한 번에 한다
@@ -2142,9 +2185,9 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   headPivot.rotation.order = "YXZ"; // 고개를 돌린 뒤 그 방향 기준으로 끄덕인다(옆을 보며 턱을 들 수 있게)
   body.add(headPivot);
 
-  // 황금왕: 왕관 둘레에서 별빛이 번갈아 반짝인다(tickRig가 깜빡이게 한다)
+  // 황금왕: 왕관 둘레에서 별빛이 번갈아 반짝인다(tickRig가 깜빡이게 한다). 의상 모자를 쓰면 왕관이 없으니 별빛도 없다
   let sparkles: THREE.Sprite[] | undefined;
-  if (extra === "king") {
+  if (extra === "king" && !wear) {
     sparkles = [];
     const spots: V3[] = [[-0.3, 0.52, -0.12], [0.27, 0.6, -0.08], [0.05, 0.7, -0.2], [-0.12, 0.4, -0.3], [0.32, 0.38, 0.1], [-0.22, 0.66, 0.15]];
     spots.forEach((pos, i) => {
@@ -2172,7 +2215,7 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
   let soulParts: CharacterRig["soul"];
   if (soul || dk) {
     const lampTop = new THREE.Object3D();
-    lampTop.position.set(0, 1.72 + LIFT, 0.04);
+    lampTop.position.set(0, 1.72 + LIFT + (wear ? 0.08 : 0), 0.04); // 의상 모자는 높아서 조금 더 띄운다
     lampTop.scale.setScalar(0.85);
     body.add(lampTop);
     const lampHand = new THREE.Object3D();
@@ -2188,6 +2231,17 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
       extraBones.push(veil);
     }
     soulParts = { lampTop, lampHand, veil };
+  }
+
+  // 잠옷 의상의 베개: 왼손에 귀퉁이를 잡고 늘어뜨린다
+  let pillow: THREE.Object3D | undefined;
+  if (hasPillow(wear?.id, extra)) {
+    pillow = new THREE.Object3D();
+    const k = muscle ? 1.45 : 1;
+    pillow.position.set(-0.035, -0.2 * k - 0.1, -0.02);
+    pillow.rotation.set(0.1, 0.5, 0.35);
+    armL.add(pillow);
+    extraBones.push(pillow);
   }
 
   // 얼굴(뼈대만. 모델은 몸에 합쳐져 있고 visible로 펼치고 접는다)
@@ -2264,9 +2318,11 @@ export function buildCharacter(look: Look, topColors: number[], player?: PlayerS
     state: { blinkT: 1 + (seed % 37) / 10, blink: 0, expr: "normal", exprT: 0, seed, rest: player || extra ? 0 : ((seed * 2654435761) >>> 0) % REST_FACES, eyeY: 1 },
     sparkles,
     wings,
+    pillow,
   };
   rig.soul = soulParts;
-  if (style === "cap" || style === "beanie") rig.hat = true;
+  if (style === "cap" || style === "beanie" || wear) rig.hat = true;
+  if (wear?.guest) rig.state.rest = GUEST_REST[wear.id];
   if (dk) rig.dokkaebi = true;
   if (ag) {
     rig.agent = true;
@@ -2294,11 +2350,17 @@ export function setExpression(rig: CharacterRig, expr: Expression, sec = 0) {
   f.mouth.rotation.z = expr === "angry" ? 0 : Math.PI;
   f.mouth.rotation.x = expr === "angry" ? -0.45 : 0.35;
   f.mouth.scale.setScalar(happy ? 0.85 : 0.62);
-  f.mouthO.visible = expr === "shock";
+  f.mouthO.visible = expr === "shock" || expr === "yawn";
   f.mouthO.scale.set(0.034, 0.042, 0.015);
   f.mouthFlat.visible = false;
   f.mouthFlat.scale.set(0.9, 0.75, 0.9);
   rig.state.eyeY = 1;
+  if (expr === "yawn") {
+    // 하품: 눈을 가늘게 감고 입을 크게 벌린다
+    rig.state.eyeY = 0.14;
+    f.eyes.scale.y = 0.14;
+    f.mouthO.scale.set(0.066, 0.085, 0.02);
+  }
   if (expr !== "normal") return;
   // 평소 얼굴
   switch (rig.state.rest) {
@@ -2368,6 +2430,11 @@ function sparkleMaterial(): THREE.SpriteMaterial {
 export function tickRig(rig: CharacterRig, dt: number) {
   const st = rig.state;
   rig.wings?.tick(dt);
+  if (rig.pillow) {
+    // 팔을 번쩍 들면(애교·만세) 베개가 얼굴을 덮으므로 접었다가 내리면 다시 편다
+    const to = Math.abs(rig.armL.rotation.z) > 1.3 ? 0 : 1;
+    rig.pillow.scale.setScalar(rig.pillow.scale.x + (to - rig.pillow.scale.x) * Math.min(1, dt * 16));
+  }
   if (rig.sparkles) {
     // 별빛마다 박자를 엇갈려 잠깐 커졌다 사라진다(빙글 돌며)
     const t = (rig.sparkT = (rig.sparkT ?? 0) + dt);

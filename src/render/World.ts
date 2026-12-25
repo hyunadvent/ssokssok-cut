@@ -6,6 +6,7 @@ import { TUNING } from "../config/tuning";
 import { Bloom } from "./bloom";
 import { graphics, onGraphics, type GraphicsSettings } from "./graphics";
 import { ARM_REST, LAMP_CENTER, PLAYER_SKINS, buildCharacter, disposeRig, makeBlobs, npcKits, setExpression, setLod, tickRig, toon, trimParts, type CharacterRig, type KitMode, type Lod } from "./characters";
+import { CostumeFx } from "./costumesFx";
 import { buildMeteor, buildNewsTV, buildYeomra } from "./escapeProps";
 import { buildCapacityBoard, buildMarsHorizon, buildMarsTrip, type MarsTrip } from "./marsTrip";
 import { GROUND_TILE, SPAN, buildScenery, materialVariants, sceneryCached, sceneryJob, sceneryKey, setAnisotropy, trimSceneryCache, type SceneLight, type Scenery } from "./scenery";
@@ -416,6 +417,14 @@ const HUH_MAT = (() => {
 })();
 /** 새치기당한 사람이 놀라 휘청이는 시간(초). 끝나면 장면에서 뺀다(뒤따르는 군중과 따로) */
 const STAGGER_SEC = 0.45;
+/** 코스프레를 본 사람의 몸짓(하품·환호·사진 찍기)은 조금 더 길게 보여 준다 */
+const REACT_SEC = 0.8;
+/** 반응하는 사람이 따라 나와 서는 자리(플레이어 뒤쪽으로) */
+const REACT_DZ = 0.45;
+/** 외계인 손님이 하늘에서 줄 앞쪽까지 내려오는 시간(초) */
+const LAND_SEC = 2.1;
+/** 손님은 안개에 묻혀 갈 때까지 조금 더 멀리까지 그린다 */
+const GUEST_FAR = 14;
 /** 새치기 진상 옷: 형광 분홍·호피 노랑·형광 초록처럼 줄 선 사람들과 확 다른 튀는 색 */
 const CUTTER_TOPS = [0xff2fa8, 0x39ff6a, 0xb04bff];
 
@@ -575,6 +584,10 @@ interface PersonView {
   ghostK?: number;
   /** 빨간 도깨비로 만든 뷰인지(사람이 도깨비로 바뀌면 다시 만든다) */
   dk?: boolean;
+  /** 특별한 손님으로 만든 뷰인지(줄 선 사람이 손님으로 바뀌면 다시 만든다) */
+  guest: CostumeId | null;
+  /** 손님 머리 옆 효과를 다시 띄울 때까지(초) */
+  hintT: number;
 }
 
 /** 저승 영혼이 떠 있는 높이(꼬리 끝이 바닥에 닿지 않게) */
@@ -590,6 +603,7 @@ function floatRig(rig: CharacterRig, y: number) {
 }
 
 interface Flyer {
+  id: number;
   rig: CharacterRig;
   v: THREE.Vector3;
   spin: THREE.Vector3;
@@ -847,7 +861,7 @@ export class World {
   private kickSide: "left" | "right" = "left";
   private pows: { s: THREE.Sprite; t: number }[] = [];
   /** 방금 제친 사람: 놀란 표정으로 플레이어가 지나간 반대쪽으로 휘청인다. dir: 밀려나는 쪽(-1 왼쪽, 1 오른쪽) */
-  private staggers: { rig: CharacterRig; t: number; dir: number; x0: number; huh: THREE.Sprite | null }[] = [];
+  private staggers: { id: number; rig: CharacterRig; t: number; dur: number; dir: number; x0: number; z0: number; /** 반응하며 나올 자리 */ z1: number; huh: THREE.Sprite | null; react: CostumeId | "met" | null; flashed: boolean }[] = [];
   /** 지구 탈출 첫 장면(우주선 → 줄 → 시작 자리) */
   private fly: { t: number; startZ: number; ship: THREE.Group; rigs: CharacterRig[]; done: (() => void) | null } | null = null;
   /** 속보 전광판이 내려가는 중(초). -1이면 그대로 서 있다 */
@@ -1010,7 +1024,7 @@ export class World {
     const N = 40;
     sp.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
     this.sparkles = new THREE.Points(sp, new THREE.PointsMaterial({ color: 0xffe066, size: 0.09, transparent: true, opacity: 0 }));
-    this.scene.add(this.sparkles);
+    this.scene.add(this.sparkles, this.costumeFx.points, this.costumeFx.beam);
     this.buildDashFx();
     this.glow = new THREE.Mesh(new THREE.SphereGeometry(0.75, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0, depthWrite: false }));
     this.scene.add(this.glow);
@@ -1309,7 +1323,59 @@ export class World {
       this.playerCostume = id;
       if (this.player) this.setPlayerSkin(this.playerSkinId);
     }
-    if (show) this.cheer();
+    if (!show) return;
+    this.cheer();
+    // 다른 옷을 이어서 입어 보면 앞 옷의 효과는 바로 걷는다
+    this.costumeFx.clear();
+    this.fxQueue.length = 0;
+    if (id) this.fxQueue.push({ kind: "show", id });
+  }
+
+  // ───── 코스프레 효과·손님 ─────
+  private costumeFx = new CostumeFx(World.beamMat(0xffffff));
+  /** 이번 프레임에 터뜨릴 효과. 자리가 정해진 뒤(update 끝)에 터뜨린다 */
+  private fxQueue: ({ kind: "show"; id: CostumeId } | { kind: "trail"; id: CostumeId; z0: number; k: number; side: number } | { kind: "met"; id: CostumeId; person: number } | { kind: "far"; id: CostumeId; slot: number })[] = [];
+  /** 하늘에서 내려오는 외계인 손님(사람 id, 경과 초, 떠난 자리) */
+  private landing: { id: number; t: number; x0: number; z0: number } | null = null;
+
+  /** 의상을 입고 지나갈 때의 효과를 예약한다. z0: 떠난 자리 */
+  private costumeTrail(k: number, side: number, z0 = this.moveFrom) {
+    if (this.playerCostume) this.fxQueue.push({ kind: "trail", id: this.playerCostume, z0, k, side });
+  }
+
+  private flushCostumeFx(dt: number) {
+    const fx = this.costumeFx;
+    for (const q of this.fxQueue) {
+      const p = this.player.root.position;
+      if (q.kind === "show") fx.pop(q.id, p.x, p.y, p.z);
+      else if (q.kind === "trail") fx.trail(q.id, 0, this.uw ? 0.2 : 0, q.z0, this.moveTo, q.k, q.side);
+      else if (q.kind === "far") fx.glimmer(q.id, 0, 1.2, slotZ(q.slot));
+      else {
+        const rig = this.staggers.find((s) => s.id === q.person)?.rig ?? this.flyers.find((f) => f.id === q.person)?.rig;
+        // 손님은 곧 화면 밖으로 밀려나므로 플레이어 바로 뒤에서 터뜨린다
+        fx.pop(q.id, rig?.root.position.x ?? 0, 0, Math.min(rig?.root.position.z ?? p.z, this.moveTo + 0.9), 0.9, 1);
+      }
+    }
+    this.fxQueue.length = 0;
+    fx.update(dt);
+  }
+
+  /** 손님을 지나쳤다: 놀라는 대신 활짝 웃으며 손을 흔들고, 그 의상의 효과가 크게 터진다 */
+  private meetGuest(id: CostumeId, person: number) {
+    const s = this.staggers.find((x) => x.id === person);
+    if (s) {
+      s.react = "met";
+      s.dur = REACT_SEC + 0.25;
+      // 플레이어 옆까지 따라 나와 인사한다. 뒤이어 제친 사람이 있으면 반대쪽에 선다
+      if (s !== this.staggers[this.staggers.length - 1]) s.dir = -s.dir;
+      s.z1 = this.moveTo + REACT_DZ;
+      setExpression(s.rig, "happy", 2);
+    } else {
+      const f = this.flyers.find((x) => x.id === person);
+      if (f) setExpression(f.rig, "happy", 2);
+    }
+    this.fxQueue.push({ kind: "met", id, person });
+    this.punch = Math.max(this.punch, 0.8);
   }
 
   setPlayerSkin(id: string) {
@@ -1375,7 +1441,7 @@ export class World {
   private makePlayer(): CharacterRig {
     const skin = PLAYER_SKINS[this.playerSkinId] ?? PLAYER_SKINS.basic;
     const look = { hair: 2, top: 1, bottom: 0, skin: 0, hairColor: 0, topColor: 0, bottomColor: 0, height: 1 };
-    return buildCharacter(look, [skin.top], skin, { soul: this.uw });
+    return buildCharacter(look, [skin.top], skin, { soul: this.uw, costume: this.playerCostume });
   }
 
   /** 효과 재질(틈 표시·티켓·느낌표·분노 마크·새·휴대폰 등)의 셰이더·텍스처·지오메트리를 첫 판 전에 GPU에 올린다 */
@@ -1420,9 +1486,13 @@ export class World {
       // 1×1 픽셀만 그려 지오메트리·텍스처를 올리고 바로 뺀다
       const ex = world.exclaim.visible;
       world.exclaim.visible = true;
+      const bits = world.costumeFx.points;
+      const bv = bits.visible;
+      bits.visible = true;
       world.scene.add(kit);
       world.pixelRender(world.scene);
       world.scene.remove(kit);
+      bits.visible = bv;
       world.exclaim.visible = ex;
       disposeRig(rig);
       yield;
@@ -1482,6 +1552,9 @@ export class World {
     this.moveSlide = false;
     this.ghostDim = 0;
     this.caughtHow = null;
+    this.landing = null;
+    this.fxQueue.length = 0;
+    this.costumeFx.clear();
 
     this.game = game;
     this.uw = isUnderworldTheme(game.theme);
@@ -1523,14 +1596,23 @@ export class World {
         this.moveSlide = !!e.slide;
         this.slidePuffT = 0;
         // 제친 사람: 바로 사라지지 않고 놀라 휘청인 뒤 빠진다(추격 군중은 따로 그린다). 지나간 쪽 반대로 밀려난다
-        e.passed.forEach((per, i) => this.stagger(per.id, e.side === "left" ? 1 : -1, e.perfect && i === e.passed.length - 1));
+        e.passed.forEach((per, i) => this.stagger(per.id, e.side === "left" ? 1 : -1, e.perfect && i === e.passed.length - 1, i === e.passed.length - 1));
         if (e.perfect) this.burst(0xffe066);
+        this.costumeTrail(e.perfect ? 1.6 : 1, e.side === "left" ? -1 : 1);
         setExpression(this.player, "happy", e.perfect ? 0.9 : 0.55);
         this.shake = e.perfect ? 0.06 : 0.03;
         this.squash = 1;
         this.punch = e.perfect ? 1 : 0.5;
         break;
       }
+      case "guestSpawn":
+        // 외계인은 무지개 질주가 끝난 하늘에서 줄 앞쪽으로 내려오고, 다른 손님은 안개 너머에서 한 번 반짝인다
+        if (e.guest === "alien") this.landing = { id: e.person.id, t: 0, x0: 0.75, z0: this.moveTo - 4.6 };
+        else this.fxQueue.push({ kind: "far", id: e.guest, slot: e.person.slot });
+        break;
+      case "guestMet":
+        this.meetGuest(e.guest, e.person.id);
+        break;
       case "cutterIn":
         // 새치기 NPC: 튀어나온 쪽 옆에서 폴짝 뛰어 내 바로 앞에 선다
         this.cutIn.set(e.person.id, { side: e.side, t: 0 });
@@ -1545,6 +1627,7 @@ export class World {
           const dir = e.side === "left" ? -1 : 1;
           setExpression(v.rig, "shock");
           this.flyers.push({
+            id: e.person.id,
             rig: v.rig,
             v: new THREE.Vector3(dir * (7 + Math.random() * 2), 3.4 + Math.random(), -1.5 - Math.random()),
             spin: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
@@ -1588,8 +1671,9 @@ export class World {
         if (v) {
           this.views.delete(e.person.id);
           const dir = e.side === "left" ? 1 : -1; // 반대쪽으로 날린다
-          setExpression(v.rig, "shock");
+          setExpression(v.rig, this.flyFace);
           this.flyers.push({
+            id: e.person.id,
             rig: v.rig,
             // 옆으로 빠르게 튕겨 화면 밖으로 사라진다(질주하는 카메라에 따라잡혀 플레이어를 가리지 않게)
             v: new THREE.Vector3(dir * (8 + Math.random() * 2.5), 3 + Math.random() * 1.2, -3 - Math.random() * 2),
@@ -1600,6 +1684,7 @@ export class World {
         this.shake = 0.08;
         this.punch = 0.6;
         this.burst(0xffd23f, this.game.rushKind === "rainbow");
+        this.costumeTrail(0.5, e.side === "left" ? -1 : 1);
         break;
       }
       case "skillShove": {
@@ -1611,8 +1696,9 @@ export class World {
           if (!v) continue;
           this.views.delete(per.id);
           const dir = i++ % 2 === 0 ? -1 : 1;
-          setExpression(v.rig, "shock");
+          setExpression(v.rig, this.flyFace);
           this.flyers.push({
+            id: per.id,
             rig: v.rig,
             v: new THREE.Vector3(dir * (7 + Math.random() * 2.5), 3.4 + Math.random() * 1.2, -2 - Math.random() * 2),
             spin: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
@@ -1625,6 +1711,7 @@ export class World {
         this.punch = 1;
         this.squash = 1;
         this.burst(0xffd23f);
+        this.costumeTrail(e.perfect || e.boss ? 1.6 : 1, 1);
         break;
       }
       case "skillBird": {
@@ -2138,6 +2225,7 @@ export class World {
       dokkaebi: this.uw && per.dokkaebi,
       agent: this.esc && per.dokkaebi,
       trooper: this.mars && per.dokkaebi,
+      guest: per.guest,
       angry: cutter,
       avoid,
     });
@@ -2171,11 +2259,19 @@ export class World {
     disposeRig(rig);
   }
   /** 제친 사람을 views에서 떼어 STAGGER_SEC초 동안 놀란 반응을 보인 뒤 뺀다. 플레이어 뒤쪽이라 앞사람을 가리지 않는다 */
-  private stagger(id: number, dir: number, huh: boolean) {
+  private stagger(id: number, dir: number, huh: boolean, last = false) {
     const v = this.views.get(id);
     if (!v) return;
     this.views.delete(id);
-    setExpression(v.rig, "shock", STAGGER_SEC);
+    // 코스프레를 본 사람은 의상마다 다르게 반응한다: 잠옷 하품, 산타 환호, 외계인 사진 찍기
+    const react = this.playerCostume;
+    const dur = react ? REACT_SEC : STAGGER_SEC;
+    setExpression(v.rig, react === "pajama" ? "yawn" : react === "santa" ? "happy" : "shock", dur);
+    if (react) v.rig.phone.visible = false; // 보던 폰은 내린다
+    if (react === "alien" && !v.rig.soul) {
+      v.rig.phone.visible = true;
+      for (const o of v.rig.phone.children) o.visible = false; // 번짐 그림은 빼서 그리기 호출을 늘리지 않는다
+    }
     setLod(v.rig, 1); // 스쳐 지나가는 0.45초라 중간 모델이면 된다
     let sp: THREE.Sprite | null = null;
     if (huh) {
@@ -2185,13 +2281,74 @@ export class World {
       sp.renderOrder = 9;
       v.rig.root.add(sp);
     }
-    this.staggers.push({ rig: v.rig, t: 0, dir, x0: v.rig.root.position.x, huh: sp });
+    this.staggers.push({ id, rig: v.rig, t: 0, dur, dir, x0: v.rig.root.position.x, z0: v.rig.root.position.z, z1: last ? this.moveTo + REACT_DZ : v.rig.root.position.z - 0.4, huh: sp, react, flashed: false });
+  }
+  /** 날아가는 사람의 표정(코스프레 중에는 의상에 맞춰) */
+  private get flyFace(): "yawn" | "happy" | "shock" {
+    return this.playerCostume === "pajama" ? "yawn" : this.playerCostume === "santa" ? "happy" : "shock";
+  }
+  /** 코스프레 반응 몸짓. k: 0~1 */
+  private poseReact(s: World["staggers"][number], k: number) {
+    const { rig, dir } = s;
+    const out = 1 - Math.pow(1 - Math.min(1, k / 0.35), 3);
+    // 마지막으로 제친 사람은 플레이어 옆까지 따라 나온다: 제자리에 두면 카메라가 지나가 몸짓이 화면 밖으로 나간다
+    rig.root.position.x = s.x0 + dir * 0.92 * out;
+    rig.root.position.z = s.z0 + (s.z1 - s.z0) * out;
+    const on = Math.min(1, k / 0.2) * Math.min(1, (1 - k) / 0.15);
+    const hp = rig.headPivot.rotation;
+    if (s.react === "pajama") {
+      // 하품이 옮았다: 고개를 젖혀 입을 벌리고 한 팔로 기지개, 한 손은 입으로
+      hp.set(1.05 * on, dir * 0.5 * on, 0);
+      rig.body.rotation.x = 0.16 * on;
+      rig.body.rotation.z = -dir * 0.1 * on;
+      const up = 2.75 + Math.sin(this.time * 7) * 0.08;
+      rig.armL.rotation.set(0, 0, dir > 0 ? -2.55 * on : -up * on);
+      rig.armR.rotation.set(0, 0, dir > 0 ? up * on : 2.55 * on);
+      (dir > 0 ? rig.armL : rig.armR).rotation.x = 0.75 * on;
+      rig.body.scale.set(1 - 0.05 * on, 1 + 0.09 * on, 1 - 0.05 * on);
+    } else if (s.react === "alien") {
+      // 외계인이다! 몸을 플레이어 쪽으로 틀고 폰을 높이 들어 찰칵
+      rig.root.rotation.y = dir * 0.55 * on;
+      hp.set(0.15 * on, dir * 0.2 * on, 0);
+      rig.armR.rotation.set(2.35 * on, 0, 0.35);
+      rig.armL.rotation.set(0, 0, -0.16 - 2.1 * on);
+      rig.body.rotation.x = -0.12 * on;
+      if (!s.flashed && k > 0.35) {
+        s.flashed = true;
+        if (!rig.soul) this.costumeFx.flash(rig.root.position.x + 0.2, 1.45, rig.root.position.z - 0.3);
+      }
+    } else {
+      // 산타다! / 만난 손님: 플레이어(손님은 카메라)를 보며 폴짝폴짝 두 손을 흔든다
+      const met = s.react === "met";
+      rig.root.rotation.y = met ? Math.PI * 0.85 * Math.min(1, k / 0.25) * dir : 0;
+      hp.set(0.35 * on, met ? 0 : dir * 0.9 * on, Math.sin(this.time * 12) * 0.08);
+      rig.body.rotation.set(0, 0, Math.sin(this.time * 14) * 0.08);
+      rig.body.position.y = Math.abs(Math.sin(k * Math.PI * 3)) * 0.2;
+      const w = Math.sin(this.time * 24) * 0.3;
+      rig.armL.rotation.set(0, 0, -2.45 * on - w);
+      rig.armR.rotation.set(0, 0, 2.45 * on - w);
+    }
   }
   private updateStaggers(dt: number) {
     for (let i = this.staggers.length - 1; i >= 0; i--) {
       const s = this.staggers[i];
       s.t += dt;
-      const k = Math.min(1, s.t / STAGGER_SEC);
+      const k = Math.min(1, s.t / s.dur);
+      if (s.react) {
+        this.poseReact(s, k);
+        tickRig(s.rig, dt);
+        if (s.huh) {
+          const a = Math.min(1, k / 0.15);
+          s.huh.scale.set(0.62 * a, 0.39 * a, 1);
+          s.huh.visible = k < 0.6;
+        }
+        if (k >= 1) {
+          s.huh?.removeFromParent();
+          this.release(s.rig);
+          this.staggers.splice(i, 1);
+        }
+        continue;
+      }
       // 휙 밀렸다가 비틀거리며 멈춘다: 옆으로 0.5 밀리고, 옆·뒤로 젖혔다 돌아오며 두 팔을 번쩍 든다
       const push = 1 - Math.pow(1 - Math.min(1, k / 0.6), 3);
       s.rig.root.position.x = s.x0 + s.dir * 0.5 * push;
@@ -2638,6 +2795,7 @@ export class World {
     this.updateSparkles(dt);
     this.updateDashFx(dt);
     this.poseShowcase(dt);
+    this.flushCostumeFx(dt);
   }
 
   /** 타이틀·결과: 카메라 쪽으로 돌아서서 손 흔들기(좋은 기록) 또는 머쓱하게 머리 긁기 */
@@ -2700,6 +2858,7 @@ export class World {
       !!this.fly ||
       !!this.trip ||
       this.boardT >= 0 ||
+      !!this.landing ||
       this.punch > 0 ||
       this.shake > 0.02 ||
       this.rushFov > 0.02 ||
@@ -2739,6 +2898,8 @@ export class World {
     if (busy && ++this.kitWait < 8) return;
     this.kitWait = 0;
     this.kitJob ??= (function* (first: KitMode): Generator<THREE.BufferGeometry | null> {
+      // 잠옷 손님은 판 초반에 나온다: 손님 셋을 맨 먼저 준비한다
+      yield* npcKits("guest");
       yield* npcKits(first);
       yield* npcKits("special");
       yield* npcKits(first === "soul" ? "queue" : "soul");
@@ -2777,18 +2938,19 @@ export class World {
       if (per.slot < minSlot) continue;
       let v = this.views.get(per.id);
       const tz = slotZ(per.slot) + (spread.get(per.slot) ?? 0);
-      // 튜토리얼 첫 틈처럼 줄 선 사람이 도깨비로 바뀌면 그 자리에서 새로 만든다
-      if (v && !!v.dk !== ((this.uw || this.esc || this.mars) && per.dokkaebi)) {
+      // 튜토리얼 첫 틈처럼 줄 선 사람이 도깨비(또는 특별한 손님)로 바뀌면 그 자리에서 새로 만든다
+      if (v && (!!v.dk !== ((this.uw || this.esc || this.mars) && per.dokkaebi) || v.guest !== per.guest)) {
         this.dropView(per.id);
         v = undefined;
       }
       if (!v) {
         // 안개 너머 사람은 아직 만들지 않는다. 한 프레임에 여러 명이 필요하면(판 시작·질주) 가까운 쪽부터 몇 명씩 나눠 만든다
         const relNew = per.slot - g.playerSlot;
-        if (relNew > FAR_SLOTS || (made >= MAKE_PER_FRAME && relNew > 4)) continue;
+        const land = this.landing?.id === per.id;
+        if ((relNew > FAR_SLOTS && !land) || (made >= MAKE_PER_FRAME && relNew > 4 && !land)) continue;
         made++;
         const rig = this.obtain(per);
-        v = { rig, z: tz, bob: Math.random() * 10, dk: (this.uw || this.esc || this.mars) && per.dokkaebi };
+        v = { rig, z: tz, bob: Math.random() * 10, dk: (this.uw || this.esc || this.mars) && per.dokkaebi, guest: per.guest, hintT: 0 };
         this.views.set(per.id, v);
         rig.root.position.set(0, 0, tz);
       }
@@ -2796,7 +2958,7 @@ export class World {
       // 거리별 모델: 가까운 줄은 자세히, 멀어질수록 가볍게, 안개 너머는 그리지 않는다
       const rel = per.slot - g.playerSlot;
       // 타이틀·결과에서는 바로 뒷사람 머리가 플레이어 머리에 겹쳐 모자처럼 보이므로 잠깐 비켜 둔다
-      v.rig.root.visible = rel <= FAR_SLOTS && !(this.sc > 0.5 && rel <= 1) && per.slot <= this.yeomraCut;
+      v.rig.root.visible = rel <= (per.guest ? GUEST_FAR : FAR_SLOTS) && !(this.sc > 0.5 && rel <= 1) && per.slot <= this.yeomraCut;
       setLod(v.rig, lodFor(this.viewDepth(v.rig.root.position), v.rig.lod));
       // 걸어가기(틈 생성·메우기)
       const walking = Math.abs(tz - v.z) > 0.04;
@@ -2878,13 +3040,55 @@ export class World {
         v.rig.root.rotation.y = 0;
         v.rig.body.rotation.x = 0;
       }
+      if (per.guest) this.updateGuest(v, per, dt);
     }
+    if (this.landing && !seen.has(this.landing.id)) this.landing = null;
     for (const [id, v] of this.views) {
       if (!seen.has(id)) {
         this.release(v.rig);
         this.views.delete(id);
       }
     }
+  }
+
+  /** 특별한 손님: 머리 옆에 의상 효과를 가끔 띄운다. 외계인은 빙글 돌며 하늘에서 제자리로 내려온다 */
+  private updateGuest(v: PersonView, per: Person, dt: number) {
+    const root = v.rig.root;
+    const L = this.landing;
+    if (L?.id === per.id) {
+      L.t += dt;
+      const k = Math.min(1, L.t / LAND_SEC);
+      const hold = Math.min(1, k / 0.22);
+      const go = Math.max(0, (k - 0.22) / 0.78);
+      const e = go * go * (3 - 2 * go);
+      root.visible = this.sc < 0.02;
+      // 플레이어 앞 하늘에 나타나 손을 흔들고, 줄 위를 날아 안개 속 제자리에 내려앉는다
+      const y = 2.35 + (1 - hold) * 2.2;
+      root.position.set(L.x0 * (1 - e) + root.position.x * e, y * (1 - e * e) + Math.sin(this.time * 5) * 0.06 * (1 - e), L.z0 + (v.z - L.z0) * e);
+      root.rotation.y = Math.PI * (1 - e) + Math.PI * 2 * (1 - hold);
+      v.rig.blob.visible = k > 0.95;
+      v.rig.armR.rotation.set(0, 0, k < 0.6 ? 2.5 + Math.sin(this.time * 14) * 0.35 : 1.1);
+      v.rig.armL.rotation.set(0, 0, -1.1);
+      setLod(v.rig, lodFor(this.viewDepth(root.position), v.rig.lod));
+      this.costumeFx.shine(root.position.x, root.position.y - 0.25, root.position.z, 0.3, 0.5, 0);
+      v.hintT -= dt;
+      if (v.hintT <= 0) {
+        v.hintT = 0.07;
+        this.costumeFx.hint(per.guest!, root.position.x, root.position.y + 0.7, root.position.z);
+      }
+      if (k >= 1) {
+        this.landing = null;
+        v.rig.blob.visible = true;
+        root.rotation.y = 0;
+        this.fxQueue.push({ kind: "far", id: per.guest!, slot: per.slot });
+      }
+      return;
+    }
+    v.hintT -= dt;
+    if (v.hintT > 0 || !root.visible || this.sc > 0.02 || per.slot - this.game.playerSlot > 9) return;
+    v.hintT = 0.55;
+    v.rig.headPivot.getWorldPosition(tmpV);
+    this.costumeFx.hint(per.guest!, tmpV.x, tmpV.y + 0.45, tmpV.z);
   }
 
   private poseHead(v: PersonView, per: Person, dt: number, _judge: boolean, walking: boolean) {
