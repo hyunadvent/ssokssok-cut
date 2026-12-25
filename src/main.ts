@@ -25,6 +25,7 @@ import {
   closeApp,
   haptic,
   hapticLong,
+  hapticRush,
   initPlatform,
   onBack,
   adStatus,
@@ -312,7 +313,7 @@ function onGameEvent(e: GameEvent) {
     }
     case "rushStart":
       rushFrom = game.rushCount;
-      haptic("confetti");
+      hapticRush("start");
       sfx.rushStart();
       if (e.kind === "phoenix") {
         // 게임 오버로 멎은 음악을 다시 튼다
@@ -357,7 +358,7 @@ function onGameEvent(e: GameEvent) {
         const x2 = game.rushKind === "rainbow" && TUNING.rainbowRushPointMult > 1 ? ` ×${TUNING.rainbowRushPointMult}` : "";
         ui.floatText(`+${fmt(n)}명!${x2}`, at.x, Math.max(0.16, at.y - 0.04), "rush-total", 1200);
         sfx.rushFinish();
-        haptic("confetti");
+        hapticRush("end");
       }
       break;
     }

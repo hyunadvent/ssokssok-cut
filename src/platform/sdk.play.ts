@@ -176,6 +176,12 @@ export function hapticLong() {
   void safe(() => Haptics.vibrate({ duration: 300 }), undefined);
 }
 
+/** 질주 시작·끝 진동(시작이 더 길다) */
+export function hapticRush(at: "start" | "end") {
+  if (!native) return;
+  void safe(() => Haptics.vibrate({ duration: at === "start" ? 400 : 250 }), undefined);
+}
+
 // ───────── 리더보드 ─────────
 
 export async function submitScore(score: number): Promise<boolean> {

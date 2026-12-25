@@ -180,6 +180,12 @@ export function hapticLong() {
   setTimeout(() => haptic("error"), 150);
 }
 
+/** 질주 시작(3번)·끝(2번) 진동. 축하 진동(confetti)은 토스 앱에서 느껴지지 않아, 게임 오버에 쓰는 실패 진동을 이어서 울린다 */
+export function hapticRush(at: "start" | "end") {
+  hapticLong();
+  if (at === "start") setTimeout(() => haptic("error"), 300);
+}
+
 // ───────── 리더보드 ─────────
 
 export async function submitScore(score: number): Promise<boolean> {
