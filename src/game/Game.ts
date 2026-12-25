@@ -523,7 +523,7 @@ export class Game {
     }
     if (this.stage.id !== "queue" || this.startStage !== "queue") return;
     if (this.count >= GUEST_RULES.pajamaFrom) this.spawnGuest("pajama");
-    if (this.theme.id === GUEST_RULES.santaTheme && this.perfectStreak >= GUEST_RULES.santaStreak) this.spawnGuest("santa");
+    if (this.theme.id === GUEST_RULES.santaTheme && this.perfects >= GUEST_RULES.santaPerfects) this.spawnGuest("santa");
   }
 
   /** 손님마다 한 판에 한 번. 이미 만난 손님은 가끔만 다시 나온다 */
@@ -1526,8 +1526,8 @@ export class Game {
         this.perfectStreak = 0;
         this.mult = comboMultiplier(0);
         this.emit({ type: "rushEnd" });
-        // 무지개 질주가 끝나면 외계인이 내려온다
-        if (this.rushKind === "rainbow" && this.stage.id === "queue" && this.startStage === "queue") this.spawnGuest("alien");
+        // 이 판의 두 번째 무지개 질주(alienRainbows)가 끝나면 외계인이 내려온다
+        if (this.rushKind === "rainbow" && this.rainbowRushes >= GUEST_RULES.alienRainbows && this.stage.id === "queue" && this.startStage === "queue") this.spawnGuest("alien");
       }
       return;
     }

@@ -35,7 +35,7 @@ export const COSTUMES: CostumeDef[] = [
     name: "잠옷",
     guest: "잠옷 입은 사람",
     price: 10000,
-    hint: "이불에서 막 나온 사람이 줄 앞쪽에 서 있대요. 10명 넘게 제쳐 보세요",
+    hint: "한 판에 300명을 넘게 제치면 이불에서 막 나온 사람이 줄 앞쪽에 서 있대요",
     about: "눈만 뜨고 나와서 줄부터 섰대요",
     effect: "지나간 자리에 졸음과 깃털이 날려요",
     caught: ["잠꼬대로 새치기를 해요?", "이불 밖은 줄 서는 곳이에요!", "잠이 덜 깼어요? 줄은 뒤예요"],
@@ -48,7 +48,7 @@ export const COSTUMES: CostumeDef[] = [
     name: "산타",
     guest: "산타",
     price: 15000,
-    hint: "아이돌 굿즈 줄에서 Perfect를 4번 이어 가면 빨간 옷 손님이 줄을 서요",
+    hint: "한 판에 Perfect를 100번 하고 아이돌 굿즈 줄에 가면 빨간 옷 손님이 있대요",
     about: "선물로 줄 굿즈를 사러 왔대요",
     effect: "눈이 날리고 선물 상자가 튀어나와요",
     caught: ["산타도 줄은 서야죠!", "올해 착한 일 목록에서 뺄 거예요!", "굴뚝은 저쪽이에요. 줄은 뒤고요!"],
@@ -61,7 +61,7 @@ export const COSTUMES: CostumeDef[] = [
     name: "외계인",
     guest: "외계인",
     price: 20000,
-    hint: "무지개 질주가 끝나면 하늘에서 누군가 줄 앞으로 내려온대요",
+    hint: "한 판에 무지개 질주를 두 번 하면 하늘에서 누군가 줄 앞으로 내려온대요",
     about: "지구의 줄 서기를 연구하러 왔대요",
     effect: "초록빛 광선이 비치고 별이 반짝여요",
     caught: ["지구에서는 줄을 서요!", "외계인도 새치기는 안 돼요!", "우주에는 줄이 없어요?"],
@@ -77,13 +77,15 @@ export function costumeDef(id: string | null | undefined): CostumeDef | null {
   return COSTUMES.find((c) => c.id === id) ?? null;
 }
 
-/** 손님이 나오는 조건(모두 1스테이지). 조건이 맞은 순간 줄 앞쪽 한 사람이 그 손님이 된다 */
+/** 손님이 나오는 조건(모두 1스테이지에서 시작한 한 판 안에서 센다). 조건이 맞은 순간 줄 앞쪽 한 사람이 그 손님이 된다 */
 export const GUEST_RULES = {
-  /** 잠옷: 이만큼 제친 뒤(처음 하는 사람도 만날 수 있게 이르게) */
-  pajamaFrom: 6,
-  /** 산타: 아이돌 굿즈 줄(누구나 지나는 두 번째 줄)에서 Perfect 연속 */
+  /** 잠옷: 이만큼 제친 뒤 */
+  pajamaFrom: 300,
+  /** 산타: 아이돌 굿즈 줄(누구나 지나는 두 번째 줄)에서, 이 판의 Perfect 합계가 이만큼일 때. 연속은 6번마다 질주로 0이 되므로 합계로 센다 */
   santaTheme: "idol",
-  santaStreak: 4,
+  santaPerfects: 100,
+  /** 외계인: 이 판의 무지개 질주가 이 횟수째 끝난 뒤 */
+  alienRainbows: 2,
   /** 내 앞 몇 번째 사람부터 손님으로 바꿀지(안개 너머라 바뀌는 모습이 보이지 않는다) */
   ahead: 13,
   /** 이미 만난 손님이 다시 나올 확률 */
@@ -93,8 +95,7 @@ export const GUEST_RULES = {
 /** 판 결과로 만날 수 있는 손님인지(서버 확인용: 말이 안 되는 손님은 도감에 싣지 않는다) */
 export function guestPlausible(id: CostumeId, r: { count: number; perfects: number; rainbowRushes?: number; startStage?: string }): boolean {
   if ((r.startStage ?? "queue") !== "queue") return false;
-  if (r.count <= GUEST_RULES.pajamaFrom) return false;
-  if (id === "santa") return r.perfects >= GUEST_RULES.santaStreak;
-  if (id === "alien") return (r.rainbowRushes ?? 0) >= 1;
-  return true;
+  if (id === "santa") return r.perfects >= GUEST_RULES.santaPerfects;
+  if (id === "alien") return (r.rainbowRushes ?? 0) >= GUEST_RULES.alienRainbows;
+  return r.count > GUEST_RULES.pajamaFrom;
 }

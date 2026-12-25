@@ -504,10 +504,13 @@ export function buyCharacter(id: string, coins: number) {
 export function costumeFlow() {
   const p = defaultProfile();
   p.coins = 30000;
-  const run = { t: "run", mode: "normal", score: 30, count: 30, rushCount: 0, playTime: 30, linesCleared: 0, perfects: 0, startStage: "queue", stageCounts: [30] } as const;
+  const run = { t: "run", mode: "normal", score: 330, count: 330, rushCount: 0, playTime: 330, linesCleared: 4, perfects: 0, startStage: "queue", stageCounts: [330] } as const;
   const before = applyOp(p, { t: "buy", kind: "costume", item: "pajama" });
   // 산타(Perfect 0번)·외계인(무지개 질주 0번)·없는 손님은 도감에 싣지 않지만 판은 인정한다
-  const r = applyOp(p, { ...run, stageCounts: [30], guests: ["pajama", "santa", "alien", "nobody"] });
+  const few = defaultProfile();
+  // 조건에 하나씩 모자라면 셋 다 싣지 않는다
+  applyOp(few, { ...run, score: 300, count: 300, playTime: 300, linesCleared: 3, perfects: 99, rainbowRushes: 1, stageCounts: [300], guests: ["pajama", "santa", "alien"] });
+  const r = applyOp(p, { ...run, guests: ["pajama", "santa", "alien", "nobody"] });
   const guests = { ...p.guests };
   const coins0 = p.coins;
   const buy = applyOp(p, { t: "buy", kind: "costume", item: "pajama" });
@@ -522,10 +525,10 @@ export function costumeFlow() {
   p.guests.alien = 1;
   const poor = applyOp(p, { t: "buy", kind: "costume", item: "alien" });
   const dirty = normalizeProfile({ ...defaultProfile(), costumes: ["santa", "x"] as never, costume: "alien", guests: { pajama: -1, nobody: 3 } as never });
-  return { before, run: r.ok, guests, buy: buy.ok, worn, spent, again, off: off.ok, bare, steal, on: on.ok, poor, dirty: { costumes: dirty.costumes, costume: dirty.costume, guests: dirty.guests } };
+  return { before, few: few.guests, fewRuns: few.stageBest.queue, run: r.ok, guests, buy: buy.ok, worn, spent, again, off: off.ok, bare, steal, on: on.ok, poor, dirty: { costumes: dirty.costumes, costume: dirty.costume, guests: dirty.guests } };
 }
 
-/** 손님 나오기: 잠옷은 이르게, 줄 배치 난수는 그대로, 제치면 한 번만 알린다 */
+/** 손님 나오기: 잠옷은 300명 뒤에, 줄 배치 난수는 그대로, 제치면 한 번만 알린다 */
 export function guestSim(seed: number, met: boolean) {
   const g = new Game({ seed, guestsMet: met ? ["pajama", "santa", "alien"] : [] });
   const spawns: string[] = [];
@@ -536,7 +539,7 @@ export function guestSim(seed: number, met: boolean) {
   });
   g.start(0.1);
   let t = 0;
-  while (g.count < 60 && g.phase !== "over" && t < 300) {
+  while (g.count < 400 && g.phase !== "over" && t < 600) {
     g.update(1 / 60);
     t += 1 / 60;
     if (g.perkOffer || g.phase === "rush") {
