@@ -1,5 +1,6 @@
 import { loadJSON, saveJSON } from "../platform/sdk";
 import { THEMES } from "../game/themes";
+import { COSTUME_IDS } from "./costumes";
 import { defaultProfile, normalizeProfile, type Profile } from "./model";
 
 /**
@@ -15,13 +16,22 @@ const KEY = "ssokssok.profile.v1";
 
 export let profile: Profile = defaultProfile();
 
+/** 개발 모드 전용: 손님을 만나지 않아도 모든 의상을 입어 볼 수 있게 연다(출시 빌드에서는 빠진다) */
+function devUnlockCostumes() {
+  if (!import.meta.env.DEV) return;
+  profile.costumes = [...COSTUME_IDS];
+  for (const id of COSTUME_IDS) profile.guests[id] ??= 1;
+}
+
 export async function loadProfile() {
   profile = normalizeProfile(await loadJSON(KEY, defaultProfile()));
+  devUnlockCostumes();
 }
 
 /** 서버가 확정한 프로필로 바꾼다(sync.ts) */
 export function replaceProfile(p: Profile) {
   profile = normalizeProfile({ ...defaultProfile(), ...p });
+  devUnlockCostumes();
 }
 
 export function saveProfile(): Promise<void> {
