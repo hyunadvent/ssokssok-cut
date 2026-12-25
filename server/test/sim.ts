@@ -558,7 +558,7 @@ export function guestSim(seed: number, met: boolean) {
  * 1스테이지 되돌리기: 늘 틀린 쪽만 누르거나(wrong) 아무것도 안 누르는(idle: 첫 새치기 한 번 뒤) 사람이 언제 끝나는지.
  * rushed면 질주를 한 번 겪은 뒤, count면 이미 그만큼 제친 뒤의 모습을 본다
  */
-export function rookieCase(kind: "wrong" | "idle", rookie: boolean, rushed = false, count = 0) {
+export function rookieCase(kind: "wrong" | "idle", rookie: boolean, rushed = false, count = 0, secs = 9) {
   const g = new Game({ seed: 5, oops: 2, rookie });
   let oops = 0;
   let nunchi = 0;
@@ -569,7 +569,7 @@ export function rookieCase(kind: "wrong" | "idle", rookie: boolean, rushed = fal
   g.start(0.1);
   g.count = count;
   if (rushed) (g as unknown as { rushedOnce: boolean }).rushedOnce = true;
-  for (let t = 0; t < 9 && g.phase !== "over"; t += 1 / 60) {
+  for (let t = 0; t < secs && g.phase !== "over"; t += 1 / 60) {
     g.update(1 / 60);
     const gap = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
     const j = gap && g.persons.get(gap.slot - 1);

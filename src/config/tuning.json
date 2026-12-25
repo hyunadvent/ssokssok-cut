@@ -198,7 +198,7 @@
       { "at": 100, "coins": 100 }
     ]
   },
-  "$rookie": "1스테이지 되돌리기(튜토리얼이 켜진 판이면 누구나): safeUntil명 전까지는 보는 쪽으로 들어가도 횟수 제한 없이 되돌린다. 눈치 바는 그 판의 첫 질주가 시작되기 전까지(늦어도 nunchiUntil명까지) 가득 차도 비우고 이어 간다. 0이면 끔",
+  "$rookie": "1스테이지 되돌리기(튜토리얼이 켜진 판이면 누구나): safeUntil명 전까지는 보는 쪽으로 들어가도 횟수 제한 없이 되돌린다. 눈치 바는 그 판의 첫 질주가 시작되기 전까지(늦어도 nunchiUntil명까지) 한 판에 한 번만 가득 차도 비우고 이어 간다. 0이면 끔",
   "rookie": { "safeUntil": 100, "nunchiUntil": 60 },
   "$ledger": "새치기 수첩: 서버가 인정한 판마다 제친 인원이 누적(total)되고, steps의 at(누적 인원)에 닿을 때마다 순서대로 보상을 받는다. kind: coins(value코인) / item(애교부리기 value개, 가득 차 못 받는 만큼은 개당 애교부리기 가격 코인) / character(id 캐릭터, 이미 있으면 value코인). 마지막 칸 뒤로는 repeatEvery명마다 repeatCoins코인",
   "ledger": {

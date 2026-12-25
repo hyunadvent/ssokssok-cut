@@ -104,7 +104,7 @@ export type GameEvent =
   /** 초보 도움: 보는 쪽(side)으로 들어가려다 되돌아옴. 판은 이어진다. left: 이 판에 남은 되돌리기 횟수 */
   /** free면 도움 횟수를 쓰지 않았다(1스테이지 되돌리기 구간이거나, 되돌린 직후 멈춘 동안 또 누른 것) */
   | { type: "oops"; side: Side; by: Person; left: number; free: boolean }
-  /** 첫 질주 전: 눈치 바가 가득 찼지만 비우고 이어 간다 */
+  /** 첫 질주 전: 눈치 바가 가득 찼지만 비우고 이어 간다(한 판에 한 번) */
   | { type: "oopsNunchi" }
   /** 새치기 NPC(지구 탈출)가 내 바로 앞에 끼어듦(side: 튀어나온 쪽). hold면 튜토리얼로 멈춰 가르친다 */
   | { type: "cutterIn"; person: Person; side: Side; hold: boolean }
@@ -189,7 +189,7 @@ export interface GameOptions {
   tutorialStages?: StageId[];
   /** 초보 도움: 판 누적 beginner.oopsUntil명 전까지 보는 쪽으로 들어가도 이 횟수만큼은 끝내지 않고 되돌린다(튜토리얼이 켜진 판만, 0이면 끔) */
   oops?: number;
-  /** 1스테이지 되돌리기(튜토리얼이 켜진 판): rookie.safeUntil명까지 횟수 제한 없이 되돌리고, 첫 질주 전에는 눈치 바로도 끝나지 않는다 */
+  /** 1스테이지 되돌리기(튜토리얼이 켜진 판): rookie.safeUntil명까지 횟수 제한 없이 되돌리고, 첫 질주 전에는 눈치 바도 한 번 봐준다 */
   rookie?: boolean;
   /** 이미 만난 특별한 손님(다시 나올 확률이 낮아지고, 만나도 '새 손님' 알림이 없다) */
   guestsMet?: CostumeId[];
@@ -291,6 +291,8 @@ export class Game {
   oopsLeft = 0;
   /** 이번 판에 질주를 한 번이라도 시작했는지(눈치 바를 봐주는 것은 여기서 끝난다) */
   private rushedOnce = false;
+  /** 이번 판에 눈치 바를 이미 한 번 봐줬는지(한 판에 한 번만) */
+  private nunchiPardoned = false;
   /** 첫 새치기 전 경과 시간(마감 판정) */
   idleT = 0;
 
@@ -1017,9 +1019,9 @@ export class Game {
     return this.opts.rookie && this.stage.id === "queue" && this.count < TUNING.rookie.safeUntil;
   }
 
-  /** 눈치 바가 가득 차도 봐주는 구간인지(1스테이지 첫 질주 전) */
+  /** 눈치 바가 가득 차도 봐주는지(1스테이지 첫 질주 전, 한 판에 한 번) */
   private get rookieNunchi(): boolean {
-    return this.opts.rookie && !this.rushedOnce && this.stage.id === "queue" && this.count < TUNING.rookie.nunchiUntil;
+    return this.opts.rookie && !this.rushedOnce && !this.nunchiPardoned && this.stage.id === "queue" && this.count < TUNING.rookie.nunchiUntil;
   }
 
   /** 저승 튜토리얼에서 도깨비 틈을 한 번 지났는지(지나기 전에는 새 틈마다 도깨비 틈을 낸다) */
@@ -1649,7 +1651,8 @@ export class Game {
       if (this.breathT > 0) this.breathT = Math.max(0, this.breathT - dt);
       else this.nunchi += dt / this.nunchiFill;
       if (this.nunchi >= 1 && this.rookieNunchi) {
-        // 첫 질주 전: 바를 비우고 잠깐 쉬게 한 뒤 이어 간다
+        // 첫 질주 전 한 번: 바를 비우고 잠깐 쉬게 한 뒤 이어 간다
+        this.nunchiPardoned = true;
         this.nunchi = 0;
         this.nunchiHoldT = TUNING.beginner.oopsHoldSec;
         this.perfectStreak = 0;

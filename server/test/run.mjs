@@ -714,6 +714,8 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("되돌리기: 100명부터는 들키면 바로 끝난다", w100.reason === "caught" && w100.oops === 0, w100);
   const n = sim.rookieCase("idle", true), n0 = sim.rookieCase("idle", false), n1 = sim.rookieCase("idle", true, true);
   check("눈치 바: 첫 질주 전에는 가득 차도 비우고 이어 간다", n.phase !== "over" && n.nunchi > 0, n);
+  const n2 = sim.rookieCase("idle", true, false, 0, 30);
+  check("눈치 바: 한 판에 한 번만 봐주고 두 번째는 끝난다", n2.reason === "nunchi" && n2.nunchi === 1, n2);
   check("눈치 바: 튜토리얼을 끈 판은 끝난다", n0.reason === "nunchi", n0);
   check("눈치 바: 첫 질주 뒤에는 100명 전이라도 끝난다", n1.reason === "nunchi", n1);
 }

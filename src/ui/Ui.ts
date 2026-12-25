@@ -701,13 +701,16 @@ export class Ui {
 
   /** 잠깐 띄웠다가 ms 뒤에 내린다(그 사이 다른 배너로 바뀌었으면 건드리지 않는다) */
   /** cls: 위치·모양을 바꿀 클래스(예: under-tut = 위로 올라간 안내 카드 밑) */
-  flashBanner(title: string, ms: number, sub = "", cls = "") {
+  /** 돌려주는 함수를 부르면 ms가 되기 전에 바로 내린다 */
+  flashBanner(title: string, ms: number, sub = "", cls = ""): () => void {
     this.showBanner(title, sub);
     if (cls) this.banner?.classList.add(cls);
     const shown = this.banner;
-    setTimeout(() => {
+    const close = () => {
       if (this.banner === shown) this.hideBanner();
-    }, ms);
+    };
+    setTimeout(close, ms);
+    return close;
   }
 
   hideBanner() {

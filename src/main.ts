@@ -112,6 +112,10 @@ const rookieShown = new Set<number>();
 let stageHintShown = false;
 /** 이번 판에 되돌리기 도움을 받아서, 100명을 넘으면 도움이 끝났다고 알려야 하는지 */
 let rookieNote = false;
+/** 틀렸을 때·눈치 바를 봐줄 때 뜨는 안내의 길이(ms). 다시 누르면 그 전에 사라진다 */
+const OOPS_TIP_MS = 1200;
+/** 지금 떠 있는 그 안내를 내린다 */
+let closeOopsTip: (() => void) | null = null;
 
 function newGame() {
   // 원격 설정: 서버에서 받아 둔 새 난이도 값은 판과 판 사이에만 바꾼다
@@ -276,8 +280,12 @@ function onGameEvent(e: GameEvent) {
       const look = e.side === "left" ? "왼쪽" : "오른쪽";
       const go = e.side === "left" ? "오른쪽" : "왼쪽";
       const p = world.project(e.by.slot, 2.0);
-      ui.bubble("어딜 보고 있게요~?", p.x, p.y, 1500);
-      ui.flashBanner(`앗, 이 사람은 ${look}을 봐요!`, Math.round(TUNING.beginner.oopsHoldSec * 1000) + 300, `${go}을 눌러요 · ${game.rookieSafe ? `${TUNING.rookie.safeUntil}명까지는 되돌려 줘요` : e.left > 0 ? `도움 ${e.left}번 남음` : "다음부터는 들켜요"}`);
+      const bubble = ui.bubble("어딜 보고 있게요~?", p.x, p.y, OOPS_TIP_MS);
+      const closeBanner = ui.flashBanner(`앗, 이 사람은 ${look}을 봐요!`, OOPS_TIP_MS, `${go}을 눌러요 · ${game.rookieSafe ? `${TUNING.rookie.safeUntil}명까지는 되돌려 줘요` : e.left > 0 ? `도움 ${e.left}번 남음` : "다음부터는 들켜요"}`);
+      closeOopsTip = () => {
+        closeBanner();
+        bubble.remove();
+      };
       if (game.rookieSafe) rookieNote = true;
       track("oops", { count: game.count, left: e.left, free: e.free });
       break;
@@ -285,7 +293,7 @@ function onGameEvent(e: GameEvent) {
     case "oopsNunchi":
       hapticLong();
       sfx.ignored();
-      ui.flashBanner("눈치 바가 가득 찼어요!", Math.round(TUNING.beginner.oopsHoldSec * 1000) + 300, "다음 틈으로 가요 · 첫 질주까지는 봐줄게요");
+      closeOopsTip = ui.flashBanner("눈치 바가 가득 찼어요!", OOPS_TIP_MS, "이번 한 번만 봐줄게요 · 다음 틈으로 가요");
       track("oops_nunchi", { count: game.count });
       break;
     case "tapIgnored":
@@ -535,6 +543,9 @@ function tap(side: Side) {
   if (screen !== "play" || paused || countT > 0 || rulesOpen || stageWait) return; // 카운트다운·안내·시작 대기 중 입력은 무시
   wakeFrame();
   ui.flashHint(side);
+  // 틀렸다는 안내는 다시 누르는 순간 내린다(또 틀리면 새로 뜬다)
+  closeOopsTip?.();
+  closeOopsTip = null;
   game.tap(side);
 }
 
