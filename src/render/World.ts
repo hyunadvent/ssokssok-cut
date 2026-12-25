@@ -1,3 +1,4 @@
+import { type CostumeId } from "../state/costumes";
 import * as THREE from "three";
 import type { Game, GameEvent, Person, Side, TimeOfDay } from "../game/Game";
 import { isEscapeTheme, isMarsTheme, isUnderworldTheme, type Theme } from "../game/themes";
@@ -1298,6 +1299,17 @@ export class World {
   nudge(side: Side) {
     this.nudgeSide = side;
     this.nudgeT = 0;
+  }
+
+  /** 플레이어가 입은 의상(없으면 null). 캐릭터 위에 겹쳐 입는다 */
+  private playerCostume: CostumeId | null = null;
+  /** 의상을 갈아입힌다. show면 옷장에서 입어 볼 때처럼 의상 효과를 한 번 보여 준다 */
+  setPlayerCostume(id: CostumeId | null, show = false) {
+    if (id !== this.playerCostume) {
+      this.playerCostume = id;
+      if (this.player) this.setPlayerSkin(this.playerSkinId);
+    }
+    if (show) this.cheer();
   }
 
   setPlayerSkin(id: string) {

@@ -1,3 +1,6 @@
+import { type CostumeId } from "../state/costumes";
+import { createWardrobe, guestPop, guestRow, hasNewGuest, type Wardrobe } from "./wardrobe";
+import hangerIcon from "../assets/icons/hanger.svg?raw";
 import chevronLeft from "../assets/icons/chevron-left.svg?raw";
 import chevronRight from "../assets/icons/chevron-right.svg?raw";
 import chevronDown from "../assets/icons/chevron-down.svg?raw";
@@ -112,6 +115,14 @@ export interface TitleOptions {
   onLayout: () => void;
   onItemAd: () => Promise<void>;
   onItemBuy: () => void;
+  /** 옷장(새치기 도감 + 코스프레)을 열고 닫을 때 */
+  onWardrobe: (open: boolean) => void;
+  /** 화면 속 캐릭터에게 입혀 본다(사지 않아도 된다). null이면 기본 옷 */
+  onPreviewCostume: (id: CostumeId | null) => void;
+  /** 의상을 산다(사면 바로 입는다). 샀으면 true */
+  onBuyCostume: (id: CostumeId) => boolean;
+  /** 가진 의상을 입는다. null이면 벗는다 */
+  onWearCostume: (id: CostumeId | null) => void;
 }
 
 /** DOM 오버레이: HUD·안내·타이틀/게임 오버/결과 화면 */
@@ -894,6 +905,7 @@ export class Ui {
   // ───────── 화면 ─────────
 
   closeScreen() {
+    this.wardrobeOpen = this.wardrobeClose = null;
     this.screen?.remove();
     this.screen = null;
   }
@@ -912,6 +924,30 @@ export class Ui {
   /** 타이틀이 열려 있으면 다시 그린다(결제·광고 보상 뒤) */
   refreshTitle() {
     this.titleRender?.();
+  }
+
+  /** 처음 화면이 열려 있을 때 옷장을 연다(결과 화면의 '옷장 보기'). focus면 그 의상을 고른 채로 */
+  openWardrobe(focus?: CostumeId) {
+    this.wardrobeOpen?.(focus);
+  }
+
+  private wardrobeOpen: ((focus?: CostumeId) => void) | null = null;
+  private wardrobeClose: (() => void) | null = null;
+
+  /** 옷장이 열려 있으면 닫고 true(안드로이드 뒤로 가기용) */
+  closeWardrobe(): boolean {
+    if (!this.wardrobeClose) return false;
+    this.wardrobeClose();
+    return true;
+  }
+
+  /** 판 도중 특별한 손님을 제쳐 도감에 처음 실렸다는 알림 */
+  guestFound(id: CostumeId) {
+    this.root.querySelector(".guest-pop")?.remove();
+    const el = guestPop(id);
+    this.root.append(el);
+    setTimeout(() => el.classList.add("out"), 1400);
+    setTimeout(() => el.remove(), 1600);
   }
 
   title(opts: TitleOptions) {
@@ -953,6 +989,8 @@ export class Ui {
             <button class="btn sm coin-btn" data-item-buy></button>
           </div>
           <!-- 시작하기와 해금 버튼은 같은 자리를 나눠 쓴다: 캐릭터를 넘겨도 카드 높이가 그대로다 -->
+          <div class="start-line">
+          <button class="wd-open" type="button" data-wardrobe></button>
           <div class="start-slot">
             <button class="btn" data-start>시작하기</button>
             <div class="btn-row" data-char-lock>
@@ -960,6 +998,7 @@ export class Ui {
               <button class="btn secondary" data-char-iap></button>
             </div>
             <button class="streak-lock" type="button" data-char-streak hidden></button>
+          </div>
           </div>
           <div class="btn-row">
             <button class="btn secondary stage-open" data-stages hidden></button>
@@ -972,6 +1011,8 @@ export class Ui {
     );
     const $ = <T extends HTMLElement = HTMLElement>(q: string) => el.querySelector(q) as T;
     const start = $<HTMLButtonElement>("[data-start]");
+    /** 열려 있는 옷장 카드 */
+    let wardrobe: Wardrobe | null = null;
     const render = () => {
       if (!el.isConnected) return;
       const c = CHARACTERS[ci];
@@ -1060,6 +1101,11 @@ export class Ui {
       const af = $("[data-adfree]");
       af.style.display = adfree && !profile.adFree ? "" : "none";
       af.textContent = adfree ? `전면 광고 없애기 · ${adfree}` : "";
+      const wb = $("[data-wardrobe]");
+      const freshGuest = hasNewGuest();
+      wb.innerHTML = `${hangerIcon}<span>옷장</span>${freshGuest ? '<em class="stage-new">NEW</em>' : ""}`;
+      wb.setAttribute("aria-label", freshGuest ? "옷장 열기, 새로 만난 손님 있음" : "옷장 열기");
+      wardrobe?.render();
       if (owned) opts.onSelect(c.id);
       opts.onPreview(c.id);
       opts.onLayout();
@@ -1075,6 +1121,48 @@ export class Ui {
       ti = (ti + THEMES.length + d) % THEMES.length;
       render();
     };
+    // 옷장: 처음 화면 카드 자리에 옷장 카드를 끼운다(카메라는 첫 번째 .card와 .ret-row를 보고 캐릭터를 맞추므로 앞에 넣는다)
+    const titleCard = $(".title-card");
+    const canWear = (i: number) => i === ci || profile.unlocked.includes(CHARACTERS[i].id);
+    this.wardrobeClose = null;
+    this.wardrobeOpen = (focus) => {
+      if (wardrobe || !el.isConnected) return;
+      this.titleBrowsed = true; // 여는 동안 서버 동기화가 처음 화면을 새로 그려 옷장이 닫히지 않게
+      const topLine = h('<div class="ret-row wd-top" aria-hidden="true"></div>');
+      opts.onWardrobe(true);
+      wardrobe = createWardrobe(
+        {
+          onPreview: opts.onPreviewCostume,
+          onBuy: opts.onBuyCostume,
+          onWear: opts.onWearCostume,
+          onClose: () => this.closeWardrobe(),
+          canStep: () => CHARACTERS.filter((_, i) => canWear(i)).length > 1,
+          onStep: (d) => {
+            let i = ci;
+            do i = (i + CHARACTERS.length + d) % CHARACTERS.length;
+            while (!canWear(i));
+            ci = i;
+            render();
+          },
+        },
+        focus,
+      );
+      el.classList.add("wd-on");
+      el.prepend(topLine);
+      titleCard.before(wardrobe.el);
+      this.wardrobeClose = () => {
+        this.wardrobeClose = null;
+        wardrobe?.el.remove();
+        wardrobe = null;
+        topLine.remove();
+        el.classList.remove("wd-on");
+        opts.onWardrobe(false);
+        render();
+        $("[data-wardrobe]").focus({ preventScroll: true });
+      };
+      opts.onLayout();
+    };
+    $("[data-wardrobe]").addEventListener("click", () => this.openWardrobe());
     $("[data-prev]").addEventListener("click", step(-1));
     $("[data-next]").addEventListener("click", step(1));
     $("[data-tprev]").addEventListener("click", tstep(-1));
@@ -1340,6 +1428,10 @@ ${view === "goals" ? `
     perfects: number;
     title: string;
     nextTitle: string;
+    /** 이번 판에 도감에 처음 실린 손님(없으면 빈 목록) */
+    newGuests: CostumeId[];
+    /** 처음 화면으로 가서 그 의상을 고른 채 옷장을 연다 */
+    onWardrobe: (id: CostumeId) => void;
     onRetry: () => void;
     onShare: () => void;
     onRank: () => void;
@@ -1382,6 +1474,7 @@ ${view === "goals" ? `
       </div>`),
     );
     el.querySelector("[data-theme]")!.textContent = opts.themeName;
+    if (opts.newGuests.length) el.querySelector(".stats")!.before(guestRow(opts.newGuests, opts.onWardrobe));
     el.querySelector("[data-title]")!.textContent = opts.title;
     el.querySelector("[data-next]")!.textContent = opts.nextTitle;
     el.querySelector("[data-score]")!.textContent = `${fmt(opts.score)}점`;

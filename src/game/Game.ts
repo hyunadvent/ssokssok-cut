@@ -2,6 +2,7 @@ import { TUNING, diff, nunchiFillSec, comboMultiplier, gapLifeSec, stageDiffCoun
 import { Rng } from "./rng";
 import { THEMES, PERSONAS, GHOST_LINES, SLIDE_LINES, CUTTER_LINES, themeById, type Theme } from "./themes";
 import { type StageDef, type StageId, stageDef, nextStage } from "./stages";
+import { GUEST_RULES, type CostumeId } from "../state/costumes";
 import { type PerkId, perkLevel, perfectRushNeed, perkMax, phoenixRushes, rollPerkOffer, rushAllowance } from "./perks";
 
 /**
@@ -61,6 +62,8 @@ export interface Person {
   dokkaebi: boolean;
   /** 새치기 NPC(지구 탈출): 내 바로 앞에 끼어든 사람과 그가 튀어나온 쪽. 가운데 버튼으로 그쪽으로 날린다 */
   cutter: Side | null;
+  /** 특별한 손님(새치기 도감). 그 의상을 입고 서 있고, 제치면 도감에 실린다 */
+  guest: CostumeId | null;
   look: Look;
   persona: string;
   waitedMin: number;
@@ -87,6 +90,10 @@ export type RushKind = "golden" | "combo" | "rainbow" | "perfect" | "phoenix";
 export type GameEvent =
   | { type: "start" }
   | { type: "gapSpawn"; gap: Gap }
+  /** 줄 앞쪽(안개 너머) 한 사람이 특별한 손님이 됨. 이미 그려 둔 사람이면 그 모습으로 다시 그린다 */
+  | { type: "guestSpawn"; person: Person; guest: CostumeId }
+  /** 특별한 손님을 제침(한 판에 손님마다 한 번). first면 도감에 처음 실린다 */
+  | { type: "guestMet"; person: Person; guest: CostumeId; first: boolean }
   | { type: "gapFill"; gapId: number; filler: Person | null }
   /** nearMiss: 아슬아슬 판정(판정자가 고개 돌리는 중이었거나 눈치 바가 거의 찬 채로 성공) */
   /** slide: 저승 가운데 슬라이딩으로 지나감(side는 의미 없음) */
@@ -179,6 +186,10 @@ export interface GameOptions {
   tutorialStages?: StageId[];
   /** 초보 도움: 판 누적 beginner.oopsUntil명 전까지 보는 쪽으로 들어가도 이 횟수만큼은 끝내지 않고 되돌린다(튜토리얼이 켜진 판만, 0이면 끔) */
   oops?: number;
+  /** 이미 만난 특별한 손님(다시 나올 확률이 낮아지고, 만나도 '새 손님' 알림이 없다) */
+  guestsMet?: CostumeId[];
+  /** 입은 의상에 맞춘 대사(없으면 줄 테마 대사) */
+  costumeLines?: { caught: string[]; nunchi: string[] } | null;
 }
 
 const LINE_AHEAD = 22; // 플레이어 앞으로 생성해 두는 인원(화면엔 10~12명 + 안개 너머)
@@ -309,6 +320,11 @@ export class Game {
   private perkQueued = 0;
   /** 특전 2장을 뽑는 난수(줄 배치와 따로 둬서, 같은 시드면 고른 대로 같은 특전이 나온다) */
   private perkRng: Rng;
+  /** 특별한 손님을 정하는 난수(줄 배치 난수 순서를 바꾸지 않는다) */
+  private guestRng: Rng;
+  /** 이번 판에 나온 손님과 제친 손님 */
+  private guestSeen: CostumeId[] = [];
+  guests: CostumeId[] = [];
 
   /** 스킬 게이지: 마지막으로 스킬을 쓰거나 놓친 뒤 틈으로 이동한 횟수 */
   skillCharge = 0;
@@ -351,6 +367,8 @@ export class Game {
       stage: opts.stage ?? "queue",
       tutorialStages: opts.tutorialStages ?? [],
       oops: Math.max(0, Math.floor(opts.oops ?? 0)),
+      guestsMet: opts.guestsMet ?? [],
+      costumeLines: opts.costumeLines ?? null,
     };
     this.oopsLeft = this.opts.oops;
     this.stage = stageDef(this.opts.stage);
@@ -361,6 +379,7 @@ export class Game {
     if (this.opts.phonePardon) this.pardons.push("phone");
     this.rng = new Rng(this.opts.seed);
     this.perkRng = new Rng((this.opts.seed ^ 0x5bd1e995) >>> 0);
+    this.guestRng = new Rng((this.opts.seed ^ 0x2545f491) >>> 0);
     this.buildLine();
   }
 
@@ -485,10 +504,42 @@ export class Game {
       ghost: false,
       dokkaebi: dk,
       cutter: null,
+      guest: null,
       look,
       persona: r.pick(PERSONAS),
       waitedMin: r.pick([10, 20, 30, 40, 60, 90, 120]),
     };
+  }
+
+  // ───────────────────────── 특별한 손님(새치기 도감) ─────────────────────────
+
+  /** 사람을 제칠 때마다: 손님을 제쳤으면 알리고, 조건이 맞으면 다음 손님을 줄 앞쪽에 세운다 */
+  private updateGuests(passed: Person[]) {
+    for (const per of passed) {
+      const g = per.guest;
+      if (!g || this.guests.includes(g)) continue;
+      this.guests.push(g);
+      this.emit({ type: "guestMet", person: per, guest: g, first: !this.opts.guestsMet.includes(g) });
+    }
+    if (this.stage.id !== "queue" || this.startStage !== "queue") return;
+    if (this.count >= GUEST_RULES.pajamaFrom) this.spawnGuest("pajama");
+    if (this.theme.id === GUEST_RULES.santaTheme && this.perfectStreak >= GUEST_RULES.santaStreak) this.spawnGuest("santa");
+  }
+
+  /** 손님마다 한 판에 한 번. 이미 만난 손님은 가끔만 다시 나온다 */
+  private spawnGuest(guest: CostumeId) {
+    if (this.guestSeen.includes(guest)) return;
+    const from = this.playerSlot + GUEST_RULES.ahead;
+    let per: Person | undefined;
+    for (let s = from; s <= this.playerSlot + LINE_AHEAD && !per; s++) {
+      const q = this.persons.get(s);
+      if (q && !q.phone && !q.dokkaebi && !q.ghost && !q.cutter && !q.guest) per = q;
+    }
+    if (!per) return; // 세울 사람이 없으면 다음에 다시
+    this.guestSeen.push(guest);
+    if (this.opts.guestsMet.includes(guest) && !this.guestRng.chance(GUEST_RULES.againChance)) return;
+    per.guest = guest;
+    this.emit({ type: "guestSpawn", person: per, guest });
   }
 
   /** 시선이 바뀌기까지 간격. 저승 안개 특전만큼 길다(난수는 더 뽑지 않는다) */
@@ -821,6 +872,7 @@ export class Game {
     this.moveT = TUNING.moveSec;
     this.fillAhead();
     this.emit({ type: "skillShove", passed, fromSlot: p, toSlot: target.slot, gained, perfect, mult: this.mult });
+    this.updateGuests(passed);
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
     if (target.golden) this.startRush();
     else if (perfect) this.perfectRushCheck();
@@ -870,6 +922,7 @@ export class Game {
     this.moveT = TUNING.moveSec;
     this.fillAhead();
     this.emit({ type: "skillShove", passed, fromSlot: p, toSlot: q, gained, boss: true, perfect: true, mult: this.mult });
+    this.updateGuests(passed);
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme();
     if (golden) this.startRush();
     else this.perfectRushCheck();
@@ -934,7 +987,7 @@ export class Game {
       // 면죄부: 틈으로 들어갔다가 들켰지만 애교로 넘어간다(아래에서 새치기는 그대로 성공 처리)
       pardon = this.usePardon(judge);
       if (!pardon) {
-        this.gameOver(ghost ? "ghost" : "caught", judge, this.rng.pick(ghost ? GHOST_LINES : this.theme.protests));
+        this.gameOver(ghost ? "ghost" : "caught", judge, this.rng.pick(ghost ? GHOST_LINES : (this.opts.costumeLines?.caught ?? this.theme.protests)));
         if (!ghost) this.overSide = side;
         this.emit({ type: "caught", side, by: judge, line: this.overLine, how: ghost ? "ghost" : "side" });
         return;
@@ -1024,6 +1077,7 @@ export class Game {
     this.moveT = TUNING.moveSec;
     this.fillAhead();
     this.emit({ type: "cut", side, passed, fromSlot, toSlot: target.slot, perfect, mult: this.mult, gained, golden: target.golden, nearMiss, slide });
+    this.updateGuests(passed);
     this.advanceSkill(side);
     // 소매치기가 기다리던 쪽으로 들어가면 코인을 빼앗긴다(새치기는 그대로 성공, 판은 계속된다)
     if (!slide && target.thief && target.thief === side) {
@@ -1135,6 +1189,7 @@ export class Game {
     this.score += this.rushPoints * this.opts.scoreMult;
     this.fillAhead();
     this.emit({ type: "rushBlast", person: per, side, fromSlot: p, toSlot: q });
+    this.updateGuests([per]);
     if (this.lineCount >= TUNING.arrivalCount) this.changeTheme(); // 질주는 끊지 않고 이어 간다
     this.checkStageClear();
   }
@@ -1471,6 +1526,8 @@ export class Game {
         this.perfectStreak = 0;
         this.mult = comboMultiplier(0);
         this.emit({ type: "rushEnd" });
+        // 무지개 질주가 끝나면 외계인이 내려온다
+        if (this.rushKind === "rainbow" && this.stage.id === "queue" && this.startStage === "queue") this.spawnGuest("alien");
       }
       return;
     }
@@ -1573,7 +1630,7 @@ export class Game {
         this.emit({ type: "nunchiSaved" });
       } else if (this.nunchi >= 1) {
         this.nunchi = 1;
-        this.gameOver("nunchi", this.persons.get(this.playerSlot - 1) ?? null, "왜 새치기해요?");
+        this.gameOver("nunchi", this.persons.get(this.playerSlot - 1) ?? null, this.opts.costumeLines ? this.guestRng.pick(this.opts.costumeLines.nunchi) : "왜 새치기해요?");
         this.emit({ type: "nunchiOver", line: this.overLine });
       }
     }

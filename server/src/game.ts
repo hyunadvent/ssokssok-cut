@@ -136,6 +136,10 @@ export function sanitizeSnapshot(raw: unknown): Profile {
   }
   p.dailyPromoDone = s.dailyPromoDone === true;
   p.seenRules = s.seenRules === true;
+  // 코스프레·도감: 능력이 없는 겉모습이라 기기 값을 받는다(아는 id만 남기는 일은 normalizeProfile이 한다)
+  p.costumes = strList(s.costumes) as Profile["costumes"];
+  p.costume = (typeof s.costume === "string" ? s.costume : "") as Profile["costume"];
+  p.guests = (s.guests && typeof s.guests === "object" ? s.guests : {}) as Profile["guests"];
   return normalizeProfile(p);
 }
 

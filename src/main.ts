@@ -15,6 +15,7 @@ import { nextTitle, titleBonusPct, titleFor } from "./state/titles";
 import { STAGES, stageDef, type StageDef, type StageId } from "./game/stages";
 import { KING_ID, ledgerStep, rookieGoal, runCoins, type LedgerStep } from "./state/model";
 import { syncClock, todayKst } from "./state/day";
+import { COSTUME_IDS, costumeDef, type CostumeId } from "./state/costumes";
 import { ALL_CLEAR, goalDone, goalsFor, goalTarget, goalText, goalProgress } from "./state/retention";
 import { bgm, isMuted, setAudioPaused, setMuted, sfx, unlockAudio } from "./platform/audio";
 import { isTutorialOff, setTutorialOff } from "./state/tutorial";
@@ -94,6 +95,15 @@ const mode = "normal";
 
 /** 이번 판을 시작한 캐릭터(판 도중 선택이 바뀌어도 결과는 이 캐릭터로 보낸다) */
 let runCharacter = profile.selected;
+/** 이번 판을 시작할 때 입은 의상(대사·반응) */
+let runCostume = costumeDef(profile.costume);
+/** 이번 판에 처음 만난 손님(결과 화면) */
+let newGuests: CostumeId[] = [];
+/** 옷장이 열려 있는지(입어 보는 동안 서버 동기화가 옷을 바꾸지 않게) */
+let wardrobeOpen = false;
+/** 의상 반응 말풍선: 다음에 말할 때까지 남은 인원과 마지막 대사 */
+let chatterAt = 0;
+let chatterLast = "";
 /** 이번 판 소매치기에게 빼앗긴 코인(결과 화면에 빼서 보여 준다) */
 let runStolen = 0;
 /** 이번 판에 이미 축하한 초보 목표 칸 */
@@ -105,6 +115,9 @@ function newGame() {
   // 원격 설정: 서버에서 받아 둔 새 난이도 값은 판과 판 사이에만 바꾼다
   applyPendingTuning();
   runCharacter = profile.selected;
+  runCostume = costumeDef(profile.costume);
+  newGuests = [];
+  chatterAt = 5;
   runStolen = 0;
   rookieShown.clear();
   settled = null;
@@ -115,7 +128,8 @@ function newGame() {
   const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0, tutorialStages: (["underworld", "escape", "mars"] as const).filter((st) => !isTutorialOff(st)) };
   // 초보 도움(틀린 쪽 되돌리기)은 시작 스테이지 튜토리얼이 켜져 있을 때만
   const oops = isTutorialOff(profile.selectedStage) ? 0 : TUNING.beginner.oopsPerRun;
-  game = new Game({ ...base, themeOrder: themeOrder(), stage: profile.selectedStage, oops });
+  game = new Game({ ...base, themeOrder: themeOrder(), stage: profile.selectedStage, oops, guestsMet: COSTUME_IDS.filter((id) => !!profile.guests[id]), costumeLines: runCostume });
+  world.setPlayerCostume(runCostume?.id ?? null);
   world.setPlayerSkin(profile.selected);
   world.attach(game);
   game.on(onGameEvent);
@@ -194,6 +208,16 @@ function checkGoals() {
 /** 이번 판 새치기 횟수(튜토리얼 안내 단계 표시용) */
 let tutCuts = 0;
 
+/** 의상을 입고 지나가면 방금 제친 사람이 가끔 한마디 한다. 플레이어 발밑 쪽에 띄워 앞줄을 가리지 않는다 */
+function costumeChatter() {
+  if (!runCostume || game.count < chatterAt || game.phase !== "playing" || game.perkOffer) return;
+  chatterAt = game.count + 12 + Math.floor(Math.random() * 10);
+  const lines = runCostume.chatter.filter((l) => l !== chatterLast);
+  chatterLast = lines[Math.floor(Math.random() * lines.length)];
+  const rest = world.restScreen(0);
+  ui.bubble(chatterLast, rest.x, Math.min(0.9, rest.y + 0.06), 1300);
+}
+
 function onGameEvent(e: GameEvent) {
   const ps = world.playerScreen();
   switch (e.type) {
@@ -227,8 +251,19 @@ function onGameEvent(e: GameEvent) {
         sfx.milestone();
       }
       checkGoals();
+      costumeChatter();
       break;
     }
+    case "guestMet":
+      // 새치기 도감: 처음 만난 손님만 알린다(기록은 판이 끝날 때 판 결과와 함께 반영된다)
+      if (e.first) {
+        newGuests.push(e.guest);
+        sfx.milestone();
+        haptic("success");
+        ui.guestFound(e.guest);
+      }
+      track("guest_met", { guest: e.guest, first: e.first, count: game.count });
+      break;
     case "oops": {
       // 초보 도움: 보는 쪽으로 가려다 헛걸음으로 되돌아오고, 그 사람이 보는 쪽과 눌러야 할 쪽을 알려 준다
       hapticLong();
@@ -366,7 +401,8 @@ function onGameEvent(e: GameEvent) {
       sfx.aegyo();
       const ms = Math.round(e.duration * 1000) + 300;
       // 새치기당한 사람은 이미 제쳐져 플레이어 바로 뒤(화면 아래 끝)에 있다. 말풍선은 플레이어 발밑 쪽에 띄운다
-      const line = PARDON_LINES[Math.floor(Math.random() * PARDON_LINES.length)];
+      const lines = runCostume?.pardon ?? PARDON_LINES;
+      const line = lines[Math.floor(Math.random() * lines.length)];
       const rest = world.restScreen(0);
       ui.bubble(line, rest.x, Math.min(0.9, rest.y + 0.06), ms);
       if (e.kind === "panda") {
@@ -798,6 +834,7 @@ function frameShowcase() {
 
 function showTitle() {
   screen = "title";
+  wardrobeOpen = false;
   bgm.playTitle();
   newGame();
   world.showcase("title");
@@ -877,6 +914,27 @@ function showTitle() {
         track("item_ad", { items: profile.phoneItems });
       }
       ui.refreshTitle();
+    },
+    onWardrobe: (open) => {
+      wardrobeOpen = open;
+      if (open) track("wardrobe_open", { met: COSTUME_IDS.filter((id) => !!profile.guests[id]).length, owned: profile.costumes.length });
+      else world.setPlayerCostume(profile.costume || null); // 입어 보기만 한 옷은 벗긴다
+    },
+    onPreviewCostume: (id) => world.setPlayerCostume(id, true),
+    onBuyCostume: (id) => {
+      if (!act({ t: "buy", kind: "costume", item: id }).ok) return false;
+      runCostume = costumeDef(profile.costume);
+      world.setPlayerCostume(id, true);
+      haptic("success");
+      track("costume_buy", { id });
+      return true;
+    },
+    onWearCostume: (id) => {
+      if (profile.costume === (id ?? "")) return;
+      if (!act({ t: "select", costume: id ?? "" }).ok) return;
+      runCostume = costumeDef(profile.costume);
+      world.setPlayerCostume(id, true);
+      track("costume_wear", { id: id ?? "none" });
     },
     onItemBuy: () => {
       if (profile.phoneItems >= PHONE_ITEM_MAX || profile.coins < PHONE_ITEM_PRICE) return;
@@ -1106,6 +1164,7 @@ function settleRun(): Settled {
     startStage: game.startStage,
     stageCounts: game.allStageCounts,
     day: todayKst(),
+    guests: [...game.guests],
   });
   const coins = run.ok ? run.coins : 0;
   const rewards = run.ok ? claimRetention() : [];
@@ -1216,6 +1275,11 @@ async function showResult() {
     perfects: game.perfects,
     title: ttl,
     nextTitle: s.nextTitle,
+    newGuests: newGuests.filter((id) => !!profile.guests[id]),
+    onWardrobe: (id) => {
+      showTitle();
+      ui.openWardrobe(id);
+    },
     onRetry: async () => {
       track("retry_click", { from: "result", count: game.count, gapToBest: Math.max(0, s.prevBestCount - game.count) });
       if (!profile.adFree && profile.runs % INTERSTITIAL_EVERY === 0 && isAdReady(AD_IDS.interstitial)) {
@@ -1661,6 +1725,7 @@ onSynced((picked) => {
   if (screen !== "title") return;
   // 다른 기기에서 고른 캐릭터·줄이 내려왔으면 타이틀을 새로 그린다(넘기기 위치가 예전 선택을 다시 저장하지 않게).
   // 이미 캐릭터를 넘겨 보고 있으면 보던 캐릭터를 그대로 둔다
+  if (!wardrobeOpen) world.setPlayerCostume(profile.costume || null);
   if (picked && !ui.titleBrowsed) showTitle();
   else ui.refreshTitle();
 });

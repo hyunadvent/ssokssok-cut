@@ -3,6 +3,7 @@ import { THEMES } from "../game/themes";
 import { TUNING } from "../config/tuning";
 import { RETIRED_PERKS, validPerks, phoenixRushes, rushAllowance } from "../game/perks";
 import { COMMANDO_ID, PHOENIX_ID } from "./abilities";
+import { COSTUME_IDS, costumeDef, guestPlausible, type CostumeId } from "./costumes";
 import { STAGES, type StageId, isStageId, stageDef, nextStage } from "../game/stages";
 import {
   ALL_CLEAR,
@@ -65,6 +66,12 @@ export interface Profile {
   ledger: { total: number; claimed: number };
   /** 초보 목표(beginner.goals) 받은 칸 수. 한 판 최고 기록이 칸의 at명에 닿으면 순서대로 받는다 */
   rookie: number;
+  /** 새치기 도감: 만난(제친) 특별한 손님과 만난 판 수 */
+  guests: Partial<Record<CostumeId, number>>;
+  /** 산 코스프레 의상 */
+  costumes: CostumeId[];
+  /** 지금 입은 의상(없으면 ""). 캐릭터를 바꿔도 그대로 입는다 */
+  costume: CostumeId | "";
 }
 
 export interface CharacterDef {
@@ -156,6 +163,9 @@ export function defaultProfile(): Profile {
     streak: emptyStreak(),
     ledger: { total: 0, claimed: 0 },
     rookie: 0,
+    guests: {},
+    costumes: [],
+    costume: "",
   };
 }
 
@@ -185,6 +195,18 @@ export function normalizeProfile(p: Profile): Profile {
   const lg = (p.ledger ?? {}) as Partial<Profile["ledger"]>;
   p.ledger = { total: isInt(lg.total) ? lg.total : 0, claimed: isInt(lg.claimed) ? lg.claimed : 0 };
   p.rookie = isInt(p.rookie) ? p.rookie : 0;
+  // 코스프레: 아는 의상만. 가진 의상의 손님은 만난 것으로 본다
+  const own = Array.isArray(p.costumes) ? p.costumes : [];
+  p.costumes = COSTUME_IDS.filter((id) => own.includes(id));
+  const met = (p.guests && typeof p.guests === "object" ? p.guests : {}) as Record<string, unknown>;
+  const guests: Profile["guests"] = {};
+  for (const id of COSTUME_IDS) {
+    const v = met[id];
+    if (isInt(v, 1)) guests[id] = v;
+    else if (p.costumes.includes(id)) guests[id] = 1;
+  }
+  p.guests = guests;
+  if (!p.costume || !p.costumes.includes(p.costume)) p.costume = "";
   return p;
 }
 
@@ -213,6 +235,8 @@ export interface RunStats {
   stageCounts?: number[];
   /** 이 판을 끝낸 날(한국 날짜, 오늘의 목표용). 서버는 자기 날짜로 다시 정한다(없으면 목표에 넣지 않는다: 예전 클라이언트는 서버가 채운다) */
   day?: string;
+  /** 이번 판에 제친 특별한 손님(도감). 판 기록으로 만날 수 없는 손님은 무시한다(판은 그대로 인정) */
+  guests?: string[];
 }
 
 /** 판 결과의 스테이지 경로: 시작 스테이지부터 stageCounts 길이만큼 */
@@ -224,8 +248,8 @@ function runStages(r: RunStats): StageId[] {
 
 export type Op =
   | ({ t: "run" } & RunStats)
-  | { t: "buy"; kind: "character" | "theme" | "item"; item?: string }
-  | { t: "select"; character?: string; theme?: string; stage?: string }
+  | { t: "buy"; kind: "character" | "theme" | "item" | "costume"; item?: string }
+  | { t: "select"; character?: string; theme?: string; stage?: string; /** 입을 의상 id. ""면 벗는다 */ costume?: string }
   | { t: "seenRules" }
   | { t: "itemUse" }
   | { t: "itemAd" }
@@ -385,6 +409,8 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
       p.bestCount = Math.max(p.bestCount, op.count);
       // 새치기 수첩: 인정한 판의 인원만 쌓는다(칸 보상은 ledgerClaim으로 따로 받는다)
       p.ledger.total += op.count;
+      // 새치기 도감: 이번 판에 제친 손님
+      if (Array.isArray(op.guests)) for (const id of COSTUME_IDS) if (op.guests.includes(id) && guestPlausible(id, op)) p.guests[id] = (p.guests[id] ?? 0) + 1;
       // 스테이지별 최고 인원, 클리어한 스테이지의 다음 세계 해금
       const sc = op.stageCounts ?? [op.count];
       runStages(op).forEach((id, i) => {
@@ -431,6 +457,17 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
         p.phoneItems += 1;
         return { ok: true, coins: -PHONE_ITEM_PRICE };
       }
+      if (op.kind === "costume") {
+        const c = costumeDef(op.item);
+        if (!c) return { ok: false, reason: "unknown_item" };
+        if (p.costumes.includes(c.id)) return { ok: false, reason: "owned" };
+        if (!p.guests[c.id]) return { ok: false, reason: "guest_not_met" };
+        if (p.coins < c.price) return { ok: false, reason: "not_enough_coins" };
+        p.coins -= c.price;
+        p.costumes.push(c.id);
+        p.costume = c.id;
+        return { ok: true, coins: -c.price };
+      }
       return { ok: false, reason: "bad_kind" };
     }
     case "select": {
@@ -445,6 +482,11 @@ export function applyOp(p: Profile, op: Op): ApplyResult {
       if (op.stage !== undefined) {
         if (!isStageId(op.stage) || !p.unlockedStages.includes(op.stage)) return { ok: false, reason: "not_owned" };
         p.selectedStage = op.stage;
+      }
+      if (op.costume !== undefined) {
+        const c = costumeDef(op.costume);
+        if (op.costume !== "" && (!c || !p.costumes.includes(c.id))) return { ok: false, reason: "not_owned" };
+        p.costume = c ? c.id : "";
       }
       return { ok: true, coins: 0 };
     }

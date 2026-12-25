@@ -280,7 +280,7 @@ async function showUser(id: number, data?: Json) {
 
 function ledgerName(r: string) {
   return (
-    { run: "판 보상", buy_character: "캐릭터 해금", buy_theme: "테마 해금", buy_item: "아이템 구매", viral: "공유 보상", runDouble: "광고 코인 2배", migrate: "기기 데이터 이전", admin: "관리자" } as Record<string, string>
+    { run: "판 보상", buy_character: "캐릭터 해금", buy_theme: "테마 해금", buy_costume: "코스프레 구매", buy_item: "아이템 구매", viral: "공유 보상", runDouble: "광고 코인 2배", migrate: "기기 데이터 이전", admin: "관리자" } as Record<string, string>
   )[r] ?? r;
 }
 

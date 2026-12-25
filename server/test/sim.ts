@@ -3,7 +3,7 @@
 import { TUNING } from "../../src/config/tuning";
 import { Game, type Side } from "../../src/game/Game";
 import { abilityOptions } from "../../src/state/abilities";
-import { checkRun, applyOp, defaultProfile, type RunStats } from "../../src/state/model";
+import { checkRun, applyOp, defaultProfile, normalizeProfile, type RunStats } from "../../src/state/model";
 import { STAGES, type StageId } from "../../src/game/stages";
 
 export interface SimResult {
@@ -496,4 +496,57 @@ export function buyCharacter(id: string, coins: number) {
   p.coins = coins;
   const r = applyOp(p, { t: "buy", kind: "character", item: id });
   return { ok: r.ok && p.unlocked.includes(id), coins: p.coins };
+}
+
+// ───────── 새치기 도감·코스프레 ─────────
+
+/** 도감·의상 규칙: 만나기 전에는 못 사고, 만난 뒤 코인으로 사서 입고 벗는다 */
+export function costumeFlow() {
+  const p = defaultProfile();
+  p.coins = 30000;
+  const run = { t: "run", mode: "normal", score: 30, count: 30, rushCount: 0, playTime: 30, linesCleared: 0, perfects: 0, startStage: "queue", stageCounts: [30] } as const;
+  const before = applyOp(p, { t: "buy", kind: "costume", item: "pajama" });
+  // 산타(Perfect 0번)·외계인(무지개 질주 0번)·없는 손님은 도감에 싣지 않지만 판은 인정한다
+  const r = applyOp(p, { ...run, stageCounts: [30], guests: ["pajama", "santa", "alien", "nobody"] });
+  const guests = { ...p.guests };
+  const coins0 = p.coins;
+  const buy = applyOp(p, { t: "buy", kind: "costume", item: "pajama" });
+  const worn = p.costume;
+  const spent = coins0 - p.coins;
+  const again = applyOp(p, { t: "buy", kind: "costume", item: "pajama" });
+  const off = applyOp(p, { t: "select", costume: "" });
+  const bare = p.costume;
+  const steal = applyOp(p, { t: "select", costume: "alien" });
+  const on = applyOp(p, { t: "select", costume: "pajama" });
+  p.coins = 100;
+  p.guests.alien = 1;
+  const poor = applyOp(p, { t: "buy", kind: "costume", item: "alien" });
+  const dirty = normalizeProfile({ ...defaultProfile(), costumes: ["santa", "x"] as never, costume: "alien", guests: { pajama: -1, nobody: 3 } as never });
+  return { before, run: r.ok, guests, buy: buy.ok, worn, spent, again, off: off.ok, bare, steal, on: on.ok, poor, dirty: { costumes: dirty.costumes, costume: dirty.costume, guests: dirty.guests } };
+}
+
+/** 손님 나오기: 잠옷은 이르게, 줄 배치 난수는 그대로, 제치면 한 번만 알린다 */
+export function guestSim(seed: number, met: boolean) {
+  const g = new Game({ seed, guestsMet: met ? ["pajama", "santa", "alien"] : [] });
+  const spawns: string[] = [];
+  const found: { guest: string; first: boolean; count: number }[] = [];
+  g.on((e) => {
+    if (e.type === "guestSpawn") spawns.push(e.guest);
+    if (e.type === "guestMet") found.push({ guest: e.guest, first: e.first, count: g.count });
+  });
+  g.start(0.1);
+  let t = 0;
+  while (g.count < 60 && g.phase !== "over" && t < 300) {
+    g.update(1 / 60);
+    t += 1 / 60;
+    if (g.perkOffer || g.phase === "rush") {
+      g.tap("left");
+      continue;
+    }
+    const gap = g.gaps.filter((x) => x.slot > g.playerSlot).sort((a, b) => a.slot - b.slot)[0];
+    if (!gap) continue;
+    const j = g.persons.get(gap.slot - 1);
+    if (j && !j.nextGaze) g.tap(j.gaze === "left" ? "right" : "left");
+  }
+  return { spawns, found, count: g.count, guests: g.guests, looks: [...g.persons.values()].map((x) => `${x.slot}:${x.look.hair}${x.look.topColor}`).join() };
 }

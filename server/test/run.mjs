@@ -703,6 +703,31 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("플레이: 앱 origin(https://localhost) 사전 요청 허용", r.status === 204 && r.headers.get("access-control-allow-origin") === "https://localhost", r.status);
 }
 
+// ── 새치기 도감·코스프레 ──
+{
+  const c = sim.costumeFlow();
+  check("도감: 만나기 전에는 의상을 못 산다", c.before.ok === false && c.before.reason === "guest_not_met", c.before);
+  check("도감: 말이 되는 손님만 싣고 판은 인정", c.run === true && JSON.stringify(c.guests) === '{"pajama":1}', c.guests);
+  check("코스프레: 사면 값을 내고 바로 입는다", c.buy === true && c.worn === "pajama" && c.spent === 10000, c);
+  check("코스프레: 두 번 사기 거부", c.again.reason === "owned", c.again);
+  check("코스프레: 벗고 다시 입기", c.off === true && c.bare === "" && c.on === true, c);
+  check("코스프레: 안 산 의상은 못 입는다", c.steal.reason === "not_owned", c.steal);
+  check("코스프레: 코인 부족", c.poor.reason === "not_enough_coins", c.poor);
+  check("코스프레: 깨진 값 정리", JSON.stringify(c.dirty) === '{"costumes":["santa"],"costume":"","guests":{"santa":1}}', c.dirty);
+  const gs = [1, 2, 3, 4, 5, 6].map((s) => sim.guestSim(s, false)).filter((x) => x.count >= 40);
+  check("손님: 40명 안에 잠옷 손님을 만난다", gs.length > 0 && gs.every((x) => x.found.some((f) => f.guest === "pajama" && f.first && f.count > 10)), gs.map((x) => [x.count, x.spawns, x.found]));
+  check("손님: 한 판에 손님마다 한 번", gs.every((x) => new Set(x.guests).size === x.guests.length && x.found.length === x.guests.length));
+  const a = sim.guestSim(3, false), b = sim.guestSim(3, true);
+  check("손님: 줄 배치 난수를 바꾸지 않는다", a.count === b.count && a.looks === b.looks, [a.count, b.count]);
+  check("손님: 이미 만난 손님은 새 손님이 아니다", [1, 2, 3, 4, 5, 6, 7, 8].map((s) => sim.guestSim(s, true)).every((x) => x.found.every((f) => !f.first)));
+
+  r = await call("POST", "/v1/auth", { body: { code: "test:costume:1" } });
+  const cos = r.json.token;
+  await call("POST", "/v1/migrate", { token: cos, body: { snapshot: { coins: 12000 } } });
+  r = await call("POST", "/v1/sync", { token: cos, body: { ops: [op({ t: "buy", kind: "costume", item: "pajama" }), op({ t: "run", mode: "normal", score: 30, count: 30, rushCount: 0, playTime: 30, linesCleared: 0, perfects: 0, guests: ["pajama", "alien"] }), op({ t: "buy", kind: "costume", item: "pajama" })] } });
+  check("서버: 손님을 만난 뒤에만 의상 구매", r.json.results[0].reason === "guest_not_met" && r.json.results[2].ok === true && r.json.profile.costume === "pajama" && r.json.profile.coins === 2030 && !r.json.profile.guests.alien, r.json);
+}
+
 await proxy.dispose();
 rmSync(persist, { recursive: true, force: true });
 console.log(`\n통과 ${passes}개, 실패 ${failures}개`);
