@@ -40,7 +40,7 @@ import {
   submitScore,
   track,
 } from "./platform/sdk";
-import { loadProducts, onGranted, productFor, purchase, recoverPendingOrders, restorePurchases } from "./platform/iap";
+import { onGranted, recoverPendingOrders, restorePurchases } from "./platform/iap";
 import { SHARE_SCENE_H, drawShareCard } from "./ui/shareCard";
 import { fmt } from "./ui/Ui";
 
@@ -886,20 +886,6 @@ function showTitle() {
       haptic("success");
       track("theme_unlock", { id, via: "coin" });
     },
-    price: (kind, id) => productFor(kind, id)?.displayAmount ?? null,
-    onIap: async (kind, id) => {
-      const p = productFor(kind, id);
-      if (!p) return;
-      pauseForAd(true); // 결제 화면 동안 게임·소리 정지
-      const ok = await purchase(p.sku);
-      pauseForAd(false);
-      if (ok) {
-        haptic("success");
-        ui.toast(kind === "adFree" ? "이제 전면 광고가 나오지 않아요" : "해금됐어요");
-        track("iap_purchase", { sku: p.sku });
-      }
-      ui.refreshTitle();
-    },
     onLayout: frameShowcase,
     itemAd: () => adStatus(AD_IDS.rewardedItem),
     onItemAd: async () => {
@@ -1405,7 +1391,7 @@ function goalLine(): string {
   left.sort((a, b) => b.p / b.t - a.p / a.t);
   const n = left[0];
   const p = n.id === "best" || n.id === "lines" ? `최고 ${fmt(n.p)}` : `${fmt(n.p)}/${fmt(n.t)}`;
-  return `오늘의 목표 ${done}/${ids.length} · ${goalText(n.id, n.t)} (${p})`;
+  return `목표 ${done}/${ids.length} · ${goalText(n.id, n.t)} (${p})`;
 }
 
 function openShare(score: number, title: string, summary: string) {
@@ -1744,10 +1730,9 @@ async function boot() {
   // 서버 저장: 연결되면 서버 프로필을 불러오고, 첫 접속이면 기기 데이터를 옮긴다(오프라인이면 기기 저장소로 계속)
   void initSync();
   requestAnimationFrame(frame);
-  // 결제: 미결 주문 복구 → 완료 주문 복원 → 판매 상품 목록
+  // 결제 버튼은 없앴다. 예전에 산 것만 지킨다: 미결 주문 복구 → 완료 주문 복원
   await recoverPendingOrders();
   await restorePurchases();
-  await loadProducts();
   if (screen === "title") ui.refreshTitle();
 }
 

@@ -66,7 +66,6 @@ const TUT_DK: Record<"underworld" | "escape" | "mars", Record<TutDk, string>> = 
 
 /** 스테이지 선택 카드 그림(게임 화면에서 찍은 장면) */
 const STAGE_IMG: Partial<Record<StageId, string>> = { queue: stageImgQueue, underworld: stageImgUnderworld, escape: stageImgEscape, mars: stageImgMars };
-import type { Grant } from "../platform/iap";
 
 /** 완료 표시용 체크(텍스트 글리프 대신 SVG) */
 const checkSvg = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -106,9 +105,6 @@ export interface TitleOptions {
   /** 스테이지 선택(해금한 스테이지가 2개 이상일 때만 보인다) */
   onSelectStage: (id: StageId) => void;
   onBuyTheme: (id: string) => void;
-  /** 인앱 결제 가격 표시(판매 상품이 없으면 null) */
-  price: (kind: Grant["kind"], id?: string) => string | null;
-  onIap: (kind: Grant["kind"], id?: string) => Promise<void>;
   /** 애교부리기 광고 상태: 불러오는 중에도 버튼 자리를 보여 줘서 늦게 튀어나오지 않게 한다 */
   itemAd: () => "none" | "loading" | "ready";
   /** 패널 높이가 바뀐 뒤(잠금·버튼 표시가 바뀌면) 호출된다 */
@@ -921,7 +917,7 @@ export class Ui {
   /** 처음 화면에서 캐릭터를 넘겨 봤는지(서버 동기화가 보던 캐릭터를 바꾸지 않게) */
   titleBrowsed = false;
 
-  /** 타이틀이 열려 있으면 다시 그린다(결제·광고 보상 뒤) */
+  /** 타이틀이 열려 있으면 다시 그린다(광고 보상·서버 동기화 뒤) */
   refreshTitle() {
     this.titleRender?.();
   }
@@ -980,32 +976,26 @@ export class Ui {
           </div>
           <div class="btn-row lock-row" data-theme-lock>
             <button class="btn gold" data-theme-buy></button>
-            <button class="btn secondary" data-theme-iap></button>
           </div>
           </div>
           <div class="item-row">
-            <span class="item-name">💕 애교부리기 <b data-items></b><span class="item-limit">게임당 1회 사용</span></span>
-            <span class="item-desc">새치기하다 들켜도 애교로 한 번 넘어가요.</span>
+            <div class="item-text"><span class="item-name"><i class="item-ic tf" aria-hidden="true">💕</i>애교부리기 <b data-items></b></span><span class="item-desc">들켜도 한 판에 1번 봐줘요</span></div>
             <button class="btn sm coin-btn" data-item-buy></button>
           </div>
           <!-- 시작하기와 해금 버튼은 같은 자리를 나눠 쓴다: 캐릭터를 넘겨도 카드 높이가 그대로다 -->
-          <div class="start-line">
-          <button class="wd-open" type="button" data-wardrobe></button>
           <div class="start-slot">
             <button class="btn" data-start>시작하기</button>
             <div class="btn-row" data-char-lock>
               <button class="btn gold" data-char-buy></button>
-              <button class="btn secondary" data-char-iap></button>
             </div>
             <button class="streak-lock" type="button" data-char-streak hidden></button>
           </div>
-          </div>
-          <div class="btn-row">
+          <div class="btn-row menu-row">
+            <button class="btn wd-open" type="button" data-wardrobe></button>
             <button class="btn secondary stage-open" data-stages hidden></button>
-            <button class="btn secondary rank-open" data-rank>${trophyIcon}랭킹 보기</button>
+            <button class="btn secondary rank-open" data-rank>${trophyIcon}랭킹</button>
           </div>
           <p class="title-best" data-best></p>
-          <button class="link-btn" data-adfree></button>
         </div>
       </div>`),
     );
@@ -1034,9 +1024,6 @@ export class Ui {
       const cb = $<HTMLButtonElement>("[data-char-buy]");
       cb.textContent = `${fmt(c.price)}코인 해금`;
       cb.disabled = profile.coins < c.price;
-      const cIap = opts.price("character", c.id);
-      $("[data-char-iap]").style.display = cIap ? "" : "none";
-      $("[data-char-iap]").textContent = cIap ? `${cIap} 결제` : "";
 
       const t = THEMES[ti];
       const tOwned = profile.unlockedThemes.includes(t.id);
@@ -1046,9 +1033,6 @@ export class Ui {
       const tb = $<HTMLButtonElement>("[data-theme-buy]");
       tb.textContent = `${fmt(t.price)}코인 해금`;
       tb.disabled = profile.coins < t.price;
-      const tIap = opts.price("theme", t.id);
-      $("[data-theme-iap]").style.display = tIap ? "" : "none";
-      $("[data-theme-iap]").textContent = tIap ? `${tIap} 결제` : "";
 
       $("[data-items]").textContent = `${profile.phoneItems}/${PHONE_ITEM_MAX}`;
       const full = profile.phoneItems >= PHONE_ITEM_MAX;
@@ -1096,15 +1080,12 @@ export class Ui {
           /* noop */
         }
         const cur = STAGES.find((s) => s.id === profile.selectedStage) ?? STAGES[0];
-        sp.innerHTML = `<span class="stage-open-t">${ticketIcon}스테이지 선택</span><small>${cur.order} · ${cur.name}</small>${fresh ? `<em class="stage-new">NEW</em>` : ""}`;
+        sp.innerHTML = `${ticketIcon}스테이지${fresh ? `<em class="stage-new">NEW</em>` : ""}`;
+        sp.setAttribute("aria-label", `스테이지 선택, 지금 ${cur.order} · ${cur.name}`);
       }
-      const adfree = opts.price("adFree");
-      const af = $("[data-adfree]");
-      af.style.display = adfree && !profile.adFree ? "" : "none";
-      af.textContent = adfree ? `전면 광고 없애기 · ${adfree}` : "";
       const wb = $("[data-wardrobe]");
       const freshGuest = hasNewGuest();
-      wb.innerHTML = `${hangerIcon}<span>옷장</span>${freshGuest ? '<em class="stage-new">NEW</em>' : ""}`;
+      wb.innerHTML = `${hangerIcon}옷장${freshGuest ? '<em class="stage-new">NEW</em>' : ""}`;
       wb.setAttribute("aria-label", freshGuest ? "옷장 열기, 새로 만난 손님 있음" : "옷장 열기");
       wardrobe?.render();
       if (owned) opts.onSelect(c.id);
@@ -1180,9 +1161,6 @@ export class Ui {
       opts.onBuyTheme(THEMES[ti].id);
       render();
     });
-    $("[data-char-iap]").addEventListener("click", () => void opts.onIap("character", CHARACTERS[ci].id));
-    $("[data-theme-iap]").addEventListener("click", () => void opts.onIap("theme", THEMES[ti].id));
-    $("[data-adfree]").addEventListener("click", () => void opts.onIap("adFree"));
     $("[data-rules]").addEventListener("click", () => this.rulesSheet(() => {}, "닫기"));
     $("[data-gfx]").addEventListener("click", () => this.gfxSheet());
     $("[data-item-buy]").addEventListener("click", () => {
@@ -1448,8 +1426,7 @@ ${view === "goals" ? `
         <div class="spacer"></div>
         <div class="card result-card">
           <div class="result-body">
-            <h2 data-theme></h2>
-            <div class="title-line"><span class="title-badge" data-title></span></div>
+            <div class="title-line"><h2 data-theme></h2><span class="title-badge" data-title></span></div>
             <div class="result-score ${opts.best ? "best" : ""}">
               ${opts.best && opts.score > 0 ? '<span class="new-best">신기록!</span>' : ""}
               <b data-score></b>
@@ -1464,11 +1441,13 @@ ${view === "goals" ? `
             ${opts.rewards.length ? '<ul class="reward-list" data-rw></ul>' : ""}
             ${opts.goalLine ? '<p class="goal-line" data-gl></p>' : ""}
             <div class="ledger-line" data-ledger><span class="tf" aria-hidden="true">📒</span><div class="ledger-main"><span data-ledger-t></span><i class="ledger-bar"><i data-ledger-bar></i></i></div></div>
-            <p class="summary" data-sum></p>
+            ${opts.summary.includes("\n") ? '<p class="summary" data-sum></p>' : ""}
           </div>
           <div class="result-actions">
-            ${opts.canDouble ? '<button class="btn gold" data-double>광고 보고 코인 2배 받기</button>' : ""}
-            <button class="btn ${opts.canDouble ? "secondary" : ""}" data-retry>다시 하기</button>
+            <div class="btn-row main">
+              ${opts.canDouble ? '<button class="btn gold" data-double></button>' : ""}
+              <button class="btn" data-retry>다시 하기</button>
+            </div>
             <div class="btn-row">
               <button class="btn secondary" data-share>공유하기</button>
               <button class="btn secondary" data-rank>랭킹</button>
@@ -1490,12 +1469,14 @@ ${view === "goals" ? `
         : opts.best
           ? "첫 기록이에요"
           : `최고 기록 ${fmt(opts.prevBestCount)}명 · ${fmt(Math.max(0, opts.prevBestCount - opts.count))}명 남았어요`;
-    el.querySelector("[data-ledger-t]")!.textContent = `새치기 수첩 · ${opts.ledger.label}까지 ${fmt(opts.ledger.left)}명`;
+    el.querySelector("[data-ledger-t]")!.textContent = `수첩 · ${opts.ledger.label}까지 ${fmt(opts.ledger.left)}명`;
     el.querySelector<HTMLElement>("[data-ledger-bar]")!.style.width = `${Math.round(opts.ledger.ratio * 100)}%`;
     el.querySelector("[data-count]")!.textContent = `${fmt(opts.count)}명`;
     el.querySelector("[data-perf]")!.textContent = `${opts.perfects}회`;
     el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins)}`;
-    el.querySelector("[data-sum]")!.textContent = opts.summary;
+    // 들킨 이유는 게임 오버 창과 공유 카드에 있으므로, 여기서는 여러 스테이지를 넘은 판의 경로만 보여 준다
+    const sum = el.querySelector("[data-sum]");
+    if (sum) sum.textContent = opts.summary.split("\n")[1];
     const rw = el.querySelector("[data-rw]");
     if (rw)
       for (const r of opts.rewards) {
@@ -1513,13 +1494,12 @@ ${view === "goals" ? `
     }
     const dbl = el.querySelector<HTMLButtonElement>("[data-double]");
     if (dbl) {
-      dbl.textContent = `광고 보고 코인 2배 받기 (+${fmt(opts.coins)})`;
+      dbl.innerHTML = `광고 보고 2배<small>+${fmt(opts.coins)}코인 더 받기</small>`;
       dbl.addEventListener("click", async () => {
         dbl.disabled = true;
         if (await opts.onDouble()) {
           el.querySelector("[data-coins]")!.textContent = `+${fmt(opts.coins * 2)}`;
           dbl.remove();
-          el.querySelector("[data-retry]")!.classList.remove("secondary");
         } else dbl.disabled = false;
       });
     }
