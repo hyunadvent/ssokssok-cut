@@ -235,6 +235,7 @@ function onGameEvent(e: GameEvent) {
       // 문구는 착지한 플레이어 머리 위에 띄운다. 카메라가 따라온 뒤의 화면 좌표라 앞사람·눈치 바를 가리지 않는다
       const land = world.restScreen(1.75);
       const streak = game.perfectStreak;
+      haptic("basicWeak"); // 틈으로 옮길 때마다 약하게
       sfx.cut(streak);
       const comboUp = e.perfect && TUNING.comboSteps.some((c) => c.streak === streak);
       if (e.perfect) {

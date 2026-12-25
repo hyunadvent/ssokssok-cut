@@ -174,16 +174,23 @@ export function haptic(type: HapticFeedbackType) {
   void safe(() => Device.triggerHaptic({ type }), undefined);
 }
 
-/** 다른 진동보다 긴 실패 진동(초보 도움). 토스 SDK는 길이를 정할 수 없어 실패 진동을 이어서 두 번 울린다 */
-export function hapticLong() {
+/**
+ * 길고 센 진동. 토스 SDK는 길이를 정할 수 없고, 알림 계열(error·confetti)만으로는 폰에서 잘 느껴지지 않아
+ * 실패 진동 뒤에 충격 계열(basicMedium)을 hits번 촘촘히 이어 울린다
+ */
+function hapticBurst(hits: number) {
   haptic("error");
-  setTimeout(() => haptic("error"), 150);
+  for (let i = 0; i < hits; i++) setTimeout(() => haptic("basicMedium"), 150 + i * 90);
 }
 
-/** 질주 시작(3번)·끝(2번) 진동. 축하 진동(confetti)은 토스 앱에서 느껴지지 않아, 게임 오버에 쓰는 실패 진동을 이어서 울린다 */
+/** 초보 도움으로 되돌려질 때 */
+export function hapticLong() {
+  hapticBurst(3);
+}
+
+/** 질주 시작·끝(시작이 더 길다) */
 export function hapticRush(at: "start" | "end") {
-  hapticLong();
-  if (at === "start") setTimeout(() => haptic("error"), 300);
+  hapticBurst(at === "start" ? 5 : 2);
 }
 
 // ───────── 리더보드 ─────────
