@@ -10,8 +10,8 @@ import { loadJSON, saveJSON } from "../platform/sdk";
 const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) ?? "").replace(/\/$/, "");
 const KEY = "ssokssok.tuning.v1";
 const TIMEOUT_MS = 4000;
-/** 이 번들이 아는 튜닝 항목 판(서버 tuning.ts의 KEYS_SINCE). 2: retention·goldKing, 3: retryCountSec·overSkipSec·event·ledger, 4: perfectNunchiSec, 5: beginner, 6: perks의 새 특전, 7: phoenix */
-const TUNING_KEYS = 7;
+/** 이 번들이 아는 튜닝 항목 판(서버 tuning.ts의 KEYS_SINCE). 2: retention·goldKing, 3: retryCountSec·overSkipSec·event·ledger, 4: perfectNunchiSec, 5: beginner, 6: perks의 새 특전, 7: phoenix, 8: rookie */
+const TUNING_KEYS = 8;
 
 interface Remote {
   v: number;

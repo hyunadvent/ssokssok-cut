@@ -703,6 +703,21 @@ check("낡은 rev 저장은 충돌로 되돌림", conflict);
   check("플레이: 앱 origin(https://localhost) 사전 요청 허용", r.status === 204 && r.headers.get("access-control-allow-origin") === "https://localhost", r.status);
 }
 
+// ── 1스테이지 되돌리기(튜토리얼이 켜진 판) ──
+{
+  const w = sim.rookieCase("wrong", true), w0 = sim.rookieCase("wrong", false);
+  check("되돌리기: 계속 틀려도 끝나지 않고 도움 횟수도 그대로", w.phase !== "over" && w.oops > 2 && w.left === 2, w);
+  check("되돌리기: 꺼진 판은 도움 2번 뒤 끝난다", w0.reason === "caught" && w0.left === 0, w0);
+  check("초보 도움: 멈춘 동안 연달아 눌러도 횟수가 더 줄지 않는다", w0.time > 4, w0);
+  const w99 = sim.rookieCase("wrong", true, true, 99), w100 = sim.rookieCase("wrong", true, true, 100);
+  check("되돌리기: 질주를 본 뒤에도 99명까지는 되돌린다", w99.phase !== "over", w99);
+  check("되돌리기: 100명부터는 들키면 바로 끝난다", w100.reason === "caught" && w100.oops === 0, w100);
+  const n = sim.rookieCase("idle", true), n0 = sim.rookieCase("idle", false), n1 = sim.rookieCase("idle", true, true);
+  check("눈치 바: 첫 질주 전에는 가득 차도 비우고 이어 간다", n.phase !== "over" && n.nunchi > 0, n);
+  check("눈치 바: 튜토리얼을 끈 판은 끝난다", n0.reason === "nunchi", n0);
+  check("눈치 바: 첫 질주 뒤에는 100명 전이라도 끝난다", n1.reason === "nunchi", n1);
+}
+
 // ── 새치기 도감·코스프레 ──
 {
   const c = sim.costumeFlow();

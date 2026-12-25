@@ -102,7 +102,10 @@ export type GameEvent =
   /** how: side(보는 쪽으로 들어감) / ghost(우는 귀신 틈에 좌우로) / slide(보통 틈에 가운데로) */
   | { type: "caught"; side: Side | "center"; by: Person; line: string; how: "side" | "ghost" | "slide" }
   /** 초보 도움: 보는 쪽(side)으로 들어가려다 되돌아옴. 판은 이어진다. left: 이 판에 남은 되돌리기 횟수 */
-  | { type: "oops"; side: Side; by: Person; left: number }
+  /** free면 도움 횟수를 쓰지 않았다(1스테이지 되돌리기 구간이거나, 되돌린 직후 멈춘 동안 또 누른 것) */
+  | { type: "oops"; side: Side; by: Person; left: number; free: boolean }
+  /** 첫 질주 전: 눈치 바가 가득 찼지만 비우고 이어 간다 */
+  | { type: "oopsNunchi" }
   /** 새치기 NPC(지구 탈출)가 내 바로 앞에 끼어듦(side: 튀어나온 쪽). hold면 튜토리얼로 멈춰 가르친다 */
   | { type: "cutterIn"; person: Person; side: Side; hold: boolean }
   /** 가운데 버튼으로 새치기 NPC를 그가 들어온 쪽으로 날림 */
@@ -186,6 +189,8 @@ export interface GameOptions {
   tutorialStages?: StageId[];
   /** 초보 도움: 판 누적 beginner.oopsUntil명 전까지 보는 쪽으로 들어가도 이 횟수만큼은 끝내지 않고 되돌린다(튜토리얼이 켜진 판만, 0이면 끔) */
   oops?: number;
+  /** 1스테이지 되돌리기(튜토리얼이 켜진 판): rookie.safeUntil명까지 횟수 제한 없이 되돌리고, 첫 질주 전에는 눈치 바로도 끝나지 않는다 */
+  rookie?: boolean;
   /** 이미 만난 특별한 손님(다시 나올 확률이 낮아지고, 만나도 '새 손님' 알림이 없다) */
   guestsMet?: CostumeId[];
   /** 입은 의상에 맞춘 대사(없으면 줄 테마 대사) */
@@ -284,6 +289,8 @@ export class Game {
   overSide: Side | null = null;
   /** 초보 도움 되돌리기 남은 횟수 */
   oopsLeft = 0;
+  /** 이번 판에 질주를 한 번이라도 시작했는지(눈치 바를 봐주는 것은 여기서 끝난다) */
+  private rushedOnce = false;
   /** 첫 새치기 전 경과 시간(마감 판정) */
   idleT = 0;
 
@@ -367,6 +374,7 @@ export class Game {
       stage: opts.stage ?? "queue",
       tutorialStages: opts.tutorialStages ?? [],
       oops: Math.max(0, Math.floor(opts.oops ?? 0)),
+      rookie: opts.rookie ?? false,
       guestsMet: opts.guestsMet ?? [],
       costumeLines: opts.costumeLines ?? null,
     };
@@ -973,14 +981,22 @@ export class Game {
     // 우는 귀신 틈은 좌우 어느 쪽으로 들어가도 들킨다(가운데 슬라이딩만 통과)
     const caught = ghost || (!turning && (gaze === "left" || gaze === "right") && gaze === side);
     let pardon: PardonKind | null = null;
-    if (caught && judge && !ghost && this.oopsLeft > 0 && this.count < TUNING.beginner.oopsUntil) {
+    // 되돌린 뒤 멈춘 동안 또 잘못 누른 것은 횟수에서 빼지 않는다(놀라서 연달아 눌러 도움을 다 쓰고 끝나던 문제)
+    const holding = this.oopsHoldT > 0;
+    const free = this.rookieSafe || holding;
+    if (caught && judge && !ghost && (free || (this.oopsLeft > 0 && this.count < TUNING.beginner.oopsUntil))) {
       // 초보 도움: 끝내지 않고 제자리로 돌아와 그 사람이 보는 쪽을 알려 준다. 판정자는 잠깐 그 방향을 그대로 본다
-      this.oopsLeft--;
       this.buffered = null;
+      if (holding) {
+        // 멈춤 시간은 늘리지 않는다
+        this.emit({ type: "oops", side, by: judge, left: this.oopsLeft, free });
+        return;
+      }
+      if (!free) this.oopsLeft--;
       this.nunchiHoldT = Math.max(this.nunchiHoldT, TUNING.beginner.oopsHoldSec);
       this.oopsHoldT = TUNING.beginner.oopsHoldSec;
       if (!judge.nextGaze) judge.lockT = Math.max(judge.lockT, TUNING.beginner.oopsHoldSec);
-      this.emit({ type: "oops", side, by: judge, left: this.oopsLeft });
+      this.emit({ type: "oops", side, by: judge, left: this.oopsLeft, free });
       return;
     }
     if (caught && judge) {
@@ -994,6 +1010,16 @@ export class Game {
       }
     }
     this.passGap(target, side, pardon, turning, false);
+  }
+
+  /** 보는 쪽으로 들어가도 되돌려 주는 구간인지(1스테이지 safeUntil명 전) */
+  get rookieSafe(): boolean {
+    return this.opts.rookie && this.stage.id === "queue" && this.count < TUNING.rookie.safeUntil;
+  }
+
+  /** 눈치 바가 가득 차도 봐주는 구간인지(1스테이지 첫 질주 전) */
+  private get rookieNunchi(): boolean {
+    return this.opts.rookie && !this.rushedOnce && this.stage.id === "queue" && this.count < TUNING.rookie.nunchiUntil;
   }
 
   /** 저승 튜토리얼에서 도깨비 틈을 한 번 지났는지(지나기 전에는 새 틈마다 도깨비 틈을 낸다) */
@@ -1163,6 +1189,7 @@ export class Game {
 
   /** 정해진 길이로 질주를 시작한다(보너스를 더 붙이지 않는다) */
   private beginRush(duration: number, kind: RushKind) {
+    this.rushedOnce = true;
     this.rushKind = kind;
     this.rushPoints = kind === "rainbow" ? TUNING.rainbowRushPointMult : 1;
     this.phase = "rush";
@@ -1621,7 +1648,14 @@ export class Game {
       // 숨 고르기 특전: Perfect 직후 잠깐은 바가 쉰다
       if (this.breathT > 0) this.breathT = Math.max(0, this.breathT - dt);
       else this.nunchi += dt / this.nunchiFill;
-      if (this.nunchi >= 1 && this.perkValue("dodge") > 0 && !this.spentPerks.includes("dodge")) {
+      if (this.nunchi >= 1 && this.rookieNunchi) {
+        // 첫 질주 전: 바를 비우고 잠깐 쉬게 한 뒤 이어 간다
+        this.nunchi = 0;
+        this.nunchiHoldT = TUNING.beginner.oopsHoldSec;
+        this.perfectStreak = 0;
+        this.mult = comboMultiplier(0);
+        this.emit({ type: "oopsNunchi" });
+      } else if (this.nunchi >= 1 && this.perkValue("dodge") > 0 && !this.spentPerks.includes("dodge")) {
         // 모르쇠 특전: 한 번은 바를 비우고 넘어간다. 애교와 같이 Perfect 연속은 끊긴다
         this.spentPerks.push("dodge");
         this.nunchi = 0;

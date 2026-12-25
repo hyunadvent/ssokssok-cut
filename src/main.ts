@@ -110,6 +110,8 @@ let runStolen = 0;
 const rookieShown = new Set<number>();
 /** 이번 판에 스테이지 해금 힌트를 띄웠는지 */
 let stageHintShown = false;
+/** 이번 판에 되돌리기 도움을 받아서, 100명을 넘으면 도움이 끝났다고 알려야 하는지 */
+let rookieNote = false;
 
 function newGame() {
   // 원격 설정: 서버에서 받아 둔 새 난이도 값은 판과 판 사이에만 바꾼다
@@ -128,7 +130,9 @@ function newGame() {
   const base = { ...abilityOptions(runCharacter), phonePardon: profile.phoneItems > 0, tutorialStages: (["underworld", "escape", "mars"] as const).filter((st) => !isTutorialOff(st)) };
   // 초보 도움(틀린 쪽 되돌리기)은 시작 스테이지 튜토리얼이 켜져 있을 때만
   const oops = isTutorialOff(profile.selectedStage) ? 0 : TUNING.beginner.oopsPerRun;
-  game = new Game({ ...base, themeOrder: themeOrder(), stage: profile.selectedStage, oops, guestsMet: COSTUME_IDS.filter((id) => !!profile.guests[id]), costumeLines: runCostume });
+  // 1스테이지는 100명까지 횟수 제한 없이 되돌린다(튜토리얼을 끈 사람은 제외)
+  rookieNote = false;
+  game = new Game({ ...base, themeOrder: themeOrder(), stage: profile.selectedStage, oops, rookie: oops > 0, guestsMet: COSTUME_IDS.filter((id) => !!profile.guests[id]), costumeLines: runCostume });
   world.setPlayerCostume(runCostume?.id ?? null);
   world.setPlayerSkin(profile.selected);
   world.attach(game);
@@ -273,10 +277,17 @@ function onGameEvent(e: GameEvent) {
       const go = e.side === "left" ? "오른쪽" : "왼쪽";
       const p = world.project(e.by.slot, 2.0);
       ui.bubble("어딜 보고 있게요~?", p.x, p.y, 1500);
-      ui.flashBanner(`앗, 이 사람은 ${look}을 봐요!`, Math.round(TUNING.beginner.oopsHoldSec * 1000) + 300, `${go}을 눌러 들어가요 · ${e.left > 0 ? `도움 ${e.left}번 남음` : "다음부터는 들켜요"}`);
-      track("oops", { count: game.count, left: e.left });
+      ui.flashBanner(`앗, 이 사람은 ${look}을 봐요!`, Math.round(TUNING.beginner.oopsHoldSec * 1000) + 300, `${go}을 눌러요 · ${game.rookieSafe ? `${TUNING.rookie.safeUntil}명까지는 되돌려 줘요` : e.left > 0 ? `도움 ${e.left}번 남음` : "다음부터는 들켜요"}`);
+      if (game.rookieSafe) rookieNote = true;
+      track("oops", { count: game.count, left: e.left, free: e.free });
       break;
     }
+    case "oopsNunchi":
+      hapticLong();
+      sfx.ignored();
+      ui.flashBanner("눈치 바가 가득 찼어요!", Math.round(TUNING.beginner.oopsHoldSec * 1000) + 300, "다음 틈으로 가요 · 첫 질주까지는 봐줄게요");
+      track("oops_nunchi", { count: game.count });
+      break;
     case "tapIgnored":
       sfx.ignored();
       if (e.side !== "center") world.nudge(e.side);
@@ -1564,6 +1575,11 @@ function frame(now: number) {
         if (st === null) ui.showTutorial(false);
         else ui.tutorialStep(Math.min(3, tutCuts + 1));
       }
+    }
+    // 되돌리기 도움을 받던 사람이 100명을 넘으면 이제 끝날 수 있다고 알린다(질주·특전 고르기가 끝난 뒤에)
+    if (rookieNote && screen === "play" && game.phase === "playing" && !game.perkOffer && !game.rookieSafe) {
+      rookieNote = false;
+      ui.flashBanner("이제부터 진짜 시작!", 2000, "보는 쪽으로 가면 끝나요");
     }
     // 첫 새치기 전 마지막 5초는 마감 카운트를 띄운다
     const left = screen === "play" ? game.firstMoveLeft : null;
